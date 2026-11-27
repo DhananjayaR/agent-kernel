@@ -256,6 +256,19 @@ describe("CommandRunner.run", () => {
 		]);
 	});
 
+	it("ends the record when onStart throws, and rejects with its error", async () => {
+		const { runner, launcher, announced } = setup();
+		await expect(
+			runner.run(request, {
+				onStart: () => {
+					throw new Error("hook failed");
+				},
+			}),
+		).rejects.toThrow("hook failed");
+		expect(launcher.calls).toHaveLength(0);
+		expect(announced().map((r) => r.state)).toEqual(["running", "ended"]);
+	});
+
 	it("calls onStart with the command's id before the process ends", async () => {
 		let seen: string | undefined;
 		const { runner } = setup(() => {

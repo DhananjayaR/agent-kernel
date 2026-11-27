@@ -180,6 +180,14 @@ describe("maskJob and maskSession", () => {
 		expect(masked.commandIds).toEqual(["hunter22"]);
 		// The name the person types to confirm is what they must type: it is not masked.
 		expect(masked.request?.expectedName).toBe("hunter22");
+		// Values that are not plain objects (a Date, a Map) are kept as they are, not flattened.
+		const at = new Date(0);
+		const kept = maskJob(
+			{ ...job, result: { at, set: new Set(["x"]) } },
+			masker,
+		);
+		expect((kept.result as { at: Date }).at).toBe(at);
+		expect((kept.result as { set: Set<string> }).set).toBeInstanceOf(Set);
 		// The job itself is not changed.
 		expect(job.title).toBe("Deploy hunter22");
 	});

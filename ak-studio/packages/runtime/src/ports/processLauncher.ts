@@ -1,7 +1,8 @@
 // The ProcessLauncher port: the only thing that starts a process (P2-plan ruling 5). It starts one, passes its
 // output on as it arrives and answers how it ended; nothing more. Recording, line assembly, masking and the stream
-// belong to the runtime's CommandRunner (P2 Task 4), built over this port, so the mock gets them too. The desktop
-// implements it on Node from P2 Task 5 (NodeProcessLauncher); tests and the browser's mock use FakeProcessLauncher.
+// belong to the runtime's CommandRunner (commands/CommandRunner.ts), built over this port, so the mock gets them
+// too. The desktop implements it on Node from P2 Task 5 (NodeProcessLauncher); tests and the browser's mock use
+// FakeProcessLauncher.
 import type { StreamChannel } from "@ak-studio/contract";
 
 /** The channels a process writes to. */

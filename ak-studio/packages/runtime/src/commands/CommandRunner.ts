@@ -155,7 +155,6 @@ export class CommandRunner {
 		this.#records.set(id, entry);
 		this.#trim();
 		this.#announce(entry);
-		hooks.onStart?.(id);
 
 		const { controller } = entry;
 		const callerSignal = request.signal;
@@ -183,6 +182,8 @@ export class CommandRunner {
 		let launched: LaunchResult | undefined;
 		let failure: { err: unknown } | undefined;
 		try {
+			// Inside the try: a hook that throws still ends the record and the stream.
+			hooks.onStart?.(id);
 			launched = await this.#launcher.launch({
 				executable: request.executable,
 				args: [...request.args],
