@@ -3,7 +3,9 @@
 // edited from, and a stale one fails with `file.changedOnDisk`, whose `current` holds the file's content inside the
 // main process only (across the bridge the error carries no content). Paths that resolve outside the project
 // folder fail with `file.outsideProject`. A path the app may not read (its permissions) fails with
-// UnreadablePathError, a port-level error the service that catches it turns into its own code. There is one
+// UnreadablePathError, a port-level error the service that catches it turns into its own code. A root that is not
+// there (moved or deleted, or a file) has nothing in it: `exists("")` answers false, and listing it fails with
+// `file.notFound`, which is how ProjectService tells `project.notFound` (P2 Task 8). There is one
 // ProjectFs per open project (P2-plan ruling 6): a host passes a factory, `(root) => ProjectFs`, and the scope
 // holds the one its project was opened with. The desktop implements it on Node from P2 Task 5; tests and the
 // browser's mock use FakeProjectFs.
@@ -13,6 +15,12 @@ import { strings } from "../strings";
 export interface FileSnapshot {
 	content: string;
 	revision: Revision;
+}
+
+/** What `stat` answers: a file's or folder's kind, and a file's size in bytes (a folder's is 0). */
+export interface FsStat {
+	kind: "file" | "folder";
+	size: number;
 }
 
 /** One entry of a folder, as `list` answers it. */
@@ -40,8 +48,13 @@ export interface ProjectFs {
 	 * absolute path inside it. A missing folder, or a file, fails with `file.notFound`.
 	 */
 	list(path: string): Promise<FsEntry[]>;
-	/** Whether a file or folder exists at the path (the root always does). */
+	/** Whether a file or folder exists at the path (the root does, unless it was moved or deleted). */
 	exists(path: string): Promise<boolean>;
+	/**
+	 * A file's or folder's kind and size, without reading it (ProjectService checks a file's size before it reads
+	 * one). A missing path fails with `file.notFound`.
+	 */
+	stat(path: string): Promise<FsStat>;
 }
 
 /**

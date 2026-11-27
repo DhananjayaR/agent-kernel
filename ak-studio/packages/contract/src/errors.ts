@@ -46,6 +46,10 @@ export const ERROR_CODES = {
 	preferencesNotSaved: "app.preferencesNotSaved",
 	/** The operation names a project that has no open scope in this window. */
 	projectNotOpen: "project.notOpen",
+	/** The folder to open is not there (it was moved or deleted, or the path names a file). */
+	projectNotFound: "project.notFound",
+	/** The folder to open is there, but the app may not list it (its permissions). */
+	projectUnreadable: "project.unreadable",
 	/**
 	 * A write's `baseRevision` is not the file's current revision. The error carries no content: the caller re-reads
 	 * the resource for the new content, and keeps its working copy as conflicting.

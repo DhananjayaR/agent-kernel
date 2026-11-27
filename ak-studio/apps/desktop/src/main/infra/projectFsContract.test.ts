@@ -1,7 +1,7 @@
 // The ProjectFs contract, run against the runtime's FakeProjectFs and the desktop's NodeProjectFs alike, so a service
 // tested on the fake behaves the same on the real folder: the same refusals with the same codes and fields (outside
 // the root, the root itself as a file, not found, a stale base, a null base on an existing file), the same answers
-// to read, write, list and exists. Revisions are taken from each one's own read: the fake's are not SHA-256. What only
+// to read, write, list, exists and stat, and to a root that is not there (moved or deleted). Revisions are taken from each one's own read: the fake's are not SHA-256. What only
 // a real folder has (symbolic links, permissions, atomic writes, SHA-256) is in NodeProjectFs.test.ts. Lives in
 // apps/desktop because the runtime's tests may not touch the disk.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -23,6 +23,20 @@ afterEach(() => {
 	for (const dir of temporary.splice(0))
 		rmSync(dir, { recursive: true, force: true });
 });
+
+/** A ProjectFs whose root is not there: the fake's taken away, the real one's never made. */
+const gone: Record<string, () => ProjectFs> = {
+	FakeProjectFs: () => {
+		const fs = new FakeProjectFs("/projects/p1", { "a.txt": "a" });
+		fs.setMissing();
+		return fs;
+	},
+	NodeProjectFs: () => {
+		const base = mkdtempSync(join(tmpdir(), "ak-studio-projectfs-"));
+		temporary.push(base);
+		return new NodeProjectFs(join(base, "p1"));
+	},
+};
 
 const kinds: Array<[string, (files: Files) => ProjectFs]> = [
 	["FakeProjectFs", (files) => new FakeProjectFs("/projects/p1", files)],
@@ -53,7 +67,7 @@ async function failure(call: Promise<unknown>): Promise<unknown> {
 	throw new Error("expected a failure");
 }
 
-describe.each(kinds)("the ProjectFs contract: %s", (_name, make) => {
+describe.each(kinds)("the ProjectFs contract: %s", (name, make) => {
 	const files = {
 		"pyproject.toml": "[project]\nname = 'p1'\n",
 		"src/app/main.py": "print('hi')\n",
@@ -84,6 +98,7 @@ describe.each(kinds)("the ProjectFs contract: %s", (_name, make) => {
 			expect(await failure(fs.write(path, "x", null))).toEqual(outside);
 			expect(await failure(fs.list(path))).toEqual(outside);
 			expect(await failure(fs.exists(path))).toEqual(outside);
+			expect(await failure(fs.stat(path))).toEqual(outside);
 		},
 	);
 
@@ -215,5 +230,41 @@ describe.each(kinds)("the ProjectFs contract: %s", (_name, make) => {
 		await expect(fs.exists("src/b.txt")).resolves.toBe(true);
 		await expect(fs.exists("src/app")).resolves.toBe(true);
 		await expect(fs.exists("src/nope")).resolves.toBe(false);
+	});
+
+	it("answers stat with a file's size in bytes and a folder's kind, and file.notFound for a missing path", async () => {
+		const fs = make({ ...files, "wide.txt": "é\n" });
+		await expect(fs.stat("src/b.txt")).resolves.toEqual({
+			kind: "file",
+			size: 1,
+		});
+		await expect(fs.stat("wide.txt")).resolves.toEqual({
+			kind: "file",
+			size: 3,
+		});
+		await expect(fs.stat("src/app")).resolves.toMatchObject({
+			kind: "folder",
+		});
+		await expect(fs.stat("")).resolves.toMatchObject({ kind: "folder" });
+		expect(await failure(fs.stat("src/nope"))).toMatchObject({
+			code: ERROR_CODES.fileNotFound,
+			file: "src/nope",
+		});
+	});
+
+	it("treats a root that is not there as holding nothing: exists('') is false, list, read and stat fail with file.notFound", async () => {
+		const fs = (gone[name] as () => ProjectFs)();
+		await expect(fs.exists("")).resolves.toBe(false);
+		await expect(fs.exists("a.txt")).resolves.toBe(false);
+		expect(await failure(fs.list(""))).toMatchObject({
+			code: ERROR_CODES.fileNotFound,
+		});
+		expect(await failure(fs.read("a.txt"))).toMatchObject({
+			code: ERROR_CODES.fileNotFound,
+			file: "a.txt",
+		});
+		expect(await failure(fs.stat(""))).toMatchObject({
+			code: ERROR_CODES.fileNotFound,
+		});
 	});
 });

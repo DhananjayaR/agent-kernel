@@ -13,6 +13,8 @@ export const errorStrings = {
 		internal: "An unexpected error stopped this action",
 		preferencesNotSaved: "Your preferences could not be saved",
 		projectNotOpen: "No project is open",
+		projectNotFound: "The folder is not there",
+		projectUnreadable: "The folder cannot be read",
 		fileChangedOnDisk: "The file changed on disk",
 		fileOutsideProject: "The path is outside the project folder",
 		fileNotFound: "The file is not in the project folder",

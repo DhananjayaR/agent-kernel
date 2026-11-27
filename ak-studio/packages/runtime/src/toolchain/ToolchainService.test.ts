@@ -23,6 +23,7 @@ import {
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
+	InMemoryRecentStore,
 } from "../ports/fakes";
 import type { LaunchRequest } from "../ports/processLauncher";
 import { ServiceRegistry } from "../registry";
@@ -191,6 +192,7 @@ function serve(
 		clock,
 		projectFs: (root) => new FakeProjectFs(root),
 		watcher: new FakeWatcher(),
+		recent: new InMemoryRecentStore(),
 		home: "/home/studio",
 		toolPath,
 		commandRunner,

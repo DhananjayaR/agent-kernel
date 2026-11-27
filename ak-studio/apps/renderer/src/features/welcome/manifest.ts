@@ -7,7 +7,7 @@ import { welcomeStrings } from "./strings";
 
 export const welcomeFeature = defineFeature({
 	id: "welcome",
-	jobs: ["toolchain.detect"],
+	jobs: ["toolchain.detect", "project.open"],
 	title: welcomeStrings.title,
 	routes: [{ path: "/welcome", component: WelcomeScreen }],
 	commands: [],

@@ -1,6 +1,7 @@
 // Every service the app serves, on one ServiceRegistry. The core services and the runtime's feature services come
 // from createCore (packages/runtime/src/core.ts), the same factory the browser's mock builds on, so the two cannot
-// drift (P2-plan ruling 7); this adds only the desktop's own parts: the crash-record store on disk, AppService,
+// drift (P2-plan ruling 7); this adds only the desktop's own parts: the crash-record and recent-projects stores on
+// disk, the real ports, AppService,
 // WindowService and (with `pnpm new:operation --desktop`) desktop-only feature services, each on its own line.
 // index.ts serves the registry this returns, and the contract test (registerServices.test.ts) uses the same
 // function, so a service dropped here fails the test and not only the app's start-up. No Electron import: index.ts
@@ -28,8 +29,10 @@ import { ChokidarWatcher } from "../infra/ChokidarWatcher";
 import { NodeJobRecordStore } from "../infra/NodeJobRecordStore";
 import { NodeProcessLauncher } from "../infra/NodeProcessLauncher";
 import { NodeProjectFs } from "../infra/NodeProjectFs";
+import { NodeRecentStore } from "../infra/NodeRecentStore";
 import { toolPath } from "../infra/toolPath";
 import { AppService, type AppServiceOptions } from "./AppService";
+import { ProjectDialogService } from "./ProjectDialogService";
 import { type ControlledWindow, WindowService } from "./WindowService";
 
 /** What the services need from the app (Electron's values, the data folder's files). */
@@ -39,6 +42,10 @@ export interface ServiceDeps {
 	window: () => ControlledWindow | null;
 	/** The crash records' folder: `<userData>/jobs` (JOB_RECORDS_FOLDER). */
 	jobRecordsDir: string;
+	/** The recent-projects list: `<userData>/recent-projects.json` (RECENT_PROJECTS_FILE). */
+	recentFile: string;
+	/** The system's folder dialog (`project.chooseFolder`): the folder chosen, or undefined when cancelled. */
+	chooseFolder: () => Promise<string | undefined>;
 	/** The main process's log: the registry's and every service's; their lines reach it masked. */
 	log: Log;
 	/**
@@ -96,6 +103,9 @@ export function registerServices(deps: ServiceDeps): Services {
 			}),
 		home,
 		projectFs: (root) => new NodeProjectFs(root),
+		recent: new NodeRecentStore(deps.recentFile, {
+			log: (message) => log(masker ? masker.mask(message) : message),
+		}),
 		watcher: new ChokidarWatcher({
 			onError: (error) => {
 				const message = `file watching failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -112,6 +122,9 @@ export function registerServices(deps: ServiceDeps): Services {
 	// Desktop-only feature services follow WindowService, each built from the runtime's feature dependencies,
 	// `registry.register(new XService(core.deps))` (`pnpm new:operation --desktop` adds the line).
 	registry.register(window);
+	registry.register(
+		new ProjectDialogService({ chooseFolder: deps.chooseFolder }),
+	);
 	return {
 		registry,
 		capabilities: core.capabilities,

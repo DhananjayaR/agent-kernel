@@ -6,6 +6,13 @@ import configYaml from "../../../../../fixtures/support-triage/config.yaml?raw";
 import hooksPy from "../../../../../fixtures/support-triage/hooks.py?raw";
 import pyproject from "../../../../../fixtures/support-triage/pyproject.toml?raw";
 import toolPy from "../../../../../fixtures/support-triage/tool.py?raw";
+import uvLock from "../../../../../fixtures/support-triage/uv.lock?raw";
+
+/**
+ * The fixture project's folder in the mock: the mock's ProjectFs factory answers the fixture's files here (an
+ * absolute path, as ProjectFs needs), and the mock's folder dialog (`project.chooseFolder`) answers it.
+ */
+export const MOCK_PROJECT_ROOT = "/projects/support-triage";
 
 /** The raw text of the fixture's project files. */
 export const FIXTURE_FILES = {
@@ -14,6 +21,7 @@ export const FIXTURE_FILES = {
 	"hooks.py": hooksPy,
 	"pyproject.toml": pyproject,
 	"tool.py": toolPy,
+	"uv.lock": uvLock,
 } as const;
 
 const AGENTKERNEL_FLOOR = /"agentkernel\[[^\]]*\]>=(\d+\.\d+\.\d+)"/;

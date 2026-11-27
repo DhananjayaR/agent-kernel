@@ -29,6 +29,9 @@ export const ERROR_PRESENTATIONS: Readonly<
 	// Preferences are saved as the person works (the panel layout): a failure is a background notice.
 	[C.preferencesNotSaved]: { title: t.preferencesNotSaved, placement: "toast" },
 	[C.projectNotOpen]: { title: t.projectNotOpen, placement: "banner" },
+	// Opening a folder fails on Welcome, beside the folder that was chosen.
+	[C.projectNotFound]: { title: t.projectNotFound, placement: "inline" },
+	[C.projectUnreadable]: { title: t.projectUnreadable, placement: "inline" },
 	// The changed-on-disk pattern: a non-blocking banner over the view, the working copy kept.
 	[C.fileChangedOnDisk]: { title: t.fileChangedOnDisk, placement: "banner" },
 	[C.fileOutsideProject]: { title: t.fileOutsideProject, placement: "inline" },

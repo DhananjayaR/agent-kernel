@@ -4,7 +4,7 @@
 // the event bus, stream hub, project scopes, CommandRunner, JobService and SessionService over the registry's one masker,
 // registers them and every runtime feature service, and drops crash records whose kind this app no longer runs.
 // What only the host can give comes in as options: its identity, clock and log, the catalog, the crash-record
-// store, the ports, the home folder and the tool PATH. The host then registers its own handlers (the app's and the window's, desktop-only
+// store, the ports (the recent-projects store among them), the home folder and the tool PATH. The host then registers its own handlers (the app's and the window's, desktop-only
 // services; the mock's fixtures) and calls `registry.start()`.
 import type {
 	Contract,
@@ -29,6 +29,7 @@ import type { Clock } from "./ports/clock";
 import type { JobRecordStore } from "./ports/jobRecordStore";
 import type { ProcessLauncher } from "./ports/processLauncher";
 import type { ProjectFs } from "./ports/projectFs";
+import type { RecentStore } from "./ports/recentStore";
 import type { Watcher } from "./ports/watcher";
 import { ServiceRegistry } from "./registry";
 import { ProjectScopes } from "./scope";
@@ -60,6 +61,8 @@ export interface CoreOptions {
 	projectFs: (root: string) => ProjectFs;
 	/** Watches project folders. */
 	watcher: Watcher;
+	/** The recent-projects list: `<userData>/recent-projects.json` on the desktop, in memory in the mock. */
+	recent: RecentStore;
 	/**
 	 * The kernel capability catalog the registry checks gated operations against (KERNEL_CATALOG in the app and the
 	 * mock; tests may pass their own). createCore builds the CatalogCapabilityChecker over it.
@@ -185,6 +188,7 @@ export function createCore(options: CoreOptions): Core {
 		clock,
 		projectFs: options.projectFs,
 		watcher: options.watcher,
+		recent: options.recent,
 		home: options.home,
 		toolPath: options.toolPath,
 		commandRunner: commands,

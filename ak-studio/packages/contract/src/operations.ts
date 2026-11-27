@@ -25,6 +25,13 @@ import {
 	jobsInterrupted,
 	jobsList,
 } from "./jobs";
+import {
+	projectChooseFolder,
+	projectCurrent,
+	projectOpen,
+	projectRecent,
+	projectRemoveRecent,
+} from "./project";
 import { sessionStart, sessionStop, sessionsList } from "./sessions";
 import {
 	type Contract,
@@ -173,6 +180,11 @@ export const operations = {
 	"jobs.dismissInterrupted": jobsDismissInterrupted,
 	"jobs.interrupted": jobsInterrupted,
 	"jobs.list": jobsList,
+	"project.chooseFolder": projectChooseFolder,
+	"project.current": projectCurrent,
+	"project.open": projectOpen,
+	"project.recent": projectRecent,
+	"project.removeRecent": projectRemoveRecent,
 	"session.start": sessionStart,
 	"session.stop": sessionStop,
 	"sessions.list": sessionsList,

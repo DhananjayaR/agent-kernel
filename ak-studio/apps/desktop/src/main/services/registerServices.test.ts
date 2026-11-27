@@ -29,6 +29,7 @@ import {
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
+	InMemoryRecentStore,
 	type Log,
 	ProjectScopes,
 } from "@ak-studio/runtime";
@@ -51,6 +52,8 @@ beforeEach(() => {
 			preferencesFile: "/nonexistent/preferences.json",
 		},
 		jobRecordsDir: join(root, "jobs"),
+		recentFile: join(root, "recent-projects.json"),
+		chooseFolder: async () => undefined,
 		log,
 	};
 });
@@ -114,6 +117,7 @@ describe("registerServices", () => {
 			home: "/home/studio",
 			projectFs: (path) => new FakeProjectFs(path),
 			watcher: new FakeWatcher(),
+			recent: new InMemoryRecentStore(),
 			catalog: KERNEL_CATALOG,
 		}).registry.missingHandlers();
 		const added: string[] = [];

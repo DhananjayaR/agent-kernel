@@ -14,6 +14,7 @@ import {
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
+	InMemoryRecentStore,
 } from "./ports/fakes";
 import { ProjectScopes } from "./scope";
 import { SecretMasker } from "./secrets";
@@ -50,6 +51,7 @@ function deps() {
 		clock,
 		projectFs: (root: string) => new FakeProjectFs(root),
 		watcher: new FakeWatcher(),
+		recent: new InMemoryRecentStore(),
 		home: "/home/studio",
 		toolPath,
 		commandRunner,

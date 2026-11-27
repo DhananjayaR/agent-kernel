@@ -10,6 +10,7 @@ export * from "./errors";
 export * from "./events";
 export * from "./jobs";
 export * from "./operations";
+export * from "./project";
 export * from "./sessions";
 export * from "./shapes";
 export * from "./toolchain";

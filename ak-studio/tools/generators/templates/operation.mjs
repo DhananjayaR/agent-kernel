@@ -190,6 +190,7 @@ ${
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
+	InMemoryRecentStore,
 	JobService,
 	ProjectScopes,
 	SecretMasker,
@@ -208,6 +209,7 @@ import {
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
+	InMemoryRecentStore,
 } from "../ports/fakes";
 import { ServiceRegistry } from "../registry";
 import { ProjectScopes } from "../scope";
@@ -257,6 +259,7 @@ function serve() {
 		clock,
 		projectFs: (root) => new FakeProjectFs(root),
 		watcher: new FakeWatcher(),
+		recent: new InMemoryRecentStore(),
 		home: "/home/studio",
 		toolPath,
 		commandRunner,

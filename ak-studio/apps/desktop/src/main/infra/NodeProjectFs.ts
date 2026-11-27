@@ -6,7 +6,9 @@
 // the target, flushes it and renames it over the target, so a crash never leaves half a file. A write through a link
 // inside the root writes the file the link leads to and keeps the link; an existing file keeps its mode. Writes to one
 // file are taken one at a time, so two writes on one base cannot both win. A path the app may not read is an
-// UnreadablePathError. Backslashes are read as separators on every system, as the fake reads them.
+// UnreadablePathError. A root that is not there holds nothing: `exists` answers false and the rest fail with
+// `file.notFound` (asked again on each call, so a folder put back is seen). `stat` answers a size without reading.
+// Backslashes are read as separators on every system, as the fake reads them.
 import { createHash, randomUUID } from "node:crypto";
 import type { Dirent } from "node:fs";
 import {
@@ -30,11 +32,16 @@ import {
 	resolve,
 	sep,
 } from "node:path";
-import type { Revision } from "@ak-studio/contract";
+import {
+	ERROR_CODES,
+	isStudioFailure,
+	type Revision,
+} from "@ak-studio/contract";
 import {
 	FileChangedOnDiskFailure,
 	type FileSnapshot,
 	type FsEntry,
+	type FsStat,
 	fileNotFound,
 	outsideProject,
 	type ProjectFs,
@@ -130,13 +137,32 @@ export class NodeProjectFs implements ProjectFs {
 	}
 
 	async exists(path: string): Promise<boolean> {
-		const { real } = await this.#locate(path, true);
+		let real: string;
+		try {
+			({ real } = await this.#locate(path, true));
+		} catch (err) {
+			if (isNotFound(err)) return false;
+			throw err;
+		}
 		try {
 			await stat(real);
 			return true;
 		} catch {
 			return false;
 		}
+	}
+
+	async stat(path: string): Promise<FsStat> {
+		const { key, real } = await this.#locate(path, true);
+		try {
+			const found = await stat(real);
+			if (found.isDirectory()) return { kind: "folder", size: 0 };
+			if (found.isFile()) return { kind: "file", size: found.size };
+		} catch (err) {
+			throw failure(err, key);
+		}
+		// Neither a file nor a folder (a socket, a device): nothing the project can use.
+		throw fileNotFound(key);
 	}
 
 	async #writeNow(
@@ -213,6 +239,14 @@ export class NodeProjectFs implements ProjectFs {
 		let real: string;
 		try {
 			realRoot = await this.#realRoot;
+		} catch (err) {
+			// Not kept: the root may be put back, or its permissions changed, before the next call.
+			this.#realRoot = undefined;
+			if (isDenied(err)) throw new UnreadablePathError(key);
+			if (isMissing(err)) throw fileNotFound(key);
+			throw err;
+		}
+		try {
 			real = await realPathOf(absolute, 0);
 		} catch (err) {
 			if (isDenied(err)) throw new UnreadablePathError(key);
@@ -265,6 +299,11 @@ function errorCode(err: unknown): string | undefined {
 function isMissing(err: unknown): boolean {
 	const code = errorCode(err);
 	return code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR";
+}
+
+/** The port's own `file.notFound` failure. */
+function isNotFound(err: unknown): boolean {
+	return isStudioFailure(err) && err.error.code === ERROR_CODES.fileNotFound;
 }
 
 function isDenied(err: unknown): boolean {

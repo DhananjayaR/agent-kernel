@@ -25,6 +25,8 @@ function services(withTestKinds: boolean) {
 			preferencesFile: join(root, "preferences.json"),
 		},
 		jobRecordsDir: join(root, "jobs"),
+		recentFile: join(root, "recent-projects.json"),
+		chooseFolder: async () => undefined,
 		log: vi.fn(),
 		...(withTestKinds ? { jobKinds: testJobKinds() } : {}),
 	});

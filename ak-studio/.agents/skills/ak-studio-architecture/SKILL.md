@@ -110,7 +110,10 @@ Rules:
   `project.notOpen`. JobService does it for a job whose input has `projectId`.
 - Each scope holds its project's own `ProjectFs` (`scope.fs`, built by the host's factory `deps.projectFs(root)`;
   two open projects never share one) and a `readOnly` flag (false until P2 Task 9 sets it).
-- `ProjectService` opens and closes scopes from P2; until then only tests open them
+- `ProjectService` (`packages/runtime/src/project/`) opens scopes: `project.open` builds the folder's ProjectFs with
+  `deps.projectFs(root)`, detects it, opens the scope with that same ProjectFs, then closes the project that was
+  open. The project's id is the first 16 hex characters of the SHA-256 of its root. Tests that need a scope
+  without the job still open one by hand
   (`scopes.open("support-triage", { root: "/projects/support-triage", fs: new FakeProjectFs("/projects/support-triage") })`).
 
 ## The contract
@@ -187,7 +190,7 @@ A feature's operations are served by one class: `packages/runtime/src/<feature>/
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `app`                                                       | `{ version, platform }`: the app's identity (`"browser"` under the mock)                      |
 | `clock`                                                     | `Clock` (`now()`, `sleep(ms, signal?)`). Every wait goes through it, so tests use `FakeClock` |
-| `projectFs`, `watcher`                                      | The ports. `projectFs` is a factory, `(root) => ProjectFs`: a handler reads `scopes.require(projectId).fs`. The mock passes fakes; the desktop's real ones come in P2 Task 5 (until then placeholders that fail on use). |
+| `projectFs`, `watcher`, `recent`                            | The ports (`recent`: the recent-projects list, `RecentStore`). `projectFs` is a factory, `(root) => ProjectFs`: a handler reads `scopes.require(projectId).fs`. The mock passes fakes; the desktop's real ones come in P2 Task 5 (until then placeholders that fail on use). |
 | `commandRunner`, `home`, `toolPath`                         | `CommandRunner` runs, records and streams every process (`run({ executable, args, cwd, env?, timeoutMs? })`); a job's runner uses `ctx.run`, which adds the job's signal and id. `home` is the `cwd` of a command run with no project; `toolPath()` the PATH commands get |
 | `jobs`, `sessions`, `streams`, `events`, `scopes`, `masker` | The core services                                                                             |
 

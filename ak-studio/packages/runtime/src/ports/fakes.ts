@@ -14,11 +14,13 @@ import {
 	FileChangedOnDiskFailure,
 	type FileSnapshot,
 	type FsEntry,
+	type FsStat,
 	fileNotFound,
 	outsideProject,
 	type ProjectFs,
 	UnreadablePathError,
 } from "./projectFs";
+import type { RecentEntry, RecentStore } from "./recentStore";
 import type { Watcher } from "./watcher";
 
 // ---- Revisions ----
@@ -83,13 +85,16 @@ export function resolveInRoot(root: string, path: string): string | undefined {
 
 /**
  * A project folder in memory: files by path relative to `root`. Folders are implied by the files under them (an
- * empty project lists nothing). `setUnreadable` makes a path, and everything under it, fail to read or list.
+ * empty project lists nothing). `setUnreadable` makes a path, and everything under it, fail to read or list;
+ * `setMissing` takes the whole folder away, as a folder moved or deleted on disk.
  */
 export class FakeProjectFs implements ProjectFs {
 	readonly root: string;
 	readonly #files = new Map<string, string>();
 	/** Unreadable paths relative to the root; "" is the root itself. */
 	readonly #unreadable = new Set<string>();
+	/** The folder itself is not there (`setMissing`): nothing exists, nothing reads or lists. */
+	#missing = false;
 
 	constructor(root: string, files: Readonly<Record<string, string>> = {}) {
 		// A relative root would make every relative path resolve against nothing: a bug in the caller.
@@ -104,6 +109,7 @@ export class FakeProjectFs implements ProjectFs {
 
 	async read(path: string): Promise<FileSnapshot> {
 		const key = this.#resolve(path);
+		if (this.#missing) throw fileNotFound(key);
 		this.#checkReadable(key);
 		const content = this.#files.get(key);
 		if (content === undefined) throw fileNotFound(key);
@@ -116,6 +122,7 @@ export class FakeProjectFs implements ProjectFs {
 		baseRevision: Revision | null,
 	): Promise<{ revision: Revision }> {
 		const key = this.#resolve(path);
+		if (this.#missing) throw fileNotFound(key);
 		// No file can be written onto a folder, or under a file: as on disk, file.notFound whatever the base.
 		if (this.#isFolder(key) || this.#fileAbove(key)) throw fileNotFound(key);
 		const current = this.#files.get(key);
@@ -137,6 +144,7 @@ export class FakeProjectFs implements ProjectFs {
 
 	async list(path: string): Promise<FsEntry[]> {
 		const key = this.#resolveAny(path);
+		if (this.#missing) throw fileNotFound(key);
 		this.#checkReadable(key);
 		const prefix = key === "" ? "" : `${key}/`;
 		const entries = new Map<string, FsEntry>();
@@ -153,10 +161,28 @@ export class FakeProjectFs implements ProjectFs {
 
 	async exists(path: string): Promise<boolean> {
 		const key = this.#resolveAny(path);
+		if (this.#missing) return false;
 		if (key === "" || this.#files.has(key)) return true;
 		for (const file of this.#files.keys())
 			if (file.startsWith(`${key}/`)) return true;
 		return false;
+	}
+
+	async stat(path: string): Promise<FsStat> {
+		const key = this.#resolveAny(path);
+		if (this.#missing) throw fileNotFound(key);
+		this.#checkReadable(key);
+		const content = this.#files.get(key);
+		if (content !== undefined) {
+			return { kind: "file", size: new TextEncoder().encode(content).length };
+		}
+		if (key === "" || this.#isFolder(key)) return { kind: "folder", size: 0 };
+		throw fileNotFound(key);
+	}
+
+	/** Takes the folder away (true), as a folder moved or deleted on disk, or puts it back with its files (false). */
+	setMissing(missing = true): void {
+		this.#missing = missing;
 	}
 
 	/** From now on, reading or listing `path` (or anything under it) fails with UnreadablePathError. */
@@ -383,6 +409,32 @@ export class FakeClock implements Clock {
 /** Lets every pending promise callback run (one macrotask). */
 function settle(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+// ---- RecentStore ----
+
+/**
+ * The recent-projects list in memory. Pass one store's `data` to a new store to model a restart: the list is still
+ * there. Writes copy the entries, so a caller's array is never kept.
+ */
+export class InMemoryRecentStore implements RecentStore {
+	readonly data: { entries: RecentEntry[] };
+
+	constructor(data: { entries: RecentEntry[] } = { entries: [] }) {
+		this.data = data;
+	}
+
+	async read(): Promise<RecentEntry[]> {
+		return this.data.entries.map(copyEntry);
+	}
+
+	async write(entries: readonly RecentEntry[]): Promise<void> {
+		this.data.entries = entries.map(copyEntry);
+	}
+}
+
+function copyEntry(entry: RecentEntry): RecentEntry {
+	return { ...entry, frameworks: [...entry.frameworks] };
 }
 
 // ---- JobRecordStore ----

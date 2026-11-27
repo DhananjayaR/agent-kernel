@@ -1,6 +1,7 @@
 // The main process's user-facing copy, in one place (the copy rules: sentence case, OAK's words, what happened
 // and then what to do): the native quit and unload dialogs (P1b ruling 11), shown by index.ts and built in
-// quit.ts. The services' error messages live with the runtime's strings.
+// quit.ts, and the folder dialog's title (project.chooseFolder). The services' error messages live with the
+// runtime's strings.
 
 const plural = (n: number, one: string, many: string) =>
 	n === 1 ? `1 ${one}` : `${n} ${many}`;
@@ -47,5 +48,9 @@ export const dialogStrings = {
 		detail: "You have unsaved changes.",
 		leave: "Leave",
 		stay: "Stay",
+	},
+	/** The folder dialog's title (`project.chooseFolder`). */
+	chooseFolder: {
+		title: "Open a project folder",
 	},
 } as const;

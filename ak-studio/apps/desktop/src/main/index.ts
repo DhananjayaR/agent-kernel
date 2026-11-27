@@ -1,5 +1,6 @@
 // Electron main process: one window serving the renderer from app://studio/, with the security baseline, and the
-// native quit and unload prompts (P1b ruling 11; their logic is in quit.ts).
+// native quit and unload prompts (P1b ruling 11; their logic is in quit.ts) and the folder dialog behind
+// `project.chooseFolder` (ProjectDialogService takes it as a function).
 // The only file in src/main that imports Electron values; the others take Electron objects as arguments.
 import { join } from "node:path";
 import type { Log } from "@ak-studio/runtime";
@@ -17,6 +18,7 @@ import {
 } from "electron";
 import { BridgeServer, trustedOrigins } from "./bridge/ipcServer";
 import { JOB_RECORDS_FOLDER } from "./infra/NodeJobRecordStore";
+import { RECENT_PROJECTS_FILE } from "./infra/NodeRecentStore";
 import { buildMenuTemplate } from "./menu";
 import { createAppProtocolHandler } from "./protocol";
 import { confirmUnload, type PromptDialog, QuitGate } from "./quit";
@@ -34,6 +36,7 @@ import {
 } from "./security";
 import { PREFERENCES_FILE } from "./services/AppService";
 import { registerServices, type Services } from "./services/registerServices";
+import { dialogStrings } from "./strings";
 import { defineTestJobs, type TestJobs, testJobKinds } from "./testJobs";
 import {
 	clampWindowState,
@@ -154,6 +157,19 @@ async function askQuit(prompt: PromptDialog): Promise<number> {
 	return response;
 }
 
+/** The system's folder dialog for `project.chooseFolder`, on the app's window when there is one. */
+async function chooseFolder(): Promise<string | undefined> {
+	const options = {
+		title: dialogStrings.chooseFolder.title,
+		properties: ["openDirectory" as const, "createDirectory" as const],
+	};
+	const win = mainWindow;
+	const { canceled, filePaths } = await (win && !win.isDestroyed()
+		? dialog.showOpenDialog(win, options)
+		: dialog.showOpenDialog(options));
+	return canceled ? undefined : filePaths[0];
+}
+
 function createWindow(): BrowserWindow {
 	const stateFile = join(app.getPath("userData"), WINDOW_STATE_FILE);
 	const primary = screen.getPrimaryDisplay();
@@ -253,6 +269,8 @@ function startBridge(): void {
 	const registered = registerServices({
 		window: () => mainWindow,
 		jobRecordsDir: join(app.getPath("userData"), JOB_RECORDS_FOLDER),
+		recentFile: join(app.getPath("userData"), RECENT_PROJECTS_FILE),
+		chooseFolder,
 		log,
 		...(__STUDIO_DEV__ && testHooksOn ? { jobKinds: testJobKinds() } : {}),
 		app: {

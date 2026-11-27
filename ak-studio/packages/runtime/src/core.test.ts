@@ -29,6 +29,7 @@ import {
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
+	InMemoryRecentStore,
 } from "./ports/fakes";
 import type { JobRecord } from "./ports/jobRecordStore";
 import { ProjectScopes } from "./scope";
@@ -59,6 +60,7 @@ function options(overrides: Partial<CoreOptions> = {}): CoreOptions {
 		home: "/home/studio",
 		projectFs: (root) => new FakeProjectFs(root),
 		watcher: new FakeWatcher(),
+		recent: new InMemoryRecentStore(),
 		catalog,
 		...overrides,
 	};

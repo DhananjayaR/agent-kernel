@@ -13,7 +13,9 @@ import type { EventBus } from "./events";
 import type { JobService } from "./jobs";
 import type { Clock } from "./ports/clock";
 import type { ProjectFs } from "./ports/projectFs";
+import type { RecentStore } from "./ports/recentStore";
 import type { Watcher } from "./ports/watcher";
+import { ProjectService } from "./project/ProjectService";
 import type { RequestRegistrar } from "./registry";
 import type { ProjectScopes } from "./scope";
 import type { SecretMasker } from "./secrets";
@@ -41,6 +43,8 @@ export interface FeatureDeps {
 	/** Builds the ProjectFs for a project folder; ProjectService calls it when it opens a scope. */
 	readonly projectFs: (root: string) => ProjectFs;
 	readonly watcher: Watcher;
+	/** The recent-projects list, in the app's data folder (never in a project); ProjectService reads and writes it. */
+	readonly recent: RecentStore;
 	/** The person's home folder: the working directory of a command run with no project open. */
 	readonly home: string;
 	/** The PATH commands are given (ruling 14); CommandRunner asks it on every run. */
@@ -64,6 +68,7 @@ export interface FeatureService {
 const FEATURE_SERVICES: readonly ((deps: FeatureDeps) => FeatureService)[] = [
 	(deps) => new AboutService(deps),
 	(deps) => new CommandsService(deps),
+	(deps) => new ProjectService(deps),
 	(deps) => new ToolchainService(deps),
 ];
 

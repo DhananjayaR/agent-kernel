@@ -10,6 +10,7 @@ import type {
 	Operations,
 } from "@ak-studio/contract";
 import type { ProjectScopes } from "@ak-studio/runtime";
+import { MOCK_PROJECT_ROOT } from "./fixtures";
 
 /** What a fixture answer may use from the mock: its project scopes. */
 export interface FixtureDeps {
@@ -24,4 +25,7 @@ export type FixtureHandlers = {
 	) => HandlerResultOf<Operations[N]> | Promise<HandlerResultOf<Operations[N]>>;
 };
 
-export const desktopFixtureHandlers: FixtureHandlers = {};
+export const desktopFixtureHandlers: FixtureHandlers = {
+	// The folder dialog: the mock's fixture project, as if the person chose it.
+	"project.chooseFolder": () => ({ path: MOCK_PROJECT_ROOT }),
+};

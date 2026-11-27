@@ -15,6 +15,7 @@ import {
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
+	InMemoryRecentStore,
 } from "@ak-studio/runtime";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -225,6 +226,7 @@ describe("mockTransport", () => {
 			home: "/home/studio",
 			projectFs: (root) => new FakeProjectFs(root),
 			watcher: new FakeWatcher(),
+			recent: new InMemoryRecentStore(),
 			catalog: KERNEL_CATALOG,
 		}).registry.missingHandlers();
 		const mockWindow = createMockWindow();

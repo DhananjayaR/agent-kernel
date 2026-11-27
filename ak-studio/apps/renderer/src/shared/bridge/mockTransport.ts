@@ -2,7 +2,7 @@
 // @ak-studio/runtime (pre-flight ruling 9), built by createCore, the same factory the main process builds with
 // (P2-plan ruling 7), so the renderer behaves the same against it as against the app: the input parsed, the
 // output and stream events parsed and stripped, exceptions turned into StudioErrors, errors masked. createCore
-// gives the core services (over an in-memory JobRecordStore and the ports' fakes) and the runtime's feature
+// gives the core services (over in-memory job-record and recent-projects stores and the ports' fakes) and the runtime's feature
 // services; this adds only the mock's own parts: fixture handlers for `app.*` and `window.*` and for the
 // operations of desktop-only feature services (desktopFixtures.ts), and the caller's overrides. In the app's
 // renderer this module is loaded only when there is no `window.studio` (client.ts imports it lazily).
@@ -42,10 +42,12 @@ import {
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
+	InMemoryRecentStore,
 	type JobService,
 	type LaunchRequest,
 	type Log,
 	type ProjectScopes,
+	type RecentEntry,
 	type SecretMasker,
 	type ServiceRegistry,
 	type SessionService,
@@ -53,7 +55,7 @@ import {
 	systemClock,
 } from "@ak-studio/runtime";
 import { desktopFixtureHandlers, type FixtureDeps } from "./desktopFixtures";
-import { FIXTURE_FILES } from "./fixtures";
+import { FIXTURE_FILES, MOCK_PROJECT_ROOT } from "./fixtures";
 import { logStreamError, type StreamErrorHandler } from "./ipcTransport";
 import { defaultMockLauncherScript } from "./mockToolchain";
 
@@ -87,10 +89,10 @@ export type MockFixtureName = Extract<
 >;
 
 /**
- * The default project's folder: the mock's ProjectFs factory answers the support-triage fixture here (an absolute
- * path, as ProjectFs needs), and an empty folder for any other root.
+ * The default project's folder: the mock's ProjectFs factory answers the support-triage fixture here, and an empty
+ * folder for any other root (declared in fixtures.ts, beside the files, so the desktop fixtures can answer it too).
  */
-export const MOCK_PROJECT_ROOT = "/projects/support-triage";
+export { MOCK_PROJECT_ROOT } from "./fixtures";
 
 /** The mock's home folder: the working directory of a command run with no project open. */
 export const MOCK_HOME = "/home/studio";
@@ -186,6 +188,8 @@ export interface MockTransportOptions {
 	launcherScript?: (
 		request: LaunchRequest,
 	) => FakeLaunchScript | Promise<FakeLaunchScript>;
+	/** The recent-projects list the mock starts with (default: empty); a story or test passes its own entries. */
+	recentProjects?: readonly RecentEntry[];
 }
 
 /** The mock's transport and the services behind it, for tests that emit events or watch jobs and sessions. */
@@ -207,6 +211,8 @@ export interface MockBackend {
 	launcher: FakeProcessLauncher;
 	/** The ProjectFs factory: one FakeProjectFs per root, the same each time it is asked for that root. */
 	projectFs: (root: string) => FakeProjectFs;
+	/** The recent-projects list, in memory (`recent.data.entries`). */
+	recent: InMemoryRecentStore;
 	watcher: FakeWatcher;
 }
 
@@ -247,6 +253,12 @@ export function createMockBackend(
 		return fs;
 	};
 	const watcher = new FakeWatcher();
+	const recent = new InMemoryRecentStore({
+		entries: (options.recentProjects ?? []).map((entry) => ({
+			...entry,
+			frameworks: [...entry.frameworks],
+		})),
+	});
 	const core = createCore({
 		...(options.contract === undefined ? {} : { contract: options.contract }),
 		app: { version: MOCK_VERSION, platform: "browser" },
@@ -258,6 +270,7 @@ export function createMockBackend(
 		home: MOCK_HOME,
 		projectFs,
 		watcher,
+		recent,
 		catalog: KERNEL_CATALOG,
 	});
 	const registry = core.registry as unknown as ServiceRegistry<
@@ -319,6 +332,7 @@ export function createMockBackend(
 		window: mockWindow,
 		launcher,
 		projectFs,
+		recent,
 		watcher,
 	};
 }
