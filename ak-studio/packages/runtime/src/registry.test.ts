@@ -440,6 +440,33 @@ describe("ServiceRegistry capability refusal", () => {
 		expect(log).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		[
+			"noLowerBound",
+			"pyproject.toml has no lower bound for agentkernel. Add a lower bound.",
+		],
+		["unreadable", "pyproject.toml cannot be read. Fix the file."],
+	])(
+		"refuses kernel.versionUnknown with the version state's reason (%s) when the checker has one",
+		async (_cause, reason) => {
+			const { registry } = p1bRegistry({
+				capabilities: {
+					status: () => "unknown",
+					unknownReason: (projectId) =>
+						projectId === "p1" ? reason : undefined,
+				},
+			});
+			const result = await registry.request("t.gated", { projectId: "p1" });
+			expect(result).toMatchObject({
+				ok: false,
+				error: { code: ERROR_CODES.versionUnknown, message: reason },
+			});
+			// With no reason (still being read), the generic "wait" message.
+			const other = await registry.request("t.gated", { projectId: "p2" });
+			if (!other.ok) expect(other.error.message).toMatch(/not known yet/);
+		},
+	);
+
 	it("says what to do: upgrade for needs-upgrade, a different message for removed", async () => {
 		const messages: string[] = [];
 		for (const status of ["needs-upgrade", "removed"] as const) {

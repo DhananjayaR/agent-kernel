@@ -345,7 +345,12 @@ async demoJob(ctx: JobContext): Promise<JobResultOf<"about.demoJob">> {
 - **Answering** is only `job.respond` (the approval pattern sends it). A denied `confirm` should end the job with
   `ctx.cancel()`: the user stopped it, nothing failed.
 - **Serialising.** Jobs of one kind on one project run one at a time, in order.
-- **Reload.** A reloaded window calls `jobs.list` and reattaches to running jobs and their streams.
+- **Reload.** A reloaded window calls `jobs.list` and reattaches to running jobs and their streams; it also lists
+  `commands.list` (the app's records and the open project's) into the recorded-command store
+  (`shared/commands-log/commandStore.ts`: `useCommandStore`, `useCommands(projectId?)`, newest wins by state then
+  `startedAt`, the selection and the job filter). The store drops a closed project's records itself when
+  `project.current` moves away (no final event comes for them), and reads a stream the main process no longer keeps
+  as "output no longer kept" (`outputKept`), not as an error.
 - **Quit rule** (`apps/desktop/src/main/quit.ts`, native dialogs from `index.ts`). Unsaved work is asked about
   first. Jobs with `survivesQuit: false` are cancelled after asking. A started job with `survivesQuit: true` blocks
   quit (Wait, or a warned "quit anyway"). A job that has committed is neither asked about nor cancelled: quit waits
@@ -466,7 +471,15 @@ export const EMPTY_PAD_REVISION: Revision =
   `version.gateVersion`: they differ for a version newer than the Studio knows.
 - Unknown is not "no project": with a project open whose version is not known yet or cannot be read, the registry
   answers `kernel.versionUnknown` and every gate shows "OAK version unknown" (`CatalogProvider`'s `versionKnown`
-  false). With no project open nothing is gated.
+  false). When the version state says why (`unknown` with a `reason`: no lower bound, `pyproject.toml` unreadable),
+  the refusal's message and every gate carry that reason, which says what to do (`CapabilityChecker.unknownReason`,
+  the provider's `unknownReason`); only while it is still being read do they say to wait. With no project open nothing
+  is gated.
+- The app's `Root` (`apps/renderer/src/app/Root.tsx`) mounts the `CatalogProvider` above the shell from
+  `useKernelCatalog(projectId)` (`shared/kernel/useKernelCatalog.ts`): `version` is what notices show (a
+  constraint-only project's constraint, `>=0.10`, never its padded lower bound), `gateVersion` what gates compare
+  (KNOWN_UP_TO for a newer project); `upgradeCommand` is kernel-catalog's `upgradeCommand(dependency, since)` only
+  when `kernel.version` has a `dependency` and the project is not newer; `openDocs` goes through `app.openExternal`.
 - In the renderer: `useCapability(id)` answers `available`, `needs-upgrade`, `removed` or `unknown`
   (`shared/capability/capability.tsx`); wrap the tab, section or control in
   `<CapabilityGate id="..." size="tab | section | control">` (`shared/patterns/CapabilityGate.tsx`). No feature
@@ -487,6 +500,10 @@ renderer loads this module only when there is no `window.studio` (`client.ts` im
 - The renderer runs in a browser (`pnpm --filter @ak-studio/renderer dev`, the browser e2e project, Storybook)
   with no Electron and no Python.
 - A feature behaves the same in the browser and the app. If it does not, the bug is in the feature, not the mock.
+- The mock's `project` option (`"support-triage" | "older-minor" | "no-environment" | null`) is the project open when
+  it starts, opened by the real `project.open` job before the transport answers its first request
+  (`backend.ready`). `createMockBackend` defaults to none (the browser app starts at Welcome); `connectMock` and
+  `MockApp` default to `"support-triage"`, so a shell screen sees a project: pass `project: null` for Welcome.
 - Tests and stories pass `clock: new FakeClock(...)` to run steps and ticks at once (`connectMock` in
   `apps/renderer/src/test/connectedMock.tsx`, `MockApp` in `apps/renderer/src/test/MockApp.tsx`), importing
   `FakeClock` from `shared/bridge/mockTransport`.

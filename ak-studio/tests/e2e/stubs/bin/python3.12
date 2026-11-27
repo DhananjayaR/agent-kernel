@@ -1,0 +1,8 @@
+#!/bin/sh
+# A stub Python for the Electron end-to-end tests (P2 ruling 21): the app runs with PATH set to this folder only, so
+# the toolchain check finds this instead of a real interpreter. It answers the version check and nothing else, and
+# uses only the shell's built-ins (nothing else is on PATH).
+case "$1" in
+--version) echo "Python 3.12.8" ;;
+*) echo "stub python3.12: $*: not supported" >&2; exit 2 ;;
+esac

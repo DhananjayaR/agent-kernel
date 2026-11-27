@@ -2,7 +2,9 @@
 // connects the mock (connectMock: the transport, a query client, the one `events` subscription feeding the job and
 // session stores), mounts the children in a router (memory history: the screen at "/", and "/other" to leave to, as
 // the unsaved changes guard needs a router), and sets the patterns' clock (ClockProvider) to the mock's, so a
-// FakeClock passed in `options.clock` freezes elapsed times too. The mock is disposed when MockApp unmounts.
+// FakeClock passed in `options.clock` freezes elapsed times too. The mock is disposed when MockApp unmounts. As
+// connectMock does, it starts with the support-triage project open (P2 Task 12), so a shell screen sees a project;
+// a story or test of the no-project state (Welcome) passes `project: null`.
 import {
 	createMemoryHistory,
 	createRootRoute,

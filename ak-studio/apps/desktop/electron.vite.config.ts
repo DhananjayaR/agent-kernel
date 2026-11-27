@@ -13,7 +13,8 @@ export const E2E_MODE = "e2e";
 export default defineConfig(({ command, mode }) => {
 	// __STUDIO_DEV__ is true for `electron-vite dev` and the e2e build, false for the production build that
 	// `pnpm build` and `pnpm package` make. Main's dev-server and test-hook branches test it first, so the
-	// production bundle drops them; `app.isPackaged` stays as the run-time check behind it.
+	// production bundle drops them; `app.isPackaged` stays as the run-time check behind it. The renderer has it too,
+	// the same way (P2 ruling 3): About's manifest is listed only under it, so a packaged app has no About tab.
 	const studioDev = command === "serve" || mode === E2E_MODE;
 	return {
 		main: {
@@ -44,6 +45,7 @@ export default defineConfig(({ command, mode }) => {
 		},
 		renderer: {
 			root: rendererRoot,
+			define: { __STUDIO_DEV__: JSON.stringify(studioDev) },
 			plugins: rendererPlugins(),
 			build: {
 				outDir: resolve(here, "out/renderer"),

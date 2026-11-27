@@ -292,4 +292,96 @@ describe("CapabilityGate", () => {
 		);
 		expect(screen.getByText("Deploy settings")).toBeTruthy();
 	});
+
+	it("gates on the gate version and shows the project's own: a newer project reads as itself", () => {
+		render(
+			<CatalogProvider
+				catalog={catalog}
+				version="0.15.1"
+				gateVersion="0.14.0"
+				versionKnown
+			>
+				<CapabilityGate id="store.legacy" size="tab">
+					<p>Legacy store</p>
+				</CapabilityGate>
+			</CatalogProvider>,
+		);
+		// Gated on 0.14.0 (removed there), and the notice names the version the project uses.
+		const notice = document.querySelector(
+			"[data-slot=version-notice]",
+		) as HTMLElement;
+		expect(notice.textContent).toContain("This project uses OAK 0.15.1.");
+		expect(notice.textContent).not.toContain("0.14.0.");
+	});
+
+	it("compares the gate version, not the shown one", () => {
+		render(
+			<CatalogProvider
+				catalog={catalog}
+				version="0.12.0"
+				gateVersion="0.11.0"
+				versionKnown
+			>
+				<CapabilityGate id="deploy.azure" size="tab">
+					<p>Deploy settings</p>
+				</CapabilityGate>
+			</CatalogProvider>,
+		);
+		expect(screen.queryByText("Deploy settings")).toBeNull();
+	});
+
+	it("shows a constraint-only project's constraint, never its padded lower bound, as its version", () => {
+		render(
+			<CatalogProvider
+				catalog={catalog}
+				version=">=0.10"
+				gateVersion="0.10.0"
+				versionKnown
+				upgradeCommand={upgradeCommand}
+			>
+				<CapabilityGate id="deploy.azure" size="tab">
+					<p>Deploy settings</p>
+				</CapabilityGate>
+			</CatalogProvider>,
+		);
+		const notice = document.querySelector(
+			"[data-slot=version-notice]",
+		) as HTMLElement;
+		expect(notice.textContent).toContain("This project uses OAK >=0.10.");
+		expect(notice.textContent).not.toContain("0.10.0");
+	});
+
+	it.each([
+		[
+			"noLowerBound",
+			"pyproject.toml has no lower bound for agentkernel, and it is not installed or locked yet. Add a lower bound.",
+		],
+		[
+			"unreadable",
+			"pyproject.toml cannot be read: it is not valid TOML. Fix the file.",
+		],
+	])(
+		"says why the version is unknown (%s) and what to do, not only to wait",
+		(_cause, reason) => {
+			render(
+				<CatalogProvider
+					catalog={catalog}
+					version={undefined}
+					versionKnown={false}
+					unknownReason={reason}
+				>
+					<CapabilityGate id="deploy.azure" size="tab">
+						<p>Deploy settings</p>
+					</CapabilityGate>
+				</CatalogProvider>,
+			);
+			const notice = document.querySelector(
+				"[data-slot=version-notice]",
+			) as HTMLElement;
+			expect(notice.textContent).toContain("OAK version unknown");
+			expect(notice.textContent).toContain(reason);
+			expect(notice.textContent).toContain("Azure Functions deploy");
+			expect(notice.textContent).not.toContain("Wait while it reads");
+		},
+	);
 });

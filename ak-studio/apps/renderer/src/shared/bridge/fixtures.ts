@@ -1,6 +1,12 @@
 // The support-triage fixture project as data, read at build time from ak-studio/fixtures/support-triage (Vite
 // raw imports), so stories, the mock transport and end-to-end tests share one source. Only what the fixture
-// holds is read here; app-level preferences (theme, layout) stay in the mock.
+// holds is read here; app-level preferences (theme, layout) stay in the mock. The two version-test fixtures the mock
+// can start with (P2 ruling 21; the mock's `project` option), older-minor and no-environment, are read the same way.
+import noEnvironmentAppPy from "../../../../../fixtures/no-environment/app.py?raw";
+import noEnvironmentPyproject from "../../../../../fixtures/no-environment/pyproject.toml?raw";
+import olderMinorAppPy from "../../../../../fixtures/older-minor/app.py?raw";
+import olderMinorPyproject from "../../../../../fixtures/older-minor/pyproject.toml?raw";
+import olderMinorUvLock from "../../../../../fixtures/older-minor/uv.lock?raw";
 import appPy from "../../../../../fixtures/support-triage/app.py?raw";
 import configYaml from "../../../../../fixtures/support-triage/config.yaml?raw";
 import hooksPy from "../../../../../fixtures/support-triage/hooks.py?raw";
@@ -23,6 +29,37 @@ export const FIXTURE_FILES = {
 	"tool.py": toolPy,
 	"uv.lock": uvLock,
 } as const;
+
+/** The fixtures the mock can start with open (its `project` option), by folder name. */
+export type MockProjectName =
+	| "support-triage"
+	| "older-minor"
+	| "no-environment";
+
+/** Each mock fixture's folder and files: the mock's ProjectFs factory answers these files at that folder. */
+export const MOCK_PROJECTS: Readonly<
+	Record<
+		MockProjectName,
+		{ root: string; files: Readonly<Record<string, string>> }
+	>
+> = {
+	"support-triage": { root: MOCK_PROJECT_ROOT, files: FIXTURE_FILES },
+	"older-minor": {
+		root: "/projects/older-minor",
+		files: {
+			"app.py": olderMinorAppPy,
+			"pyproject.toml": olderMinorPyproject,
+			"uv.lock": olderMinorUvLock,
+		},
+	},
+	"no-environment": {
+		root: "/projects/no-environment",
+		files: {
+			"app.py": noEnvironmentAppPy,
+			"pyproject.toml": noEnvironmentPyproject,
+		},
+	},
+};
 
 const AGENTKERNEL_FLOOR = /"agentkernel\[[^\]]*\]>=(\d+\.\d+\.\d+)"/;
 

@@ -190,11 +190,12 @@ No generator makes these; copy the shapes from About.
 | `id`           | The folder name                                                                                                                                                                                                                 |
 | `title`        | From the strings module; the command palette shows it before each command ("About: Run the demo job")                                                                                                                           |
 | `tab`          | `{ label, path, order }`, optional. Tabs are business areas decided at the design gate: do not add one without it. A new tab also changes the tab list in `apps/renderer/src/app/registry.test.ts` and the shell's width checks |
-| `routes`       | `[{ path, component }]`, `/kebab-case` paths, unique across the app                                                                                                                                                             |
+| `routes`       | `[{ path, component, layout? }]`, `/kebab-case` paths, unique across the app. `layout: "bare"` puts the route outside the shell, shown with no project open (Welcome); the default is the shell                                |
 | `commands`     | Its app commands, each id in the feature's namespace                                                                                                                                                                            |
 | `jobs`         | Every job kind the feature owns (the generator adds them). Every contract job kind has exactly one owner (a registry test)                                                                                                      |
 | `show`         | The id of one of its commands that brings the feature on screen: the background job notice's "Show"                                                                                                                             |
 | `capabilities` | Every catalog id the feature uses (none until P2)                                                                                                                                                                               |
+| `slots`        | `{ statusBar?, commandsPanel?, shellBanner? }`, each `() => ReactNode`: the shell's fixed places this feature fills. Each slot has exactly one feature (the registry refuses a second); an empty one keeps the shell's own   |
 
 A job that can wait for the user needs a tab to carry its badge: a waiting job is never only a toast.
 

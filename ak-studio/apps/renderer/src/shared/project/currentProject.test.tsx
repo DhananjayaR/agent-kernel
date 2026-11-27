@@ -15,7 +15,7 @@ afterEach(() => {
 
 describe("useCurrentProject", () => {
 	it("answers no project before one is opened, then the project project.open opened", async () => {
-		mock = connectMock();
+		mock = connectMock({ project: null });
 		const { result } = renderHook(
 			() => ({ project: useCurrentProject(), id: useCurrentProjectId() }),
 			{ wrapper: mock.wrapper },

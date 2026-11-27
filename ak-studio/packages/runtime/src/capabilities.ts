@@ -44,6 +44,13 @@ export class CatalogCapabilityChecker implements CapabilityChecker {
 		this.#states.delete(projectId);
 	}
 
+	/** The reason `projectId`'s version is unknown (its unknown state's `reason`); undefined in any other state. */
+	unknownReason(projectId?: ProjectId): string | undefined {
+		if (projectId === undefined) return undefined;
+		const state = this.#states.get(projectId);
+		return state?.state === "unknown" ? state.reason : undefined;
+	}
+
 	/**
 	 * The status of `capability` for `projectId`'s gate version, a version above KNOWN_UP_TO compared as
 	 * KNOWN_UP_TO. "unknown" with no project, a project never set, or a state with no gate version. An id the catalog

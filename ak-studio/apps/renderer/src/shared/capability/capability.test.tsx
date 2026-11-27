@@ -213,6 +213,8 @@ describe("capabilityGate", () => {
 		expect(useCapabilityScope.getState()).toEqual({
 			catalog: fake,
 			version: "0.9.0",
+			// The provider gates on the version it shows unless it is given another.
+			gateVersion: "0.9.0",
 			versionKnown: true,
 		});
 		expect(capabilityGate("framework.maf")).toMatchObject({

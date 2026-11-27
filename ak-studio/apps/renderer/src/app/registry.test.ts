@@ -213,6 +213,64 @@ describe("the manifests", () => {
 	});
 });
 
+describe("layouts and slots (P2 ruling 20)", () => {
+	const feature = (id: string, extra: object = {}) =>
+		defineFeature({ id, title: id, commands: [], capabilities: [], ...extra });
+	const tabbed = feature("t", {
+		tab: { label: "T", path: "/t", order: 1 },
+		routes: [{ path: "/t", component: Empty }],
+	});
+
+	it("put Welcome on a bare route, outside the shell, and every tab in the shell", () => {
+		expect(registry.bareRoutes.map((route) => route.path)).toEqual([
+			"/welcome",
+		]);
+		for (const tab of registry.tabs)
+			expect(
+				registry.shellRoutes.some((route) => route.path === tab.path),
+				tab.id,
+			).toBe(true);
+		expect(registry.shellRoutes.some((r) => r.path === "/welcome")).toBe(false);
+		expect(registry.isBarePath("/welcome")).toBe(true);
+		expect(registry.isBarePath("/canvas")).toBe(false);
+		expect(registry.isBarePath("/nowhere")).toBe(false);
+	});
+
+	it("collect each slot from the one feature that fills it", () => {
+		const status = () => "status";
+		const built = buildRegistry([
+			tabbed,
+			feature("s", { slots: { statusBar: status } }),
+		]);
+		expect(built.slots.statusBar).toBe(status);
+		expect(built.slots.commandsPanel).toBeUndefined();
+		expect(built.slots.shellBanner).toBeUndefined();
+	});
+
+	it("fail when two features fill one slot", () => {
+		expect(() =>
+			buildRegistry([
+				tabbed,
+				feature("a", { slots: { commandsPanel: () => "a" } }),
+				feature("b", { slots: { commandsPanel: () => "b" } }),
+			]),
+		).toThrow(/features a and b both fill the commandsPanel slot/);
+	});
+
+	it("refuse a tab on a bare route: a tab lives in the shell", () => {
+		expect(() =>
+			defineFeature({
+				id: "w",
+				title: "W",
+				tab: { label: "W", path: "/w", order: 1 },
+				routes: [{ path: "/w", component: Empty, layout: "bare" }],
+				commands: [],
+				capabilities: [],
+			}),
+		).toThrow(/its tab's path \/w is a bare route/);
+	});
+});
+
 describe("Job ownership and show commands", () => {
 	it("give every job kind in the contract exactly one owning feature", () => {
 		const owners = new Map<string, string[]>();

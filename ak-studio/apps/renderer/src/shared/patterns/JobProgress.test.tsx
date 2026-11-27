@@ -7,6 +7,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { type ConnectedMock, connectMock } from "../../test/connectedMock";
 import { FakeClock } from "../bridge/mockTransport";
 import { defineCommand } from "../commands/command";
@@ -205,16 +206,21 @@ describe("JobProgress, from jobs in the store", () => {
 		expect(run).toHaveBeenCalledOnce();
 	});
 
-	it("offers Show commands when the job ran commands and the shell's command exists", async () => {
+	it("offers Show commands when the job ran commands and the shell's command exists, passing its job", async () => {
 		const run = vi.fn();
 		setCommands([
-			defineCommand({ id: SHOW_COMMANDS_COMMAND, title: "Show commands", run }),
+			defineCommand({
+				id: SHOW_COMMANDS_COMMAND,
+				title: "Show commands",
+				args: z.strictObject({ jobId: z.string().optional() }).optional(),
+				run,
+			}),
 		]);
 		showStored({ ...base, commandIds: ["cmd-1"] });
 		await userEvent.click(
 			screen.getByRole("button", { name: "Show commands" }),
 		);
-		expect(run).toHaveBeenCalledOnce();
+		expect(run).toHaveBeenCalledExactlyOnceWith({ jobId: base.id });
 	});
 
 	it("omits Show commands when the command is missing, and Stop when the job cannot be cancelled", () => {

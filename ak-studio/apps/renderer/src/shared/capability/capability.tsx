@@ -2,7 +2,9 @@
 // answers `available`, `needs-upgrade` or `removed` from the kernel capability catalog, for the version the
 // CatalogProvider is given, or `unknown` when the provider says the project's version is not known (still being
 // read, or it cannot be read: P2-plan ruling 10). No feature writes its own version check. P2's KernelService feeds
-// the provider (it takes the version and whether it is known as props).
+// the provider (the app's Root mounts it from useKernelCatalog): the version the project uses, for the notices to
+// show (`version`), the version gates compare with (`gateVersion`: KNOWN_UP_TO for a newer project; a constraint's
+// lower bound for one known only by its constraint), whether it is known, and why not when it is not.
 //
 // An id the catalog does not have is a bug (a typo, or an entry not yet added): in development and tests it
 // throws, so it is found at once; in a production build it answers "available", so a slip never hides a working
@@ -45,8 +47,15 @@ export type CapabilityState = CapabilityStatus | "unknown";
 
 interface CatalogContextValue {
 	catalog: CapabilityCatalog;
-	/** The project's OAK version; undefined with no project, when no capability can be asked about. */
+	/** The project's OAK version as the notices show it; undefined with no project. */
 	version: string | undefined;
+	/**
+	 * The version gates compare with; undefined with no project, when no capability can be asked about. The
+	 * provider defaults it to `version`.
+	 */
+	gateVersion?: string | undefined;
+	/** Why the version is not known (the runtime's words, saying what to do), when it is not and the runtime said. */
+	unknownReason?: string | undefined;
 	/**
 	 * Whether the project's version is known: false while a project is open and its version is still being read or
 	 * cannot be read. Absent with no provider (no project), when nothing is gated.
@@ -77,10 +86,17 @@ export const useCapabilityScope = create<CatalogContextValue>()(
 export interface CatalogProviderProps {
 	catalog: CapabilityCatalog;
 	/**
-	 * The version capability gates compare with (P2: KernelVersionState's `gateVersion`, from KernelService);
-	 * undefined when it is not known.
+	 * The project's OAK version as the notices show it ("This project uses OAK 0.12.0"; a constraint-only project's
+	 * constraint, ">=0.10"); undefined when it is not known. Gates compare `gateVersion` when given, else this.
 	 */
 	version: string | undefined;
+	/**
+	 * The version capability gates compare with (P2: KernelVersionState's `gateVersion`, from KernelService: KNOWN_UP_TO
+	 * for a newer project). Never shown. Defaults to `version`.
+	 */
+	gateVersion?: string | undefined;
+	/** Why the version is not known, saying what to do (KernelVersionState's `reason`): every unknown gate shows it. */
+	unknownReason?: string | undefined;
 	/**
 	 * Whether the project's version is known. False (or no `version`): every capability answers `unknown`, and every
 	 * gate says "OAK version unknown".
@@ -101,14 +117,32 @@ export interface CatalogProviderProps {
 export function CatalogProvider({
 	catalog,
 	version,
+	gateVersion = version,
+	unknownReason,
 	versionKnown,
 	upgradeCommand,
 	openDocs,
 	children,
 }: CatalogProviderProps) {
 	const value = useMemo(
-		() => ({ catalog, version, versionKnown, upgradeCommand, openDocs }),
-		[catalog, version, versionKnown, upgradeCommand, openDocs],
+		() => ({
+			catalog,
+			version,
+			gateVersion,
+			unknownReason,
+			versionKnown,
+			upgradeCommand,
+			openDocs,
+		}),
+		[
+			catalog,
+			version,
+			gateVersion,
+			unknownReason,
+			versionKnown,
+			upgradeCommand,
+			openDocs,
+		],
 	);
 	useLayoutEffect(() => {
 		useCapabilityScope.setState(value, true);
@@ -159,11 +193,16 @@ export function capabilityStatus(
 
 const consoleLog = (message: string) => console.error(`[studio] ${message}`);
 
+/** The version a scope's gates compare with (`gateVersion`, else `version`). */
+function gateVersionOf(scope: CatalogContextValue): string | undefined {
+	return scope.gateVersion ?? scope.version;
+}
+
 /** Whether a provider is mounted (a project is open) whose version is not known. */
 function versionUnknown(scope: CatalogContextValue): boolean {
 	return (
 		scope.versionKnown !== undefined &&
-		(!scope.versionKnown || scope.version === undefined)
+		(!scope.versionKnown || gateVersionOf(scope) === undefined)
 	);
 }
 
@@ -182,7 +221,7 @@ function capabilityState(
 		log: consoleLog,
 	};
 	if (scope.catalog.has(id) && versionUnknown(scope)) return "unknown";
-	return capabilityStatus(scope.catalog, id, scope.version, options);
+	return capabilityStatus(scope.catalog, id, gateVersionOf(scope), options);
 }
 
 /**
@@ -200,7 +239,10 @@ export interface CapabilityNotice {
 	entry: Capability | undefined;
 	/** The title of the capability that replaces it, when the entry names one the catalog knows. */
 	replacement: string | undefined;
+	/** The version the project uses, as the notice shows it (never the gate version). */
 	version: string | undefined;
+	/** Why the version is not known, when the status is `unknown` and the runtime said why. */
+	unknownReason: string | undefined;
 	upgradeCommand: string | undefined;
 	openDocs: (() => void) | undefined;
 }
@@ -208,7 +250,7 @@ export interface CapabilityNotice {
 /** `useCapability` with what the version gate needs to say why (CapabilityGate). */
 export function useCapabilityNotice(id: string): CapabilityNotice {
 	const status = useCapability(id);
-	const { catalog, version, upgradeCommand, openDocs } =
+	const { catalog, version, unknownReason, upgradeCommand, openDocs } =
 		useContext(CatalogContext);
 	const entry = catalog.get(id);
 	const docs = entry?.docs;
@@ -220,6 +262,7 @@ export function useCapabilityNotice(id: string): CapabilityNotice {
 				? undefined
 				: (catalog.get(entry.replacedBy)?.title ?? entry.replacedBy),
 		version,
+		unknownReason: status === "unknown" ? unknownReason : undefined,
 		upgradeCommand:
 			status === "needs-upgrade" && entry && upgradeCommand
 				? upgradeCommand(entry.since)
@@ -253,7 +296,7 @@ export function capabilityGate(
 	if (id === undefined) return AVAILABLE;
 	const { catalog } = scope;
 	const noProject = scope.versionKnown === undefined;
-	if (noProject && scope.version === undefined && catalog.has(id))
+	if (noProject && gateVersionOf(scope) === undefined && catalog.has(id))
 		return AVAILABLE;
 	const status = capabilityState(scope, id);
 	if (status === "available") return AVAILABLE;

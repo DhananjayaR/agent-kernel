@@ -1,5 +1,7 @@
-// The app's routes, from the registry (the feature manifests): each feature's routes under the shell (`#/canvas`,
-// `#/code`, ...). `#/` and any unknown path open the first tab, the canvas. Hash history, because the app is served
+// The app's routes, from the registry (the feature manifests): each feature's routes under the root (`#/canvas`,
+// `#/code`, ..., and the bare `#/welcome`). The root route (Root.tsx) shows the shell or, with no project open, the
+// bare layout, and redirects between them (P2 ruling 20). `#/` and any unknown path open the first tab, the canvas
+// (Root sends that on to Welcome when no project is open). Hash history, because the app is served
 // from app://studio/ and has no server to resolve other paths. Matching is case-sensitive, so `#/Canvas` is
 // unknown, as before the manifests.
 import {
@@ -9,10 +11,10 @@ import {
 	createRouter,
 	redirect,
 } from "@tanstack/react-router";
+import { Root } from "../Root";
 import { registry } from "../registry";
-import { Shell } from "../shell/Shell";
 
-const rootRoute = createRootRoute({ component: Shell });
+const rootRoute = createRootRoute({ component: Root });
 
 const toDefaultTab = () => {
 	throw redirect({ to: registry.defaultTab.path });

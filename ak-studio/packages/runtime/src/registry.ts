@@ -76,6 +76,11 @@ export interface CapabilityChecker {
 		capability: string,
 		projectId?: ProjectId,
 	): "available" | "needs-upgrade" | "removed" | "unknown";
+	/**
+	 * Why `projectId`'s version is unknown, in words that say what to do (its KernelVersionState's `reason`), when it
+	 * is unknown for a reason; undefined while it is still being read. `kernel.versionUnknown` carries it.
+	 */
+	unknownReason?(projectId?: ProjectId): string | undefined;
 }
 
 export interface ServiceRegistryOptions<
@@ -296,7 +301,9 @@ export class ServiceRegistry<
 		if (status === "unknown")
 			throw new StudioFailure({
 				code: ERROR_CODES.versionUnknown,
-				message: strings.versionUnknown,
+				message:
+					this.#capabilities?.unknownReason?.(projectIdOf(input)) ??
+					strings.versionUnknown,
 				detail: capability,
 			});
 		throw new StudioFailure({

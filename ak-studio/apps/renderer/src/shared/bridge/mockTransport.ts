@@ -56,7 +56,7 @@ import {
 	systemClock,
 } from "@ak-studio/runtime";
 import { desktopFixtureHandlers, type FixtureDeps } from "./desktopFixtures";
-import { FIXTURE_FILES, MOCK_PROJECT_ROOT } from "./fixtures";
+import { MOCK_PROJECTS, type MockProjectName } from "./fixtures";
 import { logStreamError, type StreamErrorHandler } from "./ipcTransport";
 import { defaultMockLauncherScript } from "./mockToolchain";
 
@@ -96,7 +96,11 @@ export type MockFixtureName = Exclude<
  * The default project's folder: the mock's ProjectFs factory answers the support-triage fixture here, and an empty
  * folder for any other root (declared in fixtures.ts, beside the files, so the desktop fixtures can answer it too).
  */
-export { MOCK_PROJECT_ROOT } from "./fixtures";
+export {
+	MOCK_PROJECT_ROOT,
+	MOCK_PROJECTS,
+	type MockProjectName,
+} from "./fixtures";
 
 /** The mock's home folder: the working directory of a command run with no project open. */
 export const MOCK_HOME = "/home/studio";
@@ -199,6 +203,12 @@ export interface MockTransportOptions {
 	 * `backend.closePrompt.answer`.
 	 */
 	closeAnswer?: "close" | "stay";
+	/**
+	 * The fixture project open when the mock starts (P2 Task 12), opened by the real `project.open` job before the
+	 * transport answers its first request; none (the default) starts with no project open, at Welcome. MockApp,
+	 * connectMock and the shell screens' stories pass "support-triage".
+	 */
+	project?: MockProjectName | null;
 }
 
 /** The mock's close prompt: answers `answer` and keeps each plan it was asked about. */
@@ -233,6 +243,11 @@ export interface MockBackend {
 	openedLinks: string[];
 	/** The scripted close prompt (`answer`, "close" unless the options say otherwise) and what it was asked. */
 	closePrompt: MockClosePrompt;
+	/**
+	 * Settles once the start project (the `project` option) is open, or at once with none. The transport answers no
+	 * request before it, so the first `project.current` already names the project.
+	 */
+	ready: Promise<void>;
 }
 
 type AnyRequestHandler = (input: unknown) => unknown;
@@ -263,10 +278,10 @@ export function createMockBackend(
 	const projectFs = (root: string): FakeProjectFs => {
 		let fs = folders.get(root);
 		if (!fs) {
-			fs = new FakeProjectFs(
-				root,
-				root === MOCK_PROJECT_ROOT ? FIXTURE_FILES : {},
+			const fixture = Object.values(MOCK_PROJECTS).find(
+				(project) => project.root === root,
 			);
+			fs = new FakeProjectFs(root, fixture?.files ?? {});
 			folders.set(root, fs);
 		}
 		return fs;
@@ -342,7 +357,9 @@ export function createMockBackend(
 	}
 	registry.start();
 
+	const ready = openStartProject(core.jobs, registry, options.project, log);
 	const transport = createRegistryTransport(registry, {
+		ready,
 		latencyMs: options.latencyMs ?? 0,
 		onStreamError: options.onStreamError ?? logStreamError,
 		log,
@@ -365,7 +382,34 @@ export function createMockBackend(
 		watcher,
 		openedLinks,
 		closePrompt,
+		ready,
 	};
+}
+
+/**
+ * Opens the start project through the real `project.open` job (no shortcut past ProjectService), and settles once
+ * that job has ended. A start project that does not open is a bug in the mock's fixtures: logged, and the mock
+ * starts with no project.
+ */
+async function openStartProject(
+	jobs: JobService,
+	registry: ServiceRegistry<OperationMap, StreamMap>,
+	name: MockProjectName | null | undefined,
+	log: Log,
+): Promise<void> {
+	if (name === undefined || name === null) return;
+	const started = await registry.request("project.open", {
+		path: MOCK_PROJECTS[name].root,
+	});
+	if (!started.ok) {
+		log(`the start project ${name} did not open: ${started.error.message}`);
+		return;
+	}
+	const { jobId } = started.value as { jobId: string };
+	await jobs.ended(jobId);
+	const job = jobs.list().find((listed) => listed.id === jobId);
+	if (job?.state !== "succeeded")
+		log(`the start project ${name} did not open: its job ${job?.state}`);
 }
 
 export function createMockTransport(
@@ -381,9 +425,15 @@ export function createMockTransport(
  */
 function createRegistryTransport(
 	registry: ServiceRegistry<OperationMap, StreamMap>,
-	options: { latencyMs: number; onStreamError: StreamErrorHandler; log: Log },
+	options: {
+		/** Every request waits for it first (the start project's open). */
+		ready: Promise<void>;
+		latencyMs: number;
+		onStreamError: StreamErrorHandler;
+		log: Log;
+	},
 ): Transport {
-	const { latencyMs, onStreamError, log } = options;
+	const { ready, latencyMs, onStreamError, log } = options;
 	const guarded =
 		<A extends unknown[]>(what: string, fn: (...args: A) => void) =>
 		(...args: A): void => {
@@ -400,6 +450,7 @@ function createRegistryTransport(
 			name: N,
 			input: InputOf<N>,
 		): Promise<OutputOf<N>> {
+			await ready;
 			if (latencyMs > 0) await new Promise((r) => setTimeout(r, latencyMs));
 			const result = await registry.request(name, input);
 			if (!result.ok) throw new StudioFailure(result.error);

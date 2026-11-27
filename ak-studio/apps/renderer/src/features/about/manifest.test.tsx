@@ -55,11 +55,15 @@ describe("aboutFeature", () => {
 		mock = connectMock();
 		setCommands(aboutFeature.commands);
 		await runCommand("about.runDemoJob");
+		// The mock's start project was opened first (project.open); the demo job is the newest.
 		const jobs = mock.backend.jobs.list();
-		expect(jobs.map((job) => job.kind)).toEqual(["about.demoJob"]);
+		expect(jobs.map((job) => job.kind)).toEqual([
+			"project.open",
+			"about.demoJob",
+		]);
 		await mock.backend.jobs.cancelAll(jobs);
 		await waitFor(() =>
-			expect(mock?.backend.jobs.list()[0]?.state).toBe("cancelled"),
+			expect(mock?.backend.jobs.list()[1]?.state).toBe("cancelled"),
 		);
 	});
 

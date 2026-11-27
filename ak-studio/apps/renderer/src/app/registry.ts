@@ -2,12 +2,18 @@
 // The tabs (by their `order`), the routes, the command list (handed to runCommand, shared/commands/runCommand.ts,
 // so any feature can run any command without importing it), the same list with each feature's title (what the
 // command palette shows), the capabilities the manifests name, and the shortcut map per platform, and which
-// feature owns each job kind and which command shows it (the background job notice).
+// feature owns each job kind and which command shows it (the background job notice), which routes are in the shell
+// and which are bare (Welcome; P2 ruling 20), and the shell's slots, each from the one feature that fills it.
 // The shell and the router import this module, never a feature. A manifest list it cannot accept (two features with
 // one id, two commands with one id, a command outside its feature's namespace, two routes at one path, two owners
-// of one job kind) throws as the app loads.
+// of one job kind, two features filling one slot) throws as the app loads.
 import type { AppCommand } from "../shared/commands/command";
-import type { FeatureManifest, FeatureRoute } from "../shared/commands/feature";
+import type {
+	FeatureManifest,
+	FeatureRoute,
+	FeatureSlots,
+	SlotName,
+} from "../shared/commands/feature";
 import { setCommands } from "../shared/commands/runCommand";
 import {
 	buildShortcutMap,
@@ -35,6 +41,14 @@ export interface AppRegistry {
 	/** The tab `#/` and unknown paths open: the first tab. */
 	defaultTab: AppTab;
 	routes: readonly AppRoute[];
+	/** The routes shown in the shell, while a project is open. */
+	shellRoutes: readonly AppRoute[];
+	/** The routes shown outside the shell, with no project open (Welcome). */
+	bareRoutes: readonly AppRoute[];
+	/** Whether `pathname` is a bare route's path. */
+	isBarePath(pathname: string): boolean;
+	/** The shell's slots, each from the one feature that fills it; an empty one is absent. */
+	slots: Readonly<FeatureSlots>;
 	/** Every app command, in manifest order. */
 	commands: readonly AppCommand[];
 	/** Every app command with its feature's title, in manifest order: what the command palette lists. */
@@ -69,6 +83,8 @@ export function buildRegistry(
 	const capabilities = new Set<string>();
 	const jobOwners = new Map<string, string>();
 	const shows = new Map<string, string>();
+	const slots: FeatureSlots = {};
+	const slotOwners = new Map<SlotName, string>();
 	for (const manifest of manifests) {
 		if (featureIds.has(manifest.id))
 			throw new Error(`feature ${manifest.id} is listed twice`);
@@ -114,14 +130,33 @@ export function buildRegistry(
 				);
 			shows.set(manifest.id, manifest.show);
 		}
+		for (const [name, slot] of Object.entries(manifest.slots ?? {}) as [
+			SlotName,
+			FeatureSlots[SlotName],
+		][]) {
+			if (slot === undefined) continue;
+			const owner = slotOwners.get(name);
+			if (owner !== undefined)
+				throw new Error(
+					`features ${owner} and ${manifest.id} both fill the ${name} slot`,
+				);
+			slotOwners.set(name, manifest.id);
+			slots[name] = slot;
+		}
 	}
 	tabs.sort((a, b) => a.order - b.order);
 	const defaultTab = tabs[0];
 	if (!defaultTab) throw new Error("no feature has a tab");
+	const bareRoutes = routes.filter((route) => route.layout === "bare");
+	const barePaths = new Set(bareRoutes.map((route) => route.path));
 	return {
 		tabs,
 		defaultTab,
 		routes,
+		shellRoutes: routes.filter((route) => route.layout !== "bare"),
+		bareRoutes,
+		isBarePath: (pathname) => barePaths.has(pathname),
+		slots,
 		commands,
 		paletteCommands,
 		command: (id) => {

@@ -7,7 +7,7 @@
 // error family's banner (presentError, as ErrorView shows it: what happened, what to do, file and line, the detail
 // collapsed, and its next action run through runReported).
 //
-// "Show commands" runs the app command `shell.showCommands` (it opens the bottom panel on the Commands view) and is
+// "Show commands" runs the app command `shell.showCommands` with the job's id (the Commands view, filtered to the job) and is
 // shown only when the job ran commands (`commandIds`) and that command exists. The Commands view lists a job's
 // commands from P2 (CommandRow, the recorded commands); until then it opens the view as it is. No P1b job runs a
 // command, so the About slice never shows the link.
@@ -77,7 +77,7 @@ export function JobProgress({
 	const showCommands =
 		job.commandIds.length > 0 && findCommand(SHOW_COMMANDS_COMMAND)
 			? () => {
-					runReported(SHOW_COMMANDS_COMMAND);
+					runReported(SHOW_COMMANDS_COMMAND, { jobId: job.id });
 				}
 			: undefined;
 

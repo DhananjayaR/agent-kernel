@@ -1,4 +1,5 @@
-// The shell, rendered in the providers the app uses (App: query client, theme, router) against the mock transport:
+// The shell, rendered in the providers the app uses (App: query client, theme, router) against the mock transport,
+// started with the support-triage project open (the app shows the shell only with a project open; P2 Task 12):
 // its tabs come from the feature manifests; Mod+J (the app command shell.toggleBottomPanel) shows and hides the
 // bottom panel, Ctrl+J or Cmd+J by platform, and does nothing behind a modal; and its error paths, against a
 // transport that fails on purpose: the layout-save toast (a background notice; the layout stays as the person set
@@ -17,6 +18,10 @@ import {
 	FakeClock,
 } from "../../shared/bridge/mockTransport";
 import { runCommand } from "../../shared/commands/runCommand";
+import {
+	setJobFilter,
+	useCommandStore,
+} from "../../shared/commands-log/commandStore";
 import { errorStrings } from "../../shared/errors/strings";
 import { App } from "../App";
 import { registry } from "../registry";
@@ -37,6 +42,7 @@ function renderApp(platform?: "darwin" | "linux") {
 	const saved = vi.fn();
 	setTransport(
 		createMockTransport({
+			project: "support-triage",
 			handlers: {
 				"app.info": (input) => ({
 					...fixtures["app.info"](input),
@@ -195,6 +201,7 @@ describe("Shell command palette", () => {
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		setTransport(
 			createMockTransport({
+				project: "support-triage",
 				handlers: {
 					"about.demoJob": () => {
 						throw new StudioFailure({
@@ -252,6 +259,7 @@ describe("Shell error paths", () => {
 		const failures = vi.fn();
 		setTransport(
 			createMockTransport({
+				project: "support-triage",
 				handlers: {
 					"app.setLayout": () => {
 						failures();
@@ -283,6 +291,7 @@ describe("Shell error paths", () => {
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		setTransport(
 			createMockTransport({
+				project: "support-triage",
 				handlers: {
 					"app.info": () => {
 						throw new StudioFailure(
@@ -300,8 +309,9 @@ describe("Shell error paths", () => {
 });
 
 describe("Shell and the job patterns", () => {
-	it("shell.showCommands opens the bottom panel on the Commands view", async () => {
+	it("shell.showCommands opens the bottom panel on the Commands view, unfiltered", async () => {
 		const { user } = renderApp();
+		setJobFilter("an-old-job");
 		await user.click(await toggle("Hide the panel"));
 		await toggle("Show the panel");
 		await act(() => runCommand("shell.showCommands"));
@@ -312,11 +322,25 @@ describe("Shell and the job patterns", () => {
 				.getByRole("tab", { name: "Commands" })
 				.getAttribute("aria-selected"),
 		).toBe("true");
+		expect(useCommandStore.getState().jobFilter).toBeUndefined();
+	});
+
+	it("shell.showCommands with a job sets the Commands view's filter to that job", async () => {
+		renderApp();
+		await toggle("Hide the panel");
+		await act(() => runCommand("shell.showCommands", { jobId: "job-7" }));
+		expect(useCommandStore.getState().jobFilter).toBe("job-7");
+		const panelTabs = screen.getByRole("tablist", { name: "Panel views" });
+		expect(
+			within(panelTabs)
+				.getByRole("tab", { name: "Commands" })
+				.getAttribute("aria-selected"),
+		).toBe("true");
 	});
 
 	it("a job waiting off screen raises its toast; Show runs the owner's show command and opens its screen", async () => {
 		const clock = new FakeClock();
-		setTransport(createMockTransport({ clock }));
+		setTransport(createMockTransport({ clock, project: "support-triage" }));
 		const user = userEvent.setup();
 		render(<App />);
 		await screen.findByRole("tablist", { name: "Project views" });

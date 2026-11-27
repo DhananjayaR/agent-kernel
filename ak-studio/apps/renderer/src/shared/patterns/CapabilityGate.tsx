@@ -12,7 +12,9 @@
 //
 // The words come from the catalog entry (title, since, until, replacedBy, docs) and the project's version; the
 // upgrade command and the docs opener from the CatalogProvider (P2's KernelService builds the command from the
-// project's own dependency line, keeping its extras). The command is shown with Copy and never run; without one
+// project's own dependency line, keeping its extras). An unknown version shows why when the provider knows (the
+// runtime's reason, which says what to do: add a lower bound, fix pyproject.toml), and "wait while it reads" only
+// while it is still being read. The command is shown with Copy and never run; without one
 // (all of P1b) the notice still says to upgrade. Copy goes to the clipboard, and a refusal is reported (a toast).
 import { type VersionGap, VersionNotice, VersionTag } from "@ak-studio/ui";
 import type { ReactNode } from "react";
@@ -75,6 +77,16 @@ export function CapabilityGate(props: CapabilityGateProps) {
 			? {}
 			: { upgradeCommand: notice.upgradeCommand, onCopyCommand: copyCommand }),
 		...(notice.openDocs === undefined ? {} : { onOpenDocs: notice.openDocs }),
+		...(notice.unknownReason === undefined
+			? {}
+			: {
+					strings: {
+						unknownDetail: patternStrings.versionUnknownBecause.replace(
+							"{reason}",
+							notice.unknownReason,
+						),
+					},
+				}),
 	};
 	if (props.size === "tab")
 		return (

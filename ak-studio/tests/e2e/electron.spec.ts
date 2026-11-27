@@ -5,7 +5,14 @@
 // every test (stubDialogs). The About slice (P1b Task 18) runs here through every shape, as in the browser, plus
 // what only the real main process has: reattach after a reload, the quit rule, a crash's interrupted job, and the
 // 10,000-line burst's frame times.
+//
+// P2 (Task 12; ruling 21): the app starts at Welcome, so withStudio opens support-triage first, by default, through
+// "Open folder": the stubbed folder dialog answers a temporary copy of the fixture (a folder named for it, in a
+// temporary folder the test owns and removes). The app is launched with PATH set to a folder of stub tools only
+// (tests/e2e/stubs/bin) and HOME to a temporary folder, so no real tool, no ~/.local/bin and no real `uv python find`
+// can answer.
 import {
+	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -37,6 +44,7 @@ import {
 	STEP_TIMEOUT,
 	section,
 } from "./aboutSteps";
+import { type FixtureName, openFixtureProject } from "./projectSteps";
 
 /** Main's test hooks (apps/desktop/src/main/index.ts, StudioTestHooks). */
 interface StudioTestHooks {
@@ -51,6 +59,9 @@ interface Studio {
 	app: ElectronApplication;
 	page: Page;
 }
+
+/** The e2e folder (tests/e2e), where the stub tools are. */
+const e2eDir = () => test.info().project.testDir;
 
 /** Launches the built app with test hooks on, on `userDataDir`; the caller closes it (or kills it). */
 async function launchStudio(userDataDir: string): Promise<Studio> {
@@ -71,6 +82,11 @@ async function launchStudio(userDataDir: string): Promise<Studio> {
 			env[key] = value;
 	}
 	env.AK_STUDIO_TEST_HOOKS = "1";
+	// Ruling 21's launch environment: only the stub tools on PATH, and a home folder of the test's own (inside the
+	// data folder, so it goes with it).
+	env.PATH = join(e2eDir(), "stubs/bin");
+	env.HOME = join(userDataDir, "home");
+	mkdirSync(env.HOME, { recursive: true });
 	const app = await electron.launch({
 		executablePath,
 		args: [desktopDir, `--user-data-dir=${userDataDir}`],
@@ -91,24 +107,35 @@ async function launchStudio(userDataDir: string): Promise<Studio> {
 }
 
 /**
- * Launches the built app, runs `body`, then closes the app. With no `userDataDir` it uses a fresh data folder and
- * removes it afterwards, even if the launch, the body or `app.close()` throws; removal retries, since on Windows the
- * app's child processes can hold files for a moment after close. A caller that passes `userDataDir` (a restart
- * test) owns the folder. Main's native dialogs are stubbed (stubDialogs). After the body, while the app still runs,
- * no dialog may have come that the test did not queue an answer for, and no queued answer may be left unused (a
- * test that expected a dialog that never came): either fails the test. Teardown's own quit questions (a test that
- * leaves a job running or a note unsaved) come after that check, and the stub lets that quit go on.
+ * Launches the built app, opens a project (support-triage unless `open` names another, or is false), runs `body`,
+ * then closes the app. With no `userDataDir` it uses a fresh data folder and removes it afterwards, even if the
+ * launch, the body or `app.close()` throws; removal retries, since on Windows the app's child processes can hold
+ * files for a moment after close. A caller that passes `userDataDir` (a restart test) owns the folder; so does one
+ * that passes `projectsDir`, the folder the fixture copies are made in (a restart test that reopens the same copy).
+ * Main's native dialogs are stubbed (stubDialogs). After the body, while the app still runs, no dialog may have come
+ * that the test did not queue an answer for, and no queued answer may be left unused (a test that expected a dialog
+ * that never came): either fails the test. Teardown's own quit questions (a test that leaves a job running or a note
+ * unsaved) come after that check, and the stub lets that quit go on.
  */
 async function withStudio(
 	body: (studio: Studio) => Promise<void>,
-	options: { userDataDir?: string } = {},
+	options: {
+		userDataDir?: string;
+		projectsDir?: string;
+		open?: FixtureName | false;
+	} = {},
 ) {
 	const ownFolder = options.userDataDir === undefined;
+	const ownProjects = options.projectsDir === undefined;
 	let userDataDir = options.userDataDir;
+	let projectsDir = options.projectsDir;
 	let studio: Studio | undefined;
 	try {
 		userDataDir ??= mkdtempSync(join(tmpdir(), "ak-studio-e2e-"));
+		projectsDir ??= mkdtempSync(join(tmpdir(), "ak-studio-e2e-projects-"));
 		studio = await launchStudio(userDataDir);
+		const open = options.open ?? "support-triage";
+		if (open !== false) await openProject(studio, open, projectsDir);
 		await body(studio);
 		if (studio.app.process().exitCode === null)
 			await expectOnlyQueuedDialogs(studio.app);
@@ -117,8 +144,27 @@ async function withStudio(
 			await studio?.app.close();
 		} finally {
 			if (ownFolder && userDataDir) removeFolder(userDataDir);
+			if (ownProjects && projectsDir) removeFolder(projectsDir);
 		}
 	}
+}
+
+/**
+ * Opens fixture `name` from Welcome: a copy of ak-studio/fixtures/<name> in `projectsDir` (made once, so a relaunch
+ * reopens the same folder), answered by the stubbed folder dialog, then "Open folder" (projectSteps.ts).
+ */
+async function openProject(
+	studio: Studio,
+	name: FixtureName,
+	projectsDir: string,
+): Promise<void> {
+	const copy = join(projectsDir, name);
+	if (!existsSync(copy))
+		cpSync(resolve(e2eDir(), "../../fixtures", name), copy, {
+			recursive: true,
+		});
+	await chooseFixtureFolder(studio.app, copy);
+	await openFixtureProject(studio.page, name);
 }
 
 /** A native message box main showed, as the stub recorded it. */
@@ -132,19 +178,26 @@ interface DialogCall {
 type WithDialogStub = {
 	__dialogCalls?: DialogCall[];
 	__dialogAnswers?: string[];
+	/** The folders the folder dialog answers next, in order (chooseFixtureFolder). */
+	__folderAnswers?: string[];
+	/** Folder dialogs that came with no folder queued (answered as cancelled). */
+	__unexpectedFolderDialogs?: number;
 };
 
 /**
  * Replaces main's native message boxes (the quit and unload prompts, P1b ruling 11) with a stub that records each
  * call and answers by button label: the next label queued with `answerDialogs`, else (recorded as not queued, which
- * withStudio fails) the one that lets the quit or unload go on. A real dialog would wait for a person and hang the
- * test.
+ * withStudio fails) the one that lets the quit or unload go on. The folder dialog (`project.chooseFolder`) answers
+ * the next folder queued with `chooseFixtureFolder`, else cancels (counted, which withStudio fails). A real dialog
+ * would wait for a person and hang the test.
  */
 async function stubDialogs(app: ElectronApplication): Promise<void> {
 	await app.evaluate(({ dialog }) => {
 		const g = globalThis as WithDialogStub;
 		g.__dialogCalls = [];
 		g.__dialogAnswers = [];
+		g.__folderAnswers = [];
+		g.__unexpectedFolderDialogs = 0;
 		const goOn = [
 			"Quit without saving",
 			"Cancel jobs and quit",
@@ -170,6 +223,15 @@ async function stubDialogs(app: ElectronApplication): Promise<void> {
 		const stub = dialog as unknown as {
 			showMessageBox: (a: unknown, b?: unknown) => Promise<unknown>;
 			showMessageBoxSync: (a: unknown, b?: unknown) => number;
+			showOpenDialog: (a: unknown, b?: unknown) => Promise<unknown>;
+		};
+		stub.showOpenDialog = async () => {
+			const folder = g.__folderAnswers?.shift();
+			if (folder === undefined) {
+				g.__unexpectedFolderDialogs = (g.__unexpectedFolderDialogs ?? 0) + 1;
+				return { canceled: true, filePaths: [] };
+			}
+			return { canceled: false, filePaths: [folder] };
 		};
 		stub.showMessageBox = async (a, b) => ({
 			response: answer(a, b),
@@ -186,6 +248,13 @@ function answerDialogs(app: ElectronApplication, labels: string[]) {
 	}, labels);
 }
 
+/** Queues the folder the stubbed folder dialog answers next. */
+function chooseFixtureFolder(app: ElectronApplication, folder: string) {
+	return app.evaluate((_electron, path) => {
+		(globalThis as WithDialogStub).__folderAnswers?.push(path);
+	}, folder);
+}
+
 /** The dialogs main has shown so far. */
 function dialogCalls(app: ElectronApplication): Promise<DialogCall[]> {
 	return app.evaluate(() => [
@@ -197,11 +266,13 @@ function dialogCalls(app: ElectronApplication): Promise<DialogCall[]> {
 async function expectOnlyQueuedDialogs(
 	app: ElectronApplication,
 ): Promise<void> {
-	const { calls, left } = await app.evaluate(() => {
+	const { calls, left, folders, unexpectedFolders } = await app.evaluate(() => {
 		const g = globalThis as WithDialogStub;
 		return {
 			calls: [...(g.__dialogCalls ?? [])],
 			left: [...(g.__dialogAnswers ?? [])],
+			folders: [...(g.__folderAnswers ?? [])],
+			unexpectedFolders: g.__unexpectedFolderDialogs ?? 0,
 		};
 	});
 	expect(
@@ -209,19 +280,28 @@ async function expectOnlyQueuedDialogs(
 		"dialogs the test did not expect",
 	).toEqual([]);
 	expect(left, "queued answers no dialog used").toEqual([]);
+	expect(unexpectedFolders, "folder dialogs the test did not expect").toBe(0);
+	expect(folders, "queued folders no dialog used").toEqual([]);
 }
 
 function removeFolder(dir: string): void {
 	rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-/** A data folder shared by several launches (a restart), removed afterwards. */
-async function withDataFolder(body: (dir: string) => Promise<void>) {
+/**
+ * A data folder shared by several launches (a restart), and a folder for the fixture copies they open (so a relaunch
+ * reopens the same project), both removed afterwards.
+ */
+async function withDataFolder(
+	body: (dir: string, projectsDir: string) => Promise<void>,
+) {
 	const dir = mkdtempSync(join(tmpdir(), "ak-studio-e2e-"));
+	const projectsDir = mkdtempSync(join(tmpdir(), "ak-studio-e2e-projects-"));
 	try {
-		await body(dir);
+		await body(dir, projectsDir);
 	} finally {
 		removeFolder(dir);
+		removeFolder(projectsDir);
 	}
 }
 
@@ -270,6 +350,17 @@ test("built app starts and shows the shell with the version from the real main p
 		// The real version (the mock would say 0.0.0-mock), so the renderer is on the IPC bridge.
 		await expect(appVersion(page)).toHaveText(main);
 		expect(page.url()).toBe("app://studio/#/canvas");
+		// Ruling 21's launch environment reached main: only the stub tools on PATH, and a temporary home folder.
+		const env = await app.evaluate(() => ({
+			path: process.env.PATH,
+			home: process.env.HOME,
+		}));
+		expect(env.path).toBe(join(e2eDir(), "stubs/bin"));
+		expect(env.home).toMatch(/ak-studio-e2e-[^/]+\/home$/);
+		// The project opened from Welcome is in the project switcher.
+		await expect(
+			page.getByRole("banner").getByRole("button", { name: "support-triage" }),
+		).toBeVisible();
 		// The full name: the window title, and the app name (unpackaged builds add "(dev)").
 		await expect(page).toHaveTitle("Open Agent Kernel Studio");
 		expect(
@@ -279,7 +370,6 @@ test("built app starts and shows the shell with the version from the real main p
 			]),
 		).toEqual(["Open Agent Kernel Studio (dev)", "Open Agent Kernel Studio"]);
 		await expect(page.getByRole("banner")).toBeVisible();
-		await expect(page.getByText("No project open")).toBeVisible();
 		await expect(page.getByRole("group", { name: "Local run" })).toHaveText(
 			"No project to run",
 		);
@@ -377,7 +467,8 @@ test("the window opens with the stored theme's background colour", async () => {
 					const dark = theme === "system" ? window.dark : theme === "dark";
 					expect(window.background).toBe(dark ? "#011428" : "#ffffff");
 				},
-				{ userDataDir: dir },
+				// The window's background needs no project open.
+				{ userDataDir: dir, open: false },
 			);
 		});
 	}
@@ -862,10 +953,11 @@ test("quitting with an unsaved note and a running job asks about the unsaved wor
 });
 
 test("killing the app mid-job shows the job as interrupted on the next launch; Dismiss removes its record", async () => {
-	await withDataFolder(async (dir) => {
+	await withDataFolder(async (dir, projectsDir) => {
 		const first = await launchStudio(dir);
 		const exit = exited(first.app);
 		try {
+			await openProject(first, "support-triage", projectsDir);
 			await openAbout(first.page);
 			await section(first.page, "Jobs")
 				.getByRole("button", { name: "Run the demo job" })
@@ -906,7 +998,9 @@ test("killing the app mid-job shows the job as interrupted on the next launch; D
 				await expect(notice).toBeHidden();
 				await expect.poll(() => jobRecords(dir)).toEqual([]);
 			},
-			{ userDataDir: dir },
+			// After the relaunch the same project is opened again (the same folder; Welcome has only "Open folder"
+			// until Task 13 adds its recent list).
+			{ userDataDir: dir, projectsDir },
 		);
 	});
 });

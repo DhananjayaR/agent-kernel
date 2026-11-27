@@ -1,4 +1,7 @@
-// The renderer in a plain browser: no `window.studio`, so it runs on the mock transport.
+// The renderer in a plain browser: no `window.studio`, so it runs on the mock transport. The app starts at Welcome
+// with no project open (P2 Task 12), so every test that needs the shell opens support-triage first (startInProject:
+// "Open folder", which the mock's folder dialog answers with its fixture). The mock lives in the page, so a test
+// moves between tabs by their addresses after that (a fragment change), never by a reload.
 import { expect, type Page, test } from "@playwright/test";
 import {
 	checkInfo,
@@ -13,6 +16,7 @@ import {
 	STEP_TIMEOUT,
 	section,
 } from "./aboutSteps";
+import { openFixtureProject } from "./projectSteps";
 
 // The mock transport's fixture version (apps/renderer/src/shared/bridge/mockTransport.ts, MOCK_VERSION). Not imported:
 // the renderer's source is not loaded into the test runner.
@@ -32,14 +36,23 @@ const ABOUT_TAB = "About";
 const appVersion = (page: Page) =>
 	page.locator('[data-slot="app-version-number"]');
 
+/** Loads the app (Welcome, no project open) and opens the support-triage fixture: the shell. */
+async function startInProject(page: Page): Promise<void> {
+	await page.goto("/");
+	await openFixtureProject(page, "support-triage");
+}
+
 test("the shell renders on the mock transport", async ({ page }) => {
 	await page.goto("/");
+	// No project open: Welcome, outside the shell.
+	await expect(page).toHaveURL(/#\/welcome$/);
+	expect(await page.evaluate(() => "studio" in window)).toBe(false);
+	await expect(page.getByText("No project open")).toBeVisible();
+	await openFixtureProject(page, "support-triage");
 	await expect(page).toHaveURL(/#\/canvas$/);
 	await expect(appVersion(page)).toHaveText(MOCK_VERSION);
-	expect(await page.evaluate(() => "studio" in window)).toBe(false);
 	await expect(page.getByRole("banner")).toBeVisible();
-	// No project can be opened yet: every project-scoped part shows its not-yet state.
-	await expect(page.getByText("No project open")).toBeVisible();
+	// The project is open; what later phases fill still shows its not-yet state.
 	const run = page.getByRole("group", { name: "Local run" });
 	await expect(run).toHaveText("No project to run");
 	await expect(run.getByRole("button")).toHaveCount(0);
@@ -62,7 +75,7 @@ test("the shell renders on the mock transport", async ({ page }) => {
 test("each tab opens its empty state, naming the phase that fills it", async ({
 	page,
 }) => {
-	await page.goto("/");
+	await startInProject(page);
 	for (const [name, path, phase] of TABS) {
 		await page.getByRole("tab", { name }).click();
 		await expect(page).toHaveURL(new RegExp(`#/${path}$`));
@@ -83,7 +96,7 @@ test("each tab opens its empty state, naming the phase that fills it", async ({
 // Only the content area scrolls, never the window. An absolutely positioned helper (a screen-reader live region, a
 // hidden input) whose nearest positioned ancestor is the page once pushed the whole window into scrolling on About.
 test("no tab makes the window itself scroll", async ({ page }) => {
-	await page.goto("/");
+	await startInProject(page);
 	const tabs = page.getByRole("tablist").first().getByRole("tab");
 	for (const tab of await tabs.all()) {
 		await tab.click();
@@ -99,7 +112,7 @@ test("the theme switches from the settings modal and sets data-theme", async ({
 	page,
 }) => {
 	await page.emulateMedia({ colorScheme: "light" });
-	await page.goto("/");
+	await startInProject(page);
 	const html = page.locator("html");
 	await expect(html).toHaveAttribute("data-theme", "light");
 
@@ -128,7 +141,7 @@ test("the theme switches from the settings modal and sets data-theme", async ({
 test("the bottom panel hides and shows with Ctrl+J and its toggle, keeping focus", async ({
 	page,
 }) => {
-	await page.goto("/");
+	await startInProject(page);
 	const panel = page.locator('[data-panel][id="bottom-panel"]');
 	await expect(panel).toHaveJSProperty("offsetHeight", 240);
 	await page.getByRole("tab", { name: "Commands" }).focus();
@@ -162,7 +175,7 @@ test("the bottom panel hides and shows with Ctrl+J and its toggle, keeping focus
 test("Ctrl+J does nothing while a modal is open, and acts again once it closes", async ({
 	page,
 }) => {
-	await page.goto("/");
+	await startInProject(page);
 	const panel = page.locator('[data-panel][id="bottom-panel"]');
 	await expect(panel).toHaveJSProperty("offsetHeight", 240);
 	await page.getByRole("button", { name: "Settings" }).click();
@@ -184,7 +197,7 @@ test("holds at 1100 px: one row in the top bar (compact, with the window control
 	page,
 }) => {
 	await page.setViewportSize({ width: 1100, height: 720 });
-	await page.goto("/");
+	await startInProject(page);
 	await expect(appVersion(page)).toHaveText(MOCK_VERSION);
 	const layout = await page.evaluate(() => {
 		const bar = document.querySelector('[data-slot="top-bar"]') as HTMLElement;
@@ -208,7 +221,7 @@ test("holds at 1100 px: one row in the top bar (compact, with the window control
 test("shows the window controls in the browser, and Maximise toggles to Restore", async ({
 	page,
 }) => {
-	await page.goto("/");
+	await startInProject(page);
 	await expect(appVersion(page)).toHaveText(MOCK_VERSION);
 	const controls = page.getByRole("group", { name: "Window controls" });
 	await controls.getByRole("button", { name: "Maximise" }).click();
@@ -222,7 +235,7 @@ test("shows the window controls in the browser, and Maximise toggles to Restore"
 test("Ctrl+K opens the command palette: typing filters, Enter runs about.runDemoJob, and the job appears", async ({
 	page,
 }) => {
-	await page.goto("/");
+	await startInProject(page);
 	await expect(appVersion(page)).toHaveText(MOCK_VERSION);
 	const panel = page.locator('[data-panel][id="bottom-panel"]');
 	await expect(panel).toHaveJSProperty("offsetHeight", 240);
@@ -269,7 +282,7 @@ test("Ctrl+K opens the command palette: typing filters, Enter runs about.runDemo
 test("Ctrl+J still acts while a popover (not a modal) is open", async ({
 	page,
 }) => {
-	await page.goto("/");
+	await startInProject(page);
 	const panel = page.locator('[data-panel][id="bottom-panel"]');
 	await expect(panel).toHaveJSProperty("offsetHeight", 240);
 	await page.getByRole("button", { name: "Build with AI" }).click();
@@ -283,7 +296,7 @@ test("Ctrl+J still acts while a popover (not a modal) is open", async ({
 // The About slice on the mock transport (P1b Task 18): every shape through its pattern (aboutSteps.ts).
 test.describe("the About screen", () => {
 	test("shows the query's version and platform", async ({ page }) => {
-		await page.goto("/");
+		await startInProject(page);
 		await openAbout(page);
 		await expect(page).toHaveURL(/#\/about$/);
 		await checkInfo(page, MOCK_VERSION, "browser");
@@ -292,7 +305,7 @@ test.describe("the About screen", () => {
 	test("saves the note; a stale write shows the banner, and Keep mine and Take theirs resolve it", async ({
 		page,
 	}) => {
-		await page.goto("/");
+		await startInProject(page);
 		await openAbout(page);
 		await checkNoteStaleWrite(page);
 	});
@@ -300,7 +313,7 @@ test.describe("the About screen", () => {
 	test("runs the demo job: answered with approve, answered with deny, and cancelled", async ({
 		page,
 	}) => {
-		await page.goto("/");
+		await startInProject(page);
 		await openAbout(page);
 		await checkJobApproved(page);
 		await checkJobDenied(page);
@@ -308,7 +321,7 @@ test.describe("the About screen", () => {
 	});
 
 	test("starts and stops the ticker", async ({ page }) => {
-		await page.goto("/");
+		await startInProject(page);
 		await openAbout(page);
 		await checkTicker(page);
 	});
@@ -316,7 +329,7 @@ test.describe("the About screen", () => {
 	test("Ctrl+K runs about.runDemoJob, and the job shows on the About screen", async ({
 		page,
 	}) => {
-		await page.goto("/");
+		await startInProject(page);
 		await openAbout(page);
 		await checkPaletteRunsDemoJob(page);
 	});
@@ -327,7 +340,7 @@ test.describe("the About screen", () => {
 	test("leaving mid-job and coming back shows the job, its output and its question again", async ({
 		page,
 	}) => {
-		await page.goto("/");
+		await startInProject(page);
 		await openAbout(page);
 		await section(page, "Jobs")
 			.getByRole("button", { name: "Run the demo job" })

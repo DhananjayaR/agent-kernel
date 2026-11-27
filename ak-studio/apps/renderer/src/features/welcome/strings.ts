@@ -2,4 +2,6 @@
 // feature), so it is reviewed and later translated together.
 export const welcomeStrings = {
 	title: "Welcome",
+	description: "Open an OAK project's folder to work on it here.",
+	openFolder: "Open folder",
 } as const;

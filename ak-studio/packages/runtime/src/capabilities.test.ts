@@ -78,6 +78,24 @@ describe("CatalogCapabilityChecker", () => {
 		}
 	});
 
+	it("says why a project's version is unknown, from its state: the reason only for an unknown state", () => {
+		const checker = new CatalogCapabilityChecker({ catalog });
+		expect(checker.unknownReason("p1")).toBeUndefined();
+		checker.set("p1", { state: "resolving" });
+		expect(checker.unknownReason("p1")).toBeUndefined();
+		checker.set("p1", {
+			state: "unknown",
+			reason: "pyproject.toml has no lower bound for agentkernel.",
+			cause: "noLowerBound",
+		});
+		expect(checker.unknownReason("p1")).toBe(
+			"pyproject.toml has no lower bound for agentkernel.",
+		);
+		checker.set("p1", resolved("0.10.2"));
+		expect(checker.unknownReason("p1")).toBeUndefined();
+		expect(checker.unknownReason()).toBeUndefined();
+	});
+
 	it("answers unknown with no project: a gated operation without a projectId is a bug, and fails closed", () => {
 		const checker = new CatalogCapabilityChecker({ catalog });
 		checker.set("p1", resolved("0.10.2"));

@@ -3,6 +3,12 @@
 // notice), and the kernel capabilities it uses; app/features.ts lists the manifests and
 // app/registry.ts builds the shell's tabs, the router's routes, the command list and the shortcut map from them.
 // Adding a feature never edits the shell. A manifest is checked when it is defined.
+//
+// P2 (ruling 20): a route is in the shell (the default) or `bare`, outside it (Welcome, shown when no project is
+// open). A feature reaches the shell's fixed places through three slots, each filled by exactly one feature (the
+// registry refuses a second): `statusBar` (the status bar), `commandsPanel` (the Commands view in the bottom panel,
+// and on Welcome in a dialog) and `shellBanner` (a full-width banner under the top bar). An empty slot leaves the
+// shell's own not-yet state in its place.
 import type { JobKindName } from "@ak-studio/contract";
 import type { ReactNode } from "react";
 import type { AppCommand } from "./command";
@@ -20,7 +26,21 @@ export interface FeatureTab {
 export interface FeatureRoute {
 	path: string;
 	component: () => ReactNode;
+	/** In the shell (the default: shown while a project is open), or bare, outside it (shown with no project). */
+	layout?: "shell" | "bare";
 }
+
+/** The shell's places a feature may fill: each a component, rendered by the shell (Root) where the place is. */
+export interface FeatureSlots {
+	/** The status bar, in place of the shell's own. */
+	statusBar?: () => ReactNode;
+	/** The Commands view: the bottom panel's Commands tab, and the Commands dialog on Welcome. */
+	commandsPanel?: () => ReactNode;
+	/** A full-width banner under the top bar. */
+	shellBanner?: () => ReactNode;
+}
+
+export type SlotName = keyof FeatureSlots;
 
 export interface FeatureManifest {
 	/** The feature's folder name under features/ (kebab-case); its tab's id. */
@@ -43,6 +63,8 @@ export interface FeatureManifest {
 	show?: string;
 	/** Every kernel capability (catalog id) the feature uses; a test checks each is in the catalog. */
 	capabilities: readonly string[];
+	/** The shell's places this feature fills; no two features fill one (the registry refuses it). */
+	slots?: FeatureSlots;
 }
 
 const FEATURE_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -70,6 +92,12 @@ export function defineFeature(manifest: FeatureManifest): FeatureManifest {
 		if (manifest.tab.label.trim() === "") fail("its tab has no label");
 		if (!paths.includes(manifest.tab.path))
 			fail(`its tab's path ${manifest.tab.path} is not one of its routes`);
+		if (
+			manifest.routes?.some(
+				(route) => route.path === manifest.tab?.path && route.layout === "bare",
+			)
+		)
+			fail(`its tab's path ${manifest.tab.path} is a bare route`);
 	}
 	return Object.freeze({ ...manifest });
 }

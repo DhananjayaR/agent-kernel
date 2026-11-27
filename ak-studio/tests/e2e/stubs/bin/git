@@ -1,0 +1,8 @@
+#!/bin/sh
+# A stub git for the Electron end-to-end tests (P2 ruling 21): the app runs with PATH set to this folder only. It
+# answers the version check and the branch read (`git rev-parse --abbrev-ref HEAD`, as "main"); anything else fails.
+case "$*" in
+--version) echo "git version 2.45.2" ;;
+"rev-parse --abbrev-ref HEAD") echo "main" ;;
+*) echo "stub git: $*: not supported" >&2; exit 2 ;;
+esac

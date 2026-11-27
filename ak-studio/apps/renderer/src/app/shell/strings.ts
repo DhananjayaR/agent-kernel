@@ -48,6 +48,9 @@ export const shellStrings = {
 	commands: {
 		toggleBottomPanel: "Show or hide the panel",
 		showCommands: "Show commands",
+		closeProject: "Close project",
 		openCommandPalette: "Show the command palette",
 	},
+	/** The Commands dialog on Welcome (the Commands view outside the shell). */
+	commandsDialog: "Commands",
 } as const;

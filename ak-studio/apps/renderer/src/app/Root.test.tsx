@@ -1,0 +1,178 @@
+// The root route in the app's providers (App) on the mock (P2 Task 12, ruling 20): with no project open, Welcome, and
+// any shell path redirects there; "Open folder" opens a project through the real `project.open` job and the shell
+// takes over; with a project open, `/welcome` redirects to the first tab, and a reload comes back to the shell (the
+// main process owns the open project). `shell.closeProject` closes it (or, when the person keeps it open while its
+// jobs run, leaves everything as it is), and the closed project's recorded commands go. On Welcome,
+// `shell.showCommands` opens the Commands dialog, filtered to the job it names.
+import type { CommandRecord } from "@ak-studio/contract";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setTransport } from "../shared/bridge/client";
+import {
+	createMockBackend,
+	defaultMockLauncherScript,
+	FakeClock,
+	type MockBackend,
+	type MockTransportOptions,
+} from "../shared/bridge/mockTransport";
+import { runCommand } from "../shared/commands/runCommand";
+import {
+	resetCommandStore,
+	useCommandStore,
+} from "../shared/commands-log/commandStore";
+import { useJobStore } from "../shared/jobs/jobStore";
+import { App } from "./App";
+
+beforeEach(() => {
+	vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+	useJobStore.setState({ jobs: {} });
+	resetCommandStore();
+	window.location.hash = "";
+});
+afterEach(() => {
+	setTransport(undefined);
+	vi.restoreAllMocks();
+});
+
+/** The App on a mock backend; `hash` is where the window starts. */
+function renderApp(options: MockTransportOptions = {}, hash = "") {
+	const backend = createMockBackend(options);
+	setTransport(backend.transport);
+	window.location.hash = hash;
+	const user = userEvent.setup();
+	const view = render(<App />);
+	return { backend, user, view };
+}
+
+const shellTabs = () => screen.findByRole("tablist", { name: "Project views" });
+const openFolder = () => screen.findByRole("button", { name: "Open folder" });
+
+describe("Root, with no project open", () => {
+	it("shows Welcome at /welcome, outside the shell", async () => {
+		renderApp();
+		expect(await openFolder()).toBeTruthy();
+		await waitFor(() => expect(window.location.hash).toBe("#/welcome"));
+		expect(screen.queryByRole("tablist", { name: "Project views" })).toBeNull();
+	});
+
+	it("redirects a shell path to Welcome", async () => {
+		renderApp({}, "#/deploy");
+		expect(await openFolder()).toBeTruthy();
+		await waitFor(() => expect(window.location.hash).toBe("#/welcome"));
+	});
+
+	it("opens a folder through project.open, and the shell takes over", async () => {
+		const { backend, user } = renderApp();
+		await user.click(await openFolder());
+		expect(await shellTabs()).toBeTruthy();
+		await waitFor(() => expect(window.location.hash).toBe("#/canvas"));
+		expect(backend.jobs.list().map((job) => job.kind)).toEqual([
+			"project.open",
+		]);
+		expect(screen.getByText("support-triage")).toBeTruthy();
+	});
+
+	it("opens the Commands dialog for shell.showCommands, filtered to the job it names", async () => {
+		renderApp();
+		await openFolder();
+		await act(() => runCommand("shell.showCommands", { jobId: "job-3" }));
+		const dialog = await screen.findByRole("dialog", { name: "Commands" });
+		expect(within(dialog).getByText("No commands yet")).toBeTruthy();
+		expect(useCommandStore.getState().jobFilter).toBe("job-3");
+		// The shell's other commands are not offered here.
+		await act(() => runCommand("shell.toggleBottomPanel"));
+		expect(screen.queryByRole("button", { name: "Hide the panel" })).toBeNull();
+	});
+});
+
+describe("Root, with a project open", () => {
+	it("shows the shell, with the project in the project switcher, and redirects /welcome to the first tab", async () => {
+		renderApp({ project: "support-triage" }, "#/welcome");
+		expect(await shellTabs()).toBeTruthy();
+		await waitFor(() => expect(window.location.hash).toBe("#/canvas"));
+		expect(screen.getByRole("button", { name: "support-triage" })).toBeTruthy();
+	});
+
+	it("comes back to the shell, where it was, after a reload (the main process keeps the project open)", async () => {
+		const { backend, view } = renderApp(
+			{ project: "support-triage" },
+			"#/deploy",
+		);
+		expect(await shellTabs()).toBeTruthy();
+		view.unmount();
+		// A reload: the same main process, a new window.
+		setTransport(backend.transport);
+		render(<App />);
+		expect(await shellTabs()).toBeTruthy();
+		expect(window.location.hash).toBe("#/deploy");
+		expect(
+			await screen.findByRole("tabpanel", { name: "Deploy" }),
+		).toBeTruthy();
+	});
+
+	it("closes the project with shell.closeProject, back to Welcome, dropping its recorded commands", async () => {
+		const { backend } = renderApp({ project: "support-triage" });
+		expect(await shellTabs()).toBeTruthy();
+		const { project } = await backend.transport.request("project.current", {});
+		await waitFor(() =>
+			expect(projectRecords(project?.id).length).toBeGreaterThan(0),
+		);
+		await act(() => runCommand("shell.closeProject"));
+		expect(await openFolder()).toBeTruthy();
+		await waitFor(() => expect(window.location.hash).toBe("#/welcome"));
+		expect(projectRecords(project?.id)).toEqual([]);
+		// Hidden with no project open.
+		const close = await import("./registry").then(({ registry }) =>
+			registry.command("shell.closeProject"),
+		);
+		expect(close.when?.()).toBe(false);
+	});
+
+	it("leaves everything as it is when the person keeps the project open while its jobs run", async () => {
+		// After the start, the project's interpreter hangs: a kernel.resolve job stays running.
+		let hang = false;
+		const { backend } = renderApp({
+			project: "support-triage",
+			clock: new FakeClock(),
+			closeAnswer: "stay",
+			launcherScript: (request) =>
+				hang && request.executable.includes(".venv")
+					? { hang: true }
+					: defaultMockLauncherScript(request),
+		});
+		expect(await shellTabs()).toBeTruthy();
+		hang = true;
+		await runningResolve(backend);
+		await act(() => runCommand("shell.closeProject"));
+		expect(backend.closePrompt.asked).toHaveLength(1);
+		expect(screen.getByRole("tablist", { name: "Project views" })).toBeTruthy();
+		expect(
+			(await backend.transport.request("project.current", {})).project,
+		).toBeDefined();
+		await backend.jobs.cancelAll(backend.jobs.list());
+	});
+});
+
+/** The store's records of `projectId`. */
+function projectRecords(projectId: string | undefined): CommandRecord[] {
+	return Object.values(useCommandStore.getState().records).filter(
+		(record) => record.projectId === projectId,
+	);
+}
+
+/** Starts a kernel.resolve job on the open project and waits until it is running its probe. */
+async function runningResolve(backend: MockBackend) {
+	const { project } = await backend.transport.request("project.current", {});
+	if (!project) throw new Error("no project open");
+	await backend.transport.request("kernel.resolve", { projectId: project.id });
+	await waitFor(() =>
+		expect(
+			backend.jobs
+				.list()
+				.some(
+					(job) => job.kind === "kernel.resolve" && job.state === "running",
+				),
+		).toBe(true),
+	);
+}

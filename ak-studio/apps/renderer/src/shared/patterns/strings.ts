@@ -22,6 +22,12 @@ export const patternStrings = {
 			"The app closed while it ran, so it did not finish. Check what it was changing before you run it again.",
 		dismiss: "Dismiss",
 	},
+	/**
+	 * A version gate while the project's OAK version cannot be read: why (`{reason}`, the runtime's words, which say
+	 * what to do) after what it means for `{feature}` (VersionNotice fills `{feature}`).
+	 */
+	versionUnknownBecause:
+		"The Studio cannot tell which OAK version this project uses, so it cannot check that {feature} is supported. {reason}",
 	/** The clipboard refused a version gate's Copy. */
 	copyCommandFailed: {
 		title: "The upgrade command could not be copied",

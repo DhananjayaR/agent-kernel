@@ -9,7 +9,8 @@ export const welcomeFeature = defineFeature({
 	id: "welcome",
 	jobs: ["toolchain.detect", "project.open"],
 	title: welcomeStrings.title,
-	routes: [{ path: "/welcome", component: WelcomeScreen }],
+	// Outside the shell: shown when no project is open (P2 ruling 20).
+	routes: [{ path: "/welcome", component: WelcomeScreen, layout: "bare" }],
 	commands: [],
 	capabilities: [],
 });

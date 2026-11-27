@@ -1,13 +1,16 @@
-// The desktop shell in the app: the design system's DesktopShell wired to the bridge. Real data where it exists in
-// P1a: the window controls (Linux, Windows and the browser; macOS keeps its own), the Studio's version (status bar),
-// the theme preference (settings) and the remembered panel layout (an app preference, stored by main through
-// `app.setLayout`). No project can be opened before P2, so everything else shows
-// its not-yet state: the project switcher "No project open", the run control "No project to run" (no start
-// control), the deploy status "Not deployed", the coding agent "not set up" (P6), and each tab and panel view the
-// empty state that names the phase that fills it. Its tabs come from the feature manifests (the registry), and it
+// The desktop shell in the app: the design system's DesktopShell wired to the bridge, shown while a project is open
+// (Root chooses it, under the project's CatalogProvider; P2 ruling 20). Real data where it exists: the window
+// controls (Linux, Windows and the browser; macOS keeps its own), the open project in the project switcher, the
+// Studio's version (status bar), the theme preference (settings) and the remembered panel layout (an app
+// preference, stored by main through `app.setLayout`). Features reach the shell's fixed places through the
+// registry's slots (P2 Task 12): `statusBar` replaces the shell's own status bar, `commandsPanel` the Commands view's
+// empty state, and `shellBanner` shows over the tab's content; an empty slot keeps the shell's not-yet state. The
+// rest shows its not-yet state: the run control "No project to run" (no start control), the deploy status "Not
+// deployed", the coding agent "not set up" (P6), and each tab and panel view the empty state that names the phase
+// that fills it. Its tabs come from the feature manifests (the registry), and it
 // mounts the app's one shortcut listener, for the platform app.info reports; it binds the shell's actions for its
 // app commands (shellActions.ts), so Mod+J (shell.toggleBottomPanel) goes through the same layout save as the
-// panel's own toggle. It also binds its navigate for features' commands (shared/commands/navigation.ts) and shows
+// panel's own toggle, and `shell.showCommands { jobId }` opens the panel on Commands with that job's filter. It also binds its navigate for features' commands (shared/commands/navigation.ts) and shows
 // the background job notices (shared/patterns/BackgroundJobNotice.tsx): a state icon on the owning tab and a toast,
 // and the command palette (shared/patterns/CommandPalette.tsx), opened by shell.openCommandPalette (Mod+K). It binds
 // the failure notice (shared/patterns/failureNotice.ts): a command that fails from the palette or a shortcut, or a
@@ -35,12 +38,11 @@ import {
 	SettingsModal,
 	StatusBar,
 	ToastRegion,
-	WindowControls,
 } from "@ak-studio/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { getTransport, isStudioFailure } from "../../shared/bridge/client";
+import { isStudioFailure } from "../../shared/bridge/client";
 import { bindNavigate } from "../../shared/commands/navigation";
 import {
 	bindCommandFailureReporter,
@@ -51,12 +53,14 @@ import {
 	shortcutPlatform,
 } from "../../shared/commands/shortcuts";
 import { useAppShortcuts } from "../../shared/commands/useAppShortcuts";
+import { setJobFilter } from "../../shared/commands-log/commandStore";
 import { useBackgroundJobNotice } from "../../shared/patterns/BackgroundJobNotice";
 import { CommandPalette } from "../../shared/patterns/CommandPalette";
 import {
 	bindFailureNotice,
 	reportCommandFailure,
 } from "../../shared/patterns/failureNotice";
+import { useCurrentProject } from "../../shared/project/currentProject";
 import {
 	cacheStoredLayout,
 	cacheStoredTheme,
@@ -64,15 +68,12 @@ import {
 } from "../../shared/queries";
 import { useStudioMutation } from "../../shared/query/hooks";
 import { registry } from "../registry";
-import { useWindowMaximized } from "../useWindowMaximized";
+import { useWindowChrome } from "../windowChrome";
 import { OPEN_COMMAND_PALETTE } from "./manifest";
 import { PanelEmptyState } from "./PanelEmptyState";
 import { pathOfTab, tabFromPath } from "./routes";
 import { useBindShellActions } from "./shellActions";
 import { shellStrings } from "./strings";
-
-/** Room kept at the top bar's left for the macOS traffic lights (px): the three lights and their margin. */
-const MAC_TRAFFIC_LIGHTS_INSET = 76;
 
 /** The top bar's tabs, from the feature manifests. */
 const SHELL_TABS = registry.tabs.map(({ id, label }) => ({ id, label }));
@@ -99,17 +100,6 @@ const PANEL_SHORTCUT = (() => {
 	if (shortcut === undefined) throw new Error(`command ${id} has no shortcut`);
 	return shortcut;
 })();
-
-/** A window control press. A failure is not shown: the window simply does not change, and the next press tries again. */
-function requestWindow(
-	name: "window.minimize" | "window.toggleMaximize" | "window.close",
-): void {
-	getTransport()
-		.request(name, {})
-		.catch((error: unknown) => {
-			console.error(`[studio] ${name} failed: ${describeError(error)}`);
-		});
-}
 
 function describeError(error: unknown): string {
 	return isStudioFailure(error) ? error.error.message : String(error);
@@ -166,7 +156,8 @@ function LoadedShell({
 	useBindShellActions({
 		toggleBottomPanel: () =>
 			rememberPanel({ ...layout.bottomPanel, open: !layout.bottomPanel.open }),
-		showCommands: () => {
+		showCommands: (args) => {
+			setJobFilter(args?.jobId);
 			setPanelTab("commands");
 			if (!layout.bottomPanel.open)
 				rememberPanel({ ...layout.bottomPanel, open: true });
@@ -210,8 +201,11 @@ function LoadedShell({
 	const panelShortcut = describeShortcut(PANEL_SHORTCUT, platform);
 
 	const theme: ThemePreference = info?.theme ?? "system";
-	const mac = info?.platform === "darwin";
-	const maximized = useWindowMaximized();
+	const chrome = useWindowChrome(info?.platform);
+	const { project } = useCurrentProject();
+	const StatusBarSlot = registry.slots.statusBar;
+	const CommandsSlot = registry.slots.commandsPanel;
+	const BannerSlot = registry.slots.shellBanner;
 
 	return (
 		<>
@@ -222,20 +216,17 @@ function LoadedShell({
 					void navigate({ to: pathOfTab(next) });
 				}}
 				tabBadges={tabBadges}
-				// The window has no system title bar: the top bar is its drag region. Linux and Windows (and the
-				// browser) get our controls; macOS keeps its own traffic lights, so only room is kept for them.
-				leadingInset={mac ? MAC_TRAFFIC_LIGHTS_INSET : undefined}
-				windowControls={
-					mac ? undefined : (
-						<WindowControls
-							maximized={maximized}
-							onMinimize={() => requestWindow("window.minimize")}
-							onToggleMaximize={() => requestWindow("window.toggleMaximize")}
-							onClose={() => requestWindow("window.close")}
-						/>
-					)
+				leadingInset={chrome.leadingInset}
+				windowControls={chrome.windowControls}
+				project={
+					<ProjectSwitcher
+						project={
+							project === undefined
+								? undefined
+								: { name: project.name, path: project.root }
+						}
+					/>
 				}
-				project={<ProjectSwitcher />}
 				actions={
 					<>
 						<RunControl state="no-project" />
@@ -268,7 +259,13 @@ function LoadedShell({
 						onTabChange={setPanelTab}
 						problems={<PanelEmptyState tab="problems" />}
 						runLog={<PanelEmptyState tab="run-log" />}
-						commands={<PanelEmptyState tab="commands" />}
+						commands={
+							CommandsSlot ? (
+								<CommandsSlot />
+							) : (
+								<PanelEmptyState tab="commands" />
+							)
+						}
 						strings={{ shortcut: panelShortcut.label }}
 						keyShortcuts={panelShortcut.aria}
 					/>
@@ -276,10 +273,14 @@ function LoadedShell({
 				bottomPanelLayout={layout.bottomPanel}
 				onBottomPanelLayoutChange={rememberPanel}
 				statusBar={
-					<StatusBar
-						codingAgent={shellStrings.codingAgentNotSetUp}
-						appVersion={info?.version}
-					/>
+					StatusBarSlot ? (
+						<StatusBarSlot />
+					) : (
+						<StatusBar
+							codingAgent={shellStrings.codingAgentNotSetUp}
+							appVersion={info?.version}
+						/>
+					)
 				}
 			>
 				{error ? (
@@ -289,6 +290,7 @@ function LoadedShell({
 						</InlineBanner>
 					</div>
 				) : null}
+				{BannerSlot ? <BannerSlot /> : null}
 				<Outlet />
 			</DesktopShell>
 			<SettingsModal
