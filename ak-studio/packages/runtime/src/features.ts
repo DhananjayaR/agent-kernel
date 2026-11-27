@@ -122,6 +122,10 @@ export function registerFeatureServices(
 				.tools.find((tool) => tool.id === "git" && tool.state === "found");
 			return git === undefined ? undefined : (git.path ?? "git");
 		});
+		// A project opened before the check has no branch yet: read it once git may have been found.
+		toolchain.onChecked(() => {
+			void project.toolchainChecked();
+		});
 	}
 	return services;
 }

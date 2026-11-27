@@ -31,7 +31,8 @@
 // `.git/HEAD` reads the branch again. `project.status` reports the folder (`displayRoot` with the home folder as
 // `~`), the git branch (`git rev-parse --abbrev-ref HEAD` through CommandRunner, only when the toolchain found git
 // and the folder has `.git`; masked; read on the first status, cached, and read again on a `.git/HEAD` batch) and whether
-// the Studio is in step with the files: `reading` while a batch is handled or a resolve it started runs, then
+// the Studio is in step with the files (a project with no branch yet is read again when `toolchain.detect` ends, since
+// it may now have found git): `reading` while a batch is handled or a resolve it started runs, then
 // `inSync`, or `unreadable` (with the file) when the last version reading found `pyproject.toml` unreadable. Each
 // change of the status is announced as `domain.changed` for `project` with the project's id.
 //
@@ -272,11 +273,11 @@ export class ProjectService implements FeatureService {
 			// so the switch below is never left half done.
 			if (!stay) ctx.commit();
 		} catch (err) {
-			if (!reopening) await scopes.close(project.id);
+			if (!reopening) await this.#discard(project.id);
 			throw err;
 		}
 		if (stay) {
-			await scopes.close(project.id);
+			await this.#discard(project.id);
 			return { outcome: "stayed" };
 		}
 
@@ -386,6 +387,30 @@ export class ProjectService implements FeatureService {
 		}
 		this.#deps.commandRunner.dropProject(projectId);
 		this.#deps.capabilities.clear(projectId);
+	}
+
+	/**
+	 * Closes the scope of a project that was never committed (a declined or cancelled open), and drops what it
+	 * recorded meanwhile (its version step's probe), so nothing of it shows when that folder is opened later.
+	 */
+	async #discard(projectId: ProjectId): Promise<void> {
+		await this.#deps.scopes.close(projectId);
+		this.#deps.commandRunner.dropProject(projectId);
+		this.#deps.capabilities.clear(projectId);
+	}
+
+	/**
+	 * The toolchain was checked again (`toolchain.detect` ended; wired in ../features.ts): reads the branch of each
+	 * open project that has none yet, now that git may have been found, and announces it.
+	 */
+	async toolchainChecked(): Promise<void> {
+		await Promise.all(
+			[...this.#tracked].map(async ([projectId, tracked]) => {
+				const scope = this.#deps.scopes.get(projectId);
+				if (!scope || scope.disposed || tracked.branch !== undefined) return;
+				await this.#readBranch(scope, tracked);
+			}),
+		);
 	}
 
 	/** Starts keeping a project's state, until its scope is disposed. */

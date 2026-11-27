@@ -69,6 +69,7 @@ type Found = Pick<ToolState, "version" | "path" | "via">;
 export class ToolchainService implements FeatureService {
 	readonly #deps: FeatureDeps;
 	#last: { tools: ToolState[]; checkedAt: number } | undefined;
+	#onChecked: () => void = () => {};
 
 	constructor(deps: FeatureDeps) {
 		this.#deps = deps;
@@ -227,7 +228,19 @@ export class ToolchainService implements FeatureService {
 		if (ctx.signal.aborted) ctx.cancel();
 		this.#last = { tools, checkedAt: this.#deps.clock.now() };
 		this.#deps.events.emit({ type: "domain.changed", domain: "toolchain" });
+		try {
+			this.#onChecked();
+		} catch (err) {
+			this.#deps.log(
+				`a toolchain listener failed: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		}
 		return { tools: tools.map((tool) => ({ ...tool })) };
+	}
+
+	/** Sets who hears that a check ended (ProjectService reads a branch git could not before; ../features.ts). */
+	onChecked(listener: () => void): void {
+		this.#onChecked = listener;
 	}
 
 	register(registry: RequestRegistrar<Operations>): void {

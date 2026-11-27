@@ -121,7 +121,8 @@ Rules:
   `uv.lock` starts one `kernel.resolve` job (one more after a running one, never a parallel one; KernelService also
   runs one project's resolves one at a time), and one naming `.git/HEAD` reads the branch again. `project.status`
   answers the folder (`displayRoot`, home as `~`), the git branch (`git rev-parse` through CommandRunner, only when
-  the toolchain found git and the folder has `.git`) and `fileSync`. `project.close` (and switching to another
+  the toolchain found git and the folder has `.git`; read again for a project with none when `toolchain.detect` ends)
+  and `fileSync`. A declined or cancelled open drops the new project's command records with its scope. `project.close` (and switching to another
   project) asks first when the project has jobs running, through `FeatureDeps.confirmClose` (the desktop's
   `closeGate`); then the scope is disposed within `QUIT_WAIT_MS`, whatever is left, and its command records and
   capability state are dropped. Tests that need a scope

@@ -1438,6 +1438,87 @@ describe("ProjectService: switching projects while jobs run (P2 Task 10)", () =>
 		expect(jobs.list().find((j) => j.id === jobId)?.state).toBe("running");
 	});
 
+	it("drops the commands the new project's version step recorded when the person stays", async () => {
+		const s = serve({
+			folders: { [ALPHA]: OAK, [BETA]: OAK },
+			confirmClose: async () => "stay",
+			resolveVersion: async (projectId) => {
+				await s.commandRunner.run({
+					executable: "/work/beta/.venv/bin/python",
+					args: ["-I"],
+					cwd: BETA,
+					projectId,
+				});
+				return undefined;
+			},
+		});
+		const work = held();
+		s.define("t.work", work.runner);
+		await s.openTo(ALPHA);
+		s.startJob("t.work", await projectIdOf(ALPHA));
+		await vi.waitFor(() => expect(work.calls).toHaveLength(1));
+		const beta = await projectIdOf(BETA);
+		expect((await s.openTo(BETA)).result).toEqual({ outcome: "stayed" });
+		expect(
+			s.commandRunner.list(beta).filter((r) => r.projectId === beta),
+		).toEqual([]);
+	});
+
+	it("drops the commands the new project's version step recorded when the open is cancelled", async () => {
+		const s = serve({
+			folders: { [ALPHA]: OAK, [BETA]: OAK },
+			resolveVersion: async (projectId, ctx) => {
+				if (projectId !== (await projectIdOf(BETA))) return undefined;
+				await s.commandRunner.run({
+					executable: "/work/beta/.venv/bin/python",
+					args: ["-I"],
+					cwd: BETA,
+					projectId,
+				});
+				await s.clock.sleep(30_000, ctx.signal);
+				return undefined;
+			},
+		});
+		await s.openTo(ALPHA);
+		const beta = await projectIdOf(BETA);
+		const started = await s.registry.request("project.open", { path: BETA });
+		const { jobId } = (started as { value: { jobId: string } }).value;
+		await vi.waitFor(() => expect(s.clock.sleeping).toBeGreaterThan(0));
+		expect(s.commandRunner.list(beta).some((r) => r.projectId === beta)).toBe(
+			true,
+		);
+		await s.registry.request("job.cancel", { jobId });
+		await vi.waitFor(() =>
+			expect(s.jobs.list().find((j) => j.id === jobId)?.state).toBe(
+				"cancelled",
+			),
+		);
+		expect(
+			s.commandRunner.list(beta).filter((r) => r.projectId === beta),
+		).toEqual([]);
+	});
+
+	it("reads the branch of each open project without one when git is found later, and announces it", async () => {
+		let git: string | undefined;
+		const { openTo, statusOf, service, events, launcher } = serve({
+			folders: { [ALPHA]: { ...OAK, ".git/HEAD": "ref: refs/heads/main\n" } },
+			launch: () => ({ output: [["stdout", "main\n"]] }),
+		});
+		service.setGitPath(() => git);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		expect("gitBranch" in (await statusOf(id))).toBe(false);
+		const emit = vi.spyOn(events, "emit");
+		git = "/usr/bin/git";
+		await service.toolchainChecked();
+		expect(launcher.calls).toHaveLength(1);
+		expect((await statusOf(id)).gitBranch).toBe("main");
+		expect(changed(emit, "project", id)).toBe(1);
+		// A project whose branch is known is not read again.
+		await service.toolchainChecked();
+		expect(launcher.calls).toHaveLength(1);
+	});
+
 	it("on Close, cancels the open project's jobs and switches", async () => {
 		const { openTo, registry, scopes, confirmClose, define, startJob, jobs } =
 			serve({ folders: { [ALPHA]: OAK, [BETA]: OAK } });

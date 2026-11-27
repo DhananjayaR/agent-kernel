@@ -360,6 +360,71 @@ describe("createCore", () => {
 		);
 	});
 
+	it("shows the branch of a project opened before toolchain.detect once detect finds git (P2 Task 10, fix round 1)", async () => {
+		const root = "/projects/early";
+		const fs = new FakeProjectFs(root, {
+			"pyproject.toml":
+				'[project]\nname = "e"\ndependencies = ["agentkernel>=0.10.2"]\n',
+			".git/HEAD": "ref: refs/heads/main\n",
+		});
+		const launcher = new FakeProcessLauncher((request) =>
+			request.args.includes("rev-parse")
+				? { output: [["stdout", "main\n"]] }
+				: request.executable === "git"
+					? { output: [["stdout", "git version 2.43.0\n"]] }
+					: { notFound: true },
+		);
+		const core = createCore(
+			options({
+				launcher,
+				projectFs: () => fs,
+				contract: {
+					operations: Object.fromEntries(
+						["project.open", "project.status", "toolchain.detect"].map(
+							(name) => [
+								name,
+								contract.operations[name as keyof typeof contract.operations],
+							],
+						),
+					) as never,
+					streams: {},
+				},
+			}),
+		);
+		core.registry.start();
+		const run = async (name: string, input: object) => {
+			const started = (await core.registry.request(
+				name as "project.open",
+				input as never,
+			)) as { ok: true; value: { jobId: string } };
+			await vi.waitFor(() =>
+				expect(
+					core.jobs.list().find((j) => j.id === started.value.jobId)?.state,
+				).toBe("succeeded"),
+			);
+			return core.jobs.list().find((j) => j.id === started.value.jobId);
+		};
+		const opened = await run("project.open", { path: root });
+		const id =
+			(opened?.result as { project: { id: string } } | undefined)?.project.id ??
+			"";
+		const status = async () =>
+			(await core.registry.request("project.status", {
+				projectId: id,
+			})) as { ok: true; value: Record<string, unknown> };
+		expect("gitBranch" in (await status()).value).toBe(false);
+		const emit = vi.spyOn(core.events, "emit");
+		await run("toolchain.detect", {});
+		await vi.waitFor(() =>
+			expect(emit).toHaveBeenCalledWith({
+				type: "domain.changed",
+				domain: "project",
+				projectId: id,
+			}),
+		);
+		expect((await status()).value).toMatchObject({ gitBranch: "main" });
+	});
+
 	it("runs commands over the host's launcher with its tool PATH, and serves their records", async () => {
 		const launcher = new FakeProcessLauncher(() => ({ exitCode: 0 }));
 		const core = createCore(
