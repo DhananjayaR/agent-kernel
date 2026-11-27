@@ -29,10 +29,12 @@ import {
 import { kernelResolve, kernelVersion } from "./kernel";
 import {
 	projectChooseFolder,
+	projectClose,
 	projectCurrent,
 	projectOpen,
 	projectRecent,
 	projectRemoveRecent,
+	projectStatus,
 } from "./project";
 import { sessionStart, sessionStop, sessionsList } from "./sessions";
 import {
@@ -186,10 +188,12 @@ export const operations = {
 	"kernel.resolve": kernelResolve,
 	"kernel.version": kernelVersion,
 	"project.chooseFolder": projectChooseFolder,
+	"project.close": projectClose,
 	"project.current": projectCurrent,
 	"project.open": projectOpen,
 	"project.recent": projectRecent,
 	"project.removeRecent": projectRemoveRecent,
+	"project.status": projectStatus,
 	"session.start": sessionStart,
 	"session.stop": sessionStop,
 	"sessions.list": sessionsList,

@@ -1,6 +1,6 @@
 // The main process's user-facing copy, in one place (the copy rules: sentence case, OAK's words, what happened
-// and then what to do): the native quit and unload dialogs (P1b ruling 11), shown by index.ts and built in
-// quit.ts, the folder dialog's title (project.chooseFolder), and the desktop-only services' error messages
+// and then what to do): the native quit and unload dialogs (P1b ruling 11) and the close-project dialogs (P2
+// Task 10), shown by index.ts and built in quit.ts and closeGate.ts, the folder dialog's title (project.chooseFolder), and the desktop-only services' error messages
 // (`serviceStrings`). The runtime services' messages live with the runtime's strings.
 
 const plural = (n: number, one: string, many: string) =>
@@ -42,6 +42,33 @@ export const dialogStrings = {
 		},
 		wait: "Wait",
 		quitAnyway: "Quit anyway",
+	},
+	closeCancelJobs: {
+		message: (count: number) =>
+			`Close the project and cancel ${plural(count, "job", "jobs")}?`,
+		detail: (titles: readonly string[]) =>
+			`${titles.length === 1 ? "This job" : "These jobs"} will be cancelled:\n${bullets(titles)}`,
+		confirm: "Cancel jobs and close",
+		keep: "Keep working",
+	},
+	closeFinishJobs: {
+		// Wait only keeps the project open: nothing closes by itself once the job has finished.
+		message: (count: number) =>
+			`${plural(count, "job", "jobs")} must finish before the project can close`,
+		detail: (titles: readonly string[], others: number) => {
+			const one = titles.length === 1;
+			const parts = [
+				`Still running:\n${bullets(titles)}`,
+				`Close anyway stops ${one ? "it" : "them"} partway. That can damage what ${one ? "it was" : "they were"} changing, such as a Terraform state file, and you may have to repair it by hand.`,
+			];
+			if (others > 0)
+				parts.push(
+					`Closing also cancels ${plural(others, "other job", "other jobs")}.`,
+				);
+			return parts.join("\n\n");
+		},
+		wait: "Wait",
+		closeAnyway: "Close anyway",
 	},
 	unsaved: {
 		message: "Leave without saving?",

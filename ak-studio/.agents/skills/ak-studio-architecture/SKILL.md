@@ -115,7 +115,16 @@ Rules:
   changes the project, P4's `uv add`) checks `scope.readOnly` itself.
 - `ProjectService` (`packages/runtime/src/project/`) opens scopes: `project.open` builds the folder's ProjectFs with
   `deps.projectFs(root)`, detects it, opens the scope with that same ProjectFs, then closes the project that was
-  open. The project's id is the first 16 hex characters of the SHA-256 of its root. Tests that need a scope
+  open. The project's id is the first 16 hex characters of the SHA-256 of its root. While a project is open its
+  folder is watched (the `Watcher` port; the watch ends with the scope): every batch emits
+  `domain.changed { domain: "files", projectId }` (never a path), a batch naming the top-level `pyproject.toml` or
+  `uv.lock` starts one `kernel.resolve` job (one more after a running one, never a parallel one; KernelService also
+  runs one project's resolves one at a time), and one naming `.git/HEAD` reads the branch again. `project.status`
+  answers the folder (`displayRoot`, home as `~`), the git branch (`git rev-parse` through CommandRunner, only when
+  the toolchain found git and the folder has `.git`) and `fileSync`. `project.close` (and switching to another
+  project) asks first when the project has jobs running, through `FeatureDeps.confirmClose` (the desktop's
+  `closeGate`); then the scope is disposed within `QUIT_WAIT_MS`, whatever is left, and its command records and
+  capability state are dropped. Tests that need a scope
   without the job still open one by hand
   (`scopes.open("support-triage", { root: "/projects/support-triage", fs: new FakeProjectFs("/projects/support-triage") })`).
 
@@ -199,6 +208,7 @@ A feature's operations are served by one class: `packages/runtime/src/<feature>/
 | `jobs`, `sessions`, `streams`, `events`, `scopes`, `masker` | The core services                                                                             |
 | `capabilities`                                              | The registry's `CatalogCapabilityChecker`: KernelService writes each open project's `KernelVersionState` into it |
 | `log`                                                       | Where a service reports a failure it carries on from (masked by `createCore`)                 |
+| `confirmClose`                                              | The host's answer to "close this project while these jobs run?" (`ClosePrompt`: `"close"` or `"stay"`): the desktop's `closeGate`, the mock's scripted `closePrompt.answer` |
 
 ```ts
 export class AboutService implements FeatureService {
@@ -311,7 +321,7 @@ A runner is `(input, ctx: JobContext) => Promise<result>`. `JobContext`:
 | `confirm({ title, summary, affects?, destructive?, expectedName?, approveLabel?, denyLabel? })` | Asks approve or deny; resolves `true` or `false`. With `expectedName` it is `confirm-by-name`; `destructive` needs it. Labels say what happens ("Apply plan") |
 | `ask(request)`                                                                                  | Any `UserRequest` (`permission`, `choice`); one open at a time                                                                                                |
 | `cancel()`                                                                                      | Ends the job `cancelled` from inside the runner (a denied confirm). It throws, so nothing after it runs                                                       |
-| `commit()`                                                                                      | The point of no return (`project.open` before it switches projects): from here `job.cancel` is refused (`job.notCancellable`, "finishing") and the job is announced not cancellable; on a job already cancelled it throws the cancel instead |
+| `commit()`                                                                                      | The point of no return (`project.open` before it switches projects): from here `job.cancel` is refused (`job.notCancellable`, "finishing") and the job is announced not cancellable; on a job already cancelled it throws the cancel instead. Quitting and closing the project never cancel it: they wait for it (the plan's `finishing`) |
 | `run({ executable, args, cwd, env?, timeoutMs? })`                                               | Runs a process through `CommandRunner` with the job's signal and id: recorded, noted in `commandIds` as it starts, stopped when the job is cancelled. Answers `{ commandId, exitCode, durationMs, stopped, notFound, stdout }` |
 | `addCommand(commandId)`                                                                         | Notes a recorded command; `run` calls it for you. It is written to the crash record                                                                          |
 
@@ -337,11 +347,15 @@ async demoJob(ctx: JobContext): Promise<JobResultOf<"about.demoJob">> {
 - **Reload.** A reloaded window calls `jobs.list` and reattaches to running jobs and their streams.
 - **Quit rule** (`apps/desktop/src/main/quit.ts`, native dialogs from `index.ts`). Unsaved work is asked about
   first. Jobs with `survivesQuit: false` are cancelled after asking. A started job with `survivesQuit: true` blocks
-  quit (Wait, or a warned "quit anyway"). Set `survivesQuit: true` only where killing the process risks damage
-  (`terraform apply`). Cancelling and stopping get 5 seconds (`QUIT_WAIT_MS`).
+  quit (Wait, or a warned "quit anyway"). A job that has committed is neither asked about nor cancelled: quit waits
+  for it. Set `survivesQuit: true` only where killing the process risks damage (`terraform apply`). Cancelling and
+  stopping get 5 seconds (`QUIT_WAIT_MS`, exported by the runtime). Closing a project follows the same rule for that
+  project's jobs: `closeGate` (`apps/desktop/src/main/closeGate.ts`) asks with the same questions (`askAboutJobs`,
+  shared with the quit rule), and `JobService.projectPlan(projectId)` splits them as `quitPlan()` does.
 - **Crash records.** JobService writes a record when a job starts and removes it when it ends
   (`NodeJobRecordStore`, one file per job in `<userData>/jobs/`). A record left at the next launch is listed by
-  `jobs.interrupted` and shown by the owning feature's screen with `<InterruptedJobs kinds={[...]} />`.
+  `jobs.interrupted` and shown by the owning feature's screen with `<InterruptedJobs kinds={[...]} />`, which shows
+  only the records of the open project or of no project.
 - **Ownership.** The feature that owns a job kind lists it in its manifest's `jobs` and names a `show` command; the
   background job notice uses both. A registry test fails unless every contract job kind has exactly one owner.
 - Renderer: `useStartJob("x.y").start(input)` (or `startJob` outside React) answers the id; read the job with

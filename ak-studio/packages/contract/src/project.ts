@@ -1,8 +1,9 @@
-// The Project operations (P2 spec 2.3; P2-plan Task 8), collected into `operations` in operations.ts: the project
+// The Project operations (P2 spec 2.3; P2-plan Tasks 8 and 10), collected into `operations` in operations.ts: the project
 // open in the window (`project.current`, one per window, held by the main process so a reload comes back to it,
 // ruling 20), the recent-projects list kept in the app's data folder (`project.recent`, `project.removeRecent`),
 // the job that opens a folder (`project.open`: is it an OAK project, and which signal said so) and the native
-// folder dialog (`project.chooseFolder`, desktop-only). The operations are named by domain, not by screen (ruling
+// folder dialog (`project.chooseFolder`, desktop-only), the open project's status for the status bar (`project.status`)
+// and closing it (`project.close`). The operations are named by domain, not by screen (ruling
 // 4): Welcome, the shell and the status bar all read them. Builders come from ./shapes, never ./operations (that
 // would be an import cycle). Inputs are strict objects; outputs are plain objects, so undeclared fields are
 // stripped before they cross the bridge.
@@ -97,9 +98,10 @@ export const projectRemoveRecent = command({
 });
 
 /**
- * Opens a folder. It answers `opened` with the project once the project open before it is closed, or `notAProject`
- * with what the folder is (a Python project without OAK, an empty folder, or something else), leaving the project
- * that was open as it was. A folder that is not there fails with `project.notFound`; one that cannot be listed
+ * Opens a folder. It answers `opened` with the project once the project open before it is closed, `notAProject`
+ * with what the folder is (a Python project without OAK, an empty folder, or something else), or `stayed` when the
+ * open project has jobs running and the person chose to keep it (as `project.close` answers); the last two leave the
+ * project that was open as it was. A folder that is not there fails with `project.notFound`; one that cannot be listed
  * with `project.unreadable`.
  */
 export const projectOpen = job({
@@ -111,6 +113,8 @@ export const projectOpen = job({
 			outcome: z.literal("notAProject"),
 			kind: z.enum(["python", "empty", "other"]),
 		}),
+		// Asked whether to close the open project while its jobs ran, the person chose to keep it: nothing opened.
+		z.object({ outcome: z.literal("stayed") }),
 	]),
 	title: "Open a project",
 	cancellable: true,
@@ -126,4 +130,41 @@ export const projectChooseFolder = command({
 	name: "project.chooseFolder",
 	input: z.strictObject({}),
 	output: z.object({ path: z.string().optional() }),
+});
+
+/**
+ * Whether the Studio is in step with the project's files: `reading` while it reads what changed on disk, `inSync`
+ * once it has, `unreadable` when a file it needs (`pyproject.toml`) cannot be read, named in `unreadableFile`.
+ */
+export const FileSync = z.enum(["inSync", "reading", "unreadable"]);
+export type FileSync = z.infer<typeof FileSync>;
+
+/**
+ * The open project as the status bar shows it: its folder (`displayRoot` with the home folder shortened to `~`),
+ * its git branch (absent when git was not found, the folder is not a repository, or the branch cannot be read;
+ * `HEAD` on a detached head) and whether the Studio is in step with its files.
+ */
+export const projectStatus = query({
+	name: "project.status",
+	input: z.strictObject({ projectId: ProjectId }),
+	output: z.object({
+		root: z.string(),
+		displayRoot: z.string(),
+		gitBranch: z.string().optional(),
+		fileSync: FileSync,
+		unreadableFile: z.string().optional(),
+	}),
+	errors: [ERROR_CODES.projectNotOpen],
+});
+
+/**
+ * Closes the open project: its jobs are cancelled (after asking, when any are running), its sessions stopped, its
+ * watch ended and its recorded commands dropped. `closed` when it closed; `stayed` when the person chose to keep it
+ * open (a job that must finish, or one they did not want cancelled). Neither is an error.
+ */
+export const projectClose = command({
+	name: "project.close",
+	input: z.strictObject({ projectId: ProjectId }),
+	output: z.object({ outcome: z.enum(["closed", "stayed"]) }),
+	errors: [ERROR_CODES.projectNotOpen],
 });

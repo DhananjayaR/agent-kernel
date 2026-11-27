@@ -16,7 +16,8 @@
 // Each answer is published three ways: into the capability checker (gates compare `gateVersion`), into the scope's
 // `readOnly` flag (ruling 11), and as `domain.changed` for `kernel` with the project's id. Any answer below the floor
 // raises `readOnly`; only a final answer (the interpreter was asked and answered, or gave none and the lock or
-// constraint stands) lowers it. The fast answer, an `unknown` one and a resolve cancelled mid-probe never do, so an
+// constraint stands) lowers it. Resolves of one project run one at a time (P2 Task 10), whoever starts them, and a
+// listener (ProjectService) hears each reading. The fast answer, an `unknown` one and a resolve cancelled mid-probe never do, so an
 // installed version below the floor is never left writable by a lock that says otherwise. `kernel.version` answers the last one (`resolving` before the first). When the project's scope is
 // disposed its answer is forgotten and the checker cleared.
 import type {
@@ -105,15 +106,33 @@ export function recentVersionOf(reading: KernelReading): {
 	};
 }
 
+/**
+ * Hears each reading KernelService publishes for a project: `settled` is true for the last one of a resolve (the
+ * environment's answer, or an unreadable `pyproject.toml`), false for the fast answer before it.
+ */
+export type ReadingListener = (
+	projectId: ProjectId,
+	reading: KernelReading,
+	settled: boolean,
+) => void;
+
 export class KernelService implements FeatureService {
 	readonly #deps: FeatureDeps;
 	/** Each open project's last reading. */
 	readonly #readings = new Map<ProjectId, KernelReading>();
 	/** The scopes whose disposal already forgets their reading. */
 	readonly #watched = new WeakSet<ProjectScope>();
+	/** Each project's resolves, one at a time: settles when the last one queued has ended. */
+	readonly #lanes = new Map<ProjectId, Promise<void>>();
+	#listener: ReadingListener = () => {};
 
 	constructor(deps: FeatureDeps) {
 		this.#deps = deps;
+	}
+
+	/** Sets who hears each reading as it is published (ProjectService's file-sync state; wired in ../features.ts). */
+	onReading(listener: ReadingListener): void {
+		this.#listener = listener;
 	}
 
 	/** Answers `kernel.version` for an open project (`project.notOpen` otherwise): the last reading, or resolving. */
@@ -128,11 +147,40 @@ export class KernelService implements FeatureService {
 	 * Finds the OAK version of the open project `projectId` (ruling 15): publishes the answer of `uv.lock` and
 	 * `pyproject.toml`, then the environment's, and answers the last. With a job's `ctx` the interpreter runs as the
 	 * job's command (stopped with it, and a cancel ends the job); without one it runs as the project's own.
+	 * Resolves of one project run one at a time, whoever asks (`project.open`'s step, a `kernel.resolve` job): a
+	 * second waits for the first to end, so an older answer is never published after a newer one. A job cancelled
+	 * while it waits ends cancelled and runs nothing.
 	 */
 	async resolve(
 		projectId: ProjectId,
 		ctx?: JobContext,
 	): Promise<KernelReading> {
+		this.#deps.scopes.require(projectId);
+		const before = this.#lanes.get(projectId) ?? Promise.resolve();
+		let done: () => void = () => {};
+		const mine = new Promise<void>((resolve) => {
+			done = resolve;
+		});
+		const tail = Promise.all([before, mine]).then(() => {});
+		this.#lanes.set(projectId, tail);
+		void tail.then(() => {
+			if (this.#lanes.get(projectId) === tail) this.#lanes.delete(projectId);
+		});
+		try {
+			await turn(before, ctx?.signal);
+			if (ctx?.signal.aborted) ctx.cancel();
+			return await this.#resolve(projectId, ctx);
+		} finally {
+			done();
+		}
+	}
+
+	/** One resolve, once it is this project's turn. */
+	async #resolve(
+		projectId: ProjectId,
+		ctx: JobContext | undefined,
+	): Promise<KernelReading> {
+		// Asked again: the project may have closed while this resolve waited its turn.
 		const scope = this.#deps.scopes.require(projectId);
 		this.#forgetOnDispose(scope);
 		const previous = this.#readings.get(projectId) ?? RESOLVING;
@@ -145,7 +193,7 @@ export class KernelService implements FeatureService {
 					kernelStrings.reasons.unreadable("pyproject.toml"),
 				),
 			};
-			this.#publish(scope, reading, "raiseOnly");
+			this.#publish(scope, reading, "raiseOnly", true);
 			return copyOf(reading);
 		}
 		// The line's pieces an upgrade command keeps, filtered here so only safe text crosses the bridge.
@@ -175,6 +223,7 @@ export class KernelService implements FeatureService {
 				version: versionFrom(files, undefined),
 			},
 			"raiseOnly",
+			false,
 		);
 
 		const probe = await this.#probe(scope, ctx);
@@ -188,7 +237,7 @@ export class KernelService implements FeatureService {
 				? {}
 				: { pythonVersion: probe.answer.python }),
 		};
-		this.#publish(scope, reading, "final");
+		this.#publish(scope, reading, "final", true);
 		return copyOf(reading);
 	}
 
@@ -228,13 +277,15 @@ export class KernelService implements FeatureService {
 	}
 
 	/**
-	 * Records a reading and announces it: the checker, the read-only flag, `domain.changed`. A `final` reading sets
-	 * `readOnly` either way; a `raiseOnly` one (the fast answer, an unknown one) may set it but never clear it.
+	 * Records a reading and announces it: the checker, the read-only flag, `domain.changed`, then the listener. A
+	 * `final` reading sets `readOnly` either way; a `raiseOnly` one (the fast answer, an unknown one) may set it but
+	 * never clear it. `settled` says it is the resolve's last.
 	 */
 	#publish(
 		scope: ProjectScope,
 		reading: KernelReading,
 		kind: "final" | "raiseOnly",
+		settled: boolean,
 	): void {
 		// A scope closed meanwhile (a cancelled open) keeps nothing.
 		if (scope.disposed) return;
@@ -251,6 +302,13 @@ export class KernelService implements FeatureService {
 			domain: "kernel",
 			projectId,
 		});
+		try {
+			this.#listener(projectId, copyOf(reading), settled);
+		} catch (err) {
+			this.#deps.log(
+				`a kernel reading listener failed: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		}
 	}
 
 	/** Forgets the project's reading, and clears the checker, when its scope is disposed (once per scope). */
@@ -273,6 +331,26 @@ export class KernelService implements FeatureService {
 			this.#deps.jobs.handler("kernel.resolve"),
 		);
 	}
+}
+
+/** Resolves once `before` has (the previous resolve of the project ended), or at once when `signal` aborts. */
+function turn(
+	before: Promise<void>,
+	signal: AbortSignal | undefined,
+): Promise<void> {
+	if (signal === undefined) return before;
+	return new Promise<void>((resolve) => {
+		if (signal.aborted) {
+			resolve();
+			return;
+		}
+		const onAbort = () => resolve();
+		signal.addEventListener("abort", onAbort, { once: true });
+		void before.then(() => {
+			signal.removeEventListener("abort", onAbort);
+			resolve();
+		});
+	});
 }
 
 /** The reading before the first answer. */

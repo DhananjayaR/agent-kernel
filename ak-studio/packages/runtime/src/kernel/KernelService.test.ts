@@ -102,6 +102,7 @@ function serve(
 		scopes,
 		masker,
 		capabilities,
+		confirmClose: async () => "close" as const,
 	});
 	kernel.register({
 		handle: (name, handler) => {
@@ -744,6 +745,114 @@ describe("KernelService", () => {
 		await vi.waitFor(() => expect(launcher.calls).toHaveLength(1));
 		await registry.request("job.cancel", { jobId: jobs.list()[0]?.id });
 		expect((await runUntil("cancelled")).state).toBe("cancelled");
+	});
+
+	describe("one resolve at a time per project (P2 Task 10)", () => {
+		it("never runs two resolves of one project at once: project.open's and a kernel.resolve job share one lane", async () => {
+			const releases: Array<() => void> = [];
+			const { kernel, open, registry, launcher, runUntil } = serve({
+				probe: () =>
+					new Promise<FakeLaunchScript>((resolve) => {
+						releases.push(() => resolve(ENV));
+					}),
+			});
+			open({ "pyproject.toml": PYPROJECT() });
+			const first = kernel.resolve(PID);
+			await vi.waitFor(() => expect(launcher.calls).toHaveLength(1));
+			await registry.request("kernel.resolve", { projectId: PID });
+			for (let i = 0; i < 5; i += 1)
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			// The job runs, but waits for the first resolve before it reads anything.
+			expect(launcher.calls).toHaveLength(1);
+			releases[0]?.();
+			await first;
+			await vi.waitFor(() => expect(launcher.calls).toHaveLength(2));
+			releases[1]?.();
+			expect((await runUntil("succeeded")).state).toBe("succeeded");
+		});
+
+		it("lets another project resolve meanwhile", async () => {
+			const releases: Array<() => void> = [];
+			const { kernel, scopes, launcher } = serve({
+				probe: () =>
+					new Promise<FakeLaunchScript>((resolve) => {
+						releases.push(() => resolve(ENV));
+					}),
+			});
+			for (const [id, root] of [
+				["a", "/work/a"],
+				["b", "/work/b"],
+			] as const) {
+				scopes.open(id, {
+					root,
+					fs: new FakeProjectFs(root, { "pyproject.toml": PYPROJECT() }),
+				});
+			}
+			const a = kernel.resolve("a");
+			const b = kernel.resolve("b");
+			await vi.waitFor(() => expect(launcher.calls).toHaveLength(2));
+			for (const release of releases) release();
+			await Promise.all([a, b]);
+		});
+
+		it("a resolve cancelled while it waits its turn ends cancelled and runs nothing", async () => {
+			const releases: Array<() => void> = [];
+			const { kernel, open, registry, launcher, jobs, runUntil } = serve({
+				probe: () =>
+					new Promise<FakeLaunchScript>((resolve) => {
+						releases.push(() => resolve(ENV));
+					}),
+			});
+			open({ "pyproject.toml": PYPROJECT() });
+			const first = kernel.resolve(PID);
+			await vi.waitFor(() => expect(launcher.calls).toHaveLength(1));
+			await registry.request("kernel.resolve", { projectId: PID });
+			await vi.waitFor(() => expect(jobs.list()[0]?.state).toBe("running"));
+			await registry.request("job.cancel", { jobId: jobs.list()[0]?.id });
+			expect((await runUntil("cancelled")).state).toBe("cancelled");
+			releases[0]?.();
+			await first;
+			expect(launcher.calls).toHaveLength(1);
+		});
+	});
+
+	it("tells its listener each answer it publishes, and which one ends the resolve", async () => {
+		const { kernel, open } = serve({ probe: () => ENV });
+		const heard: Array<[string, string, boolean]> = [];
+		kernel.onReading((projectId, reading, settled) => {
+			heard.push([
+				projectId,
+				reading.version.state === "resolved"
+					? reading.version.source
+					: reading.version.state,
+				settled,
+			]);
+		});
+		open({ "pyproject.toml": PYPROJECT(), "uv.lock": LOCK("0.10.1") });
+		await kernel.resolve(PID);
+		expect(heard).toEqual([
+			[PID, "lock", false],
+			[PID, "environment", true],
+		]);
+	});
+
+	it("tells its listener an unreadable pyproject.toml as the resolve's last answer", async () => {
+		const { kernel, scopes } = serve({ probe: () => ENV });
+		const heard: Array<[string, boolean]> = [];
+		kernel.onReading((_projectId, reading, settled) => {
+			heard.push([
+				reading.version.state === "unknown"
+					? (reading.version.cause ?? "")
+					: reading.version.state,
+				settled,
+			]);
+		});
+		scopes.open("q", {
+			root: "/work/q",
+			fs: new FakeProjectFs("/work/q", { "pyproject.toml": "[project\n" }),
+		});
+		await kernel.resolve("q");
+		expect(heard).toEqual([["unreadable", true]]);
 	});
 
 	describe("recentVersionOf: what the recent list keeps", () => {

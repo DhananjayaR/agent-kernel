@@ -13,6 +13,7 @@ import type { JobKindMap } from "@ak-studio/contract";
 import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
 import {
 	type CatalogCapabilityChecker,
+	type ClosePrompt,
 	type CommandRunner,
 	createCore,
 	type EventBus,
@@ -49,6 +50,8 @@ export interface ServiceDeps {
 	chooseFolder: () => Promise<string | undefined>;
 	/** Opens an allowed https page in the person's browser (`app.openExternal`; Electron's `shell.openExternal`). */
 	openExternal: (url: string) => Promise<void>;
+	/** Asks whether to close a project while its jobs run: closeGate over a native dialog (index.ts). */
+	confirmClose: ClosePrompt;
 	/** The main process's log: the registry's and every service's; their lines reach it masked. */
 	log: Log;
 	/**
@@ -116,6 +119,7 @@ export function registerServices(deps: ServiceDeps): Services {
 			},
 		}),
 		catalog: KERNEL_CATALOG,
+		confirmClose: deps.confirmClose,
 		...(deps.jobKinds === undefined ? {} : { jobKinds: deps.jobKinds }),
 	});
 	masker = core.masker;

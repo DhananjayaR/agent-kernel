@@ -54,6 +54,12 @@ import { strings } from "./strings";
 /** What a runner passes to `ctx.run`: a CommandRequest without the signal and job id, which the job supplies. */
 export type JobCommandRequest = Omit<CommandRequest, "signal" | "jobId">;
 
+/**
+ * How long quitting (apps/desktop's quit rule) and closing a project (ProjectService) wait, in all, for jobs to cancel
+ * and sessions to stop, before they go on whatever is left (and log it).
+ */
+export const QUIT_WAIT_MS = 5000;
+
 /** How many ended jobs `jobs.list` keeps (with their output streams); older ones leave and their streams are released. */
 export const FINISHED_JOBS_KEPT = 50;
 
@@ -95,8 +101,9 @@ export interface JobContext {
 	 * The point of no return: from here the runner finishes what it started (a switch that must not be left half
 	 * done). After it, `job.cancel` is refused with `job.notCancellable` (the job is finishing) and the job is
 	 * announced as not cancellable. If the job was already cancelled, it throws the cancel instead, so the runner
-	 * stops before it changes anything. Quit and project close (`cancelAll`) still abort the signal; the runner
-	 * itself may still `cancel()`.
+	 * stops before it changes anything. Quit and project close (`cancelAll`) do not abort it either: they wait for it
+	 * (within their bound), as for a job that survives quit, and the plan lists it as `finishing`. The runner itself
+	 * may still `cancel()`.
 	 */
 	commit(): void;
 	/** The job's output stream (read with `stream.read`); masked by StreamHub. Ignored once the job has ended. */
@@ -181,6 +188,11 @@ export interface QuitPlan {
 	toCancel: Job[];
 	/** Started jobs that survive quit (killing them risks damage): quit waits for them, or is overridden. */
 	blocking: Job[];
+	/**
+	 * Jobs past their point of no return (`ctx.commit()`): nothing asks about them and nothing cancels them; quitting
+	 * and closing wait for them within their bound. JobService always lists it; a plan built by hand may leave it out.
+	 */
+	finishing?: Job[];
 }
 
 interface OpenAsk {
@@ -327,6 +339,11 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 		return this.#recordsReady;
 	}
 
+	/** Resolves once the job has ended and its record's end is written; at once for a job that is not listed. */
+	ended(jobId: JobId): Promise<void> {
+		return this.#jobs.get(jobId)?.done ?? Promise.resolve();
+	}
+
 	/** Whether `jobId` is still listed. */
 	has(jobId: JobId): boolean {
 		return this.#jobs.has(jobId);
@@ -361,27 +378,45 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 	}
 
 	/** Splits the unfinished jobs for the quit rule (architecture.md, Jobs). */
-	quitPlan(): QuitPlan {
-		const plan: QuitPlan = { toCancel: [], blocking: [] };
+	quitPlan(): Required<QuitPlan> {
+		return this.#plan(() => true);
+	}
+
+	/** Splits one project's unfinished jobs, as quitPlan does, for closing it (ProjectService's `project.close`). */
+	projectPlan(projectId: ProjectId): Required<QuitPlan> {
+		return this.#plan((entry) => entry.job.projectId === projectId);
+	}
+
+	#plan(include: (entry: Entry) => boolean): Required<QuitPlan> {
+		const plan: Required<QuitPlan> = {
+			toCancel: [],
+			blocking: [],
+			finishing: [],
+		};
 		for (const entry of this.#jobs.values()) {
-			if (entry.ended) continue;
-			const blocks = entry.started && entry.job.survivesQuit;
-			(blocks ? plan.blocking : plan.toCancel).push(snapshot(entry.job));
+			if (entry.ended || !include(entry)) continue;
+			const list = entry.committed
+				? plan.finishing
+				: entry.started && entry.job.survivesQuit
+					? plan.blocking
+					: plan.toCancel;
+			list.push(snapshot(entry.job));
 		}
 		return plan;
 	}
 
 	/**
 	 * Cancels the given jobs, whether or not they are cancellable by the user (quit and project close use it),
-	 * and resolves once each has ended and its record's end is written. Jobs that have ended or are unknown are
-	 * skipped. A runner that ignores its signal keeps this waiting: the caller bounds the wait.
+	 * and resolves once each has ended and its record's end is written. A job that has committed (`ctx.commit()`)
+	 * is not cancelled, only waited for. Jobs that have ended or are unknown are skipped. A runner that ignores its
+	 * signal keeps this waiting: the caller bounds the wait.
 	 */
 	async cancelAll(jobs: readonly Pick<Job, "id">[]): Promise<void> {
 		const waits: Promise<void>[] = [];
 		for (const { id } of jobs) {
 			const entry = this.#jobs.get(id);
 			if (!entry) continue;
-			this.#cancel(entry);
+			if (!entry.committed) this.#cancel(entry);
 			waits.push(entry.done);
 		}
 		await Promise.all(waits);

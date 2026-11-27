@@ -4,7 +4,7 @@
 // the event bus, stream hub, project scopes, CommandRunner, JobService and SessionService over the registry's one masker,
 // registers them and every runtime feature service, and drops crash records whose kind this app no longer runs.
 // What only the host can give comes in as options: its identity, clock and log, the catalog, the crash-record
-// store, the ports (the recent-projects store among them), the home folder and the tool PATH. The host then registers its own handlers (the app's and the window's, desktop-only
+// store, the ports (the recent-projects store among them), the home folder, the tool PATH and the close prompt. The host then registers its own handlers (the app's and the window's, desktop-only
 // services; the mock's fixtures) and calls `registry.start()`.
 import type {
 	Contract,
@@ -31,6 +31,7 @@ import type { ProcessLauncher } from "./ports/processLauncher";
 import type { ProjectFs } from "./ports/projectFs";
 import type { RecentStore } from "./ports/recentStore";
 import type { Watcher } from "./ports/watcher";
+import type { ClosePrompt } from "./project/ProjectService";
 import { ServiceRegistry } from "./registry";
 import { ProjectScopes } from "./scope";
 import type { SecretMasker } from "./secrets";
@@ -70,6 +71,11 @@ export interface CoreOptions {
 	catalog: CapabilityCatalog;
 	/** The job kinds JobService runs; the contract's by default (the desktop's e2e hooks add a test kind). */
 	jobKinds?: JobKindMap;
+	/**
+	 * The answer to "close this project while jobs run?" (ruling 7): the desktop's closeGate (a native dialog), the
+	 * mock's scripted answer. ProjectService asks it before closing a project with jobs running.
+	 */
+	confirmClose: ClosePrompt;
 }
 
 /** The core services, registered on `registry` (not started). */
@@ -200,6 +206,7 @@ export function createCore(options: CoreOptions): Core {
 		masker,
 		capabilities,
 		log: maskedLog(log, masker),
+		confirmClose: options.confirmClose,
 	};
 	const features = registerFeatureServices(registrar, deps);
 	void jobs.dropUnknownRecords();

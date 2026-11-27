@@ -150,6 +150,7 @@ describe("project.open and project.recent through registerServices", () => {
 			recentFile: join(data, RECENT_PROJECTS_FILE),
 			chooseFolder: async () => undefined,
 			openExternal: async () => {},
+			confirmClose: async () => "close" as const,
 			log: vi.fn(),
 		});
 		services.registry.start();

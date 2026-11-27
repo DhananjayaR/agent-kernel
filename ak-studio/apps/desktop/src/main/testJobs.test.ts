@@ -28,6 +28,7 @@ function services(withTestKinds: boolean) {
 		recentFile: join(root, "recent-projects.json"),
 		chooseFolder: async () => undefined,
 		openExternal: async () => {},
+		confirmClose: async () => "close" as const,
 		log: vi.fn(),
 		...(withTestKinds ? { jobKinds: testJobKinds() } : {}),
 	});

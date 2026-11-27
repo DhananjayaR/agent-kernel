@@ -206,6 +206,7 @@ function serve(
 		scopes,
 		masker,
 		capabilities: new CatalogCapabilityChecker({ catalog: KERNEL_CATALOG }),
+		confirmClose: async () => "close" as const,
 	}).register({
 		handle: (name, handler) => {
 			handlers.set(name, handler as (input: never) => unknown);

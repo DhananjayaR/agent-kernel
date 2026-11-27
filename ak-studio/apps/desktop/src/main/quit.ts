@@ -5,27 +5,25 @@
 // The rule: with nothing running and nothing unsaved, quit at once. Unsaved work the renderer reported
 // (`app.setUnsaved`): ask first, before anything is cancelled. Jobs that can be cancelled (and every queued job):
 // ask, then cancel them. A started job that survives quit (`terraform apply`): ask with Wait as the default and a warned
-// Quit anyway. Sessions alone are stopped without asking. Cancelling and stopping get 5 seconds in all; the app
-// then quits whatever is left (logged), and a job left behind shows as interrupted on the next launch. A quit
-// the gate allowed that has not happened 5 seconds later is withdrawn, so a later quit is asked afresh.
+// Quit anyway. A job past its point of no return (`ctx.commit()`) is not asked about and not cancelled: quitting
+// waits for it. Sessions alone are stopped without asking. Cancelling and stopping get 5 seconds in all
+// (QUIT_WAIT_MS, the runtime's, shared with closing a project); the app then quits whatever is left (logged), and a
+// job left behind shows as interrupted on the next launch. A quit the gate allowed that has not happened 5 seconds
+// later is withdrawn, so a later quit is asked afresh. The job questions are asked through closeGate.ts's
+// askAboutJobs, which closing a project shares.
 import type { Job, Session } from "@ak-studio/contract";
-import type { Log, QuitPlan } from "@ak-studio/runtime";
+import { type Log, QUIT_WAIT_MS, type QuitPlan } from "@ak-studio/runtime";
+import {
+	type Ask,
+	askAboutJobs,
+	type JobAnswers,
+	type PromptDialog,
+} from "./closeGate";
 import { dialogStrings } from "./strings";
 
-/** How long quitting waits, in all, for jobs to cancel and sessions to stop. */
-export const QUIT_WAIT_MS = 5000;
-
-/** A native message box, as plain data: index.ts hands it to Electron's dialog. Answers are button indexes. */
-export interface PromptDialog {
-	type: "question" | "warning";
-	message: string;
-	detail: string;
-	buttons: string[];
-	/** The button Enter picks. */
-	defaultId: number;
-	/** The button Esc, or closing the dialog, picks. Never the one that loses work. */
-	cancelId: number;
-}
+/** How long quitting waits, in all, for jobs to cancel and sessions to stop (the runtime's, shared with closing). */
+export { QUIT_WAIT_MS } from "@ak-studio/runtime";
+export type { PromptDialog } from "./closeGate";
 
 /** Starts a timer; the answer cancels it. */
 export type SetTimer = (fn: () => void, ms: number) => () => void;
@@ -39,7 +37,7 @@ export interface QuitGateOptions {
 	/** What the renderer last reported as unsaved (`app.setUnsaved`), as labels. */
 	unsaved(): readonly string[];
 	/** Shows a dialog and answers the index of the button chosen. */
-	ask(dialog: PromptDialog): Promise<number>;
+	ask: Ask;
 	/** Quits for real (Electron's `app.quit()`), once the gate allows it; that quit passes `request()`. */
 	quit(): void;
 	log: Log;
@@ -54,6 +52,13 @@ const defaultSetTimer: SetTimer = (fn, ms) => {
 
 const liveSessions = (sessions: readonly Session[]) =>
 	sessions.filter((s) => s.state !== "stopped" && s.state !== "failed");
+
+/** Every unfinished job in the plan: to cancel, blocking, and finishing (committed: waited for, never cancelled). */
+const allJobs = (plan: QuitPlan): Job[] => [
+	...plan.toCancel,
+	...plan.blocking,
+	...(plan.finishing ?? []),
+];
 
 export function quitUnsavedDialog(items: readonly string[]): PromptDialog {
 	const s = dialogStrings.quitUnsaved;
@@ -93,6 +98,8 @@ export function finishJobsDialog(plan: QuitPlan): PromptDialog {
 		cancelId: 0,
 	};
 }
+
+const quitDialogs = { finish: finishJobsDialog, cancel: cancelJobsDialog };
 
 /**
  * Decides whether the app may quit. `request()` is called for every quit attempt (`before-quit`, and closing the
@@ -143,8 +150,7 @@ export class QuitGate {
 		if (this.#state === "busy") return false;
 		const plan = this.#jobs.quitPlan();
 		if (
-			plan.toCancel.length === 0 &&
-			plan.blocking.length === 0 &&
+			allJobs(plan).length === 0 &&
 			liveSessions(this.#sessions.list()).length === 0 &&
 			this.#unsaved().length === 0
 		) {
@@ -186,28 +192,27 @@ export class QuitGate {
 			// Asked afresh after each answer: a job can start, or a queued one turn into one that must finish, or
 			// something new become unsaved, while a dialog is open, and it must not be lost without its own question.
 			// Unsaved work is asked about first, before anything is cancelled.
-			let cancelConfirmed = false;
-			let overrideConfirmed = false;
+			const answers: JobAnswers = {
+				cancelConfirmed: false,
+				overrideConfirmed: false,
+			};
 			const unsavedConfirmed = new Set<string>();
 			for (;;) {
 				const unsaved = this.#unsaved();
-				const plan = this.#jobs.quitPlan();
 				if (unsaved.some((item) => !unsavedConfirmed.has(item))) {
 					const choice = await this.#ask(quitUnsavedDialog(unsaved));
 					if (choice !== 0) return this.#stayOpen();
 					for (const item of unsaved) unsavedConfirmed.add(item);
-				} else if (plan.blocking.length > 0 && !overrideConfirmed) {
-					const choice = await this.#ask(finishJobsDialog(plan));
-					if (choice !== 1) return this.#stayOpen();
-					overrideConfirmed = true;
-					cancelConfirmed = true;
-				} else if (plan.toCancel.length > 0 && !cancelConfirmed) {
-					const choice = await this.#ask(cancelJobsDialog(plan));
-					if (choice !== 0) return this.#stayOpen();
-					cancelConfirmed = true;
-				} else {
-					break;
+					continue;
 				}
+				const step = await askAboutJobs(
+					this.#jobs.quitPlan(),
+					answers,
+					this.#ask,
+					quitDialogs,
+				);
+				if (step === "stay") return this.#stayOpen();
+				if (step === "done") break;
 			}
 			await this.#shutDown();
 			this.#allow(unsavedConfirmed.size > 0);
@@ -229,8 +234,7 @@ export class QuitGate {
 		const plan = this.#jobs.quitPlan();
 		// Only unsaved work was asked about: nothing to wait for.
 		if (
-			plan.toCancel.length === 0 &&
-			plan.blocking.length === 0 &&
+			allJobs(plan).length === 0 &&
 			liveSessions(this.#sessions.list()).length === 0
 		)
 			return;
@@ -240,9 +244,8 @@ export class QuitGate {
 				this.#log(`${what} on quit failed: ${describe(err)}`);
 			});
 		const work = Promise.all([
-			settled("cancelling jobs", () =>
-				this.#jobs.cancelAll([...plan.toCancel, ...plan.blocking]),
-			),
+			// A finishing (committed) job is only waited for: cancelAll does not cancel it.
+			settled("cancelling jobs", () => this.#jobs.cancelAll(allJobs(plan))),
 			settled("stopping sessions", () => this.#sessions.stopAll()),
 		]).then(() => true);
 		let cancelTimer = () => {};
@@ -252,8 +255,7 @@ export class QuitGate {
 		const finished = await Promise.race([work, timeout]);
 		cancelTimer();
 		if (!finished) {
-			const left = this.#jobs.quitPlan();
-			const jobs = [...left.toCancel, ...left.blocking].map((j) => j.title);
+			const jobs = allJobs(this.#jobs.quitPlan()).map((j) => j.title);
 			const sessions = liveSessions(this.#sessions.list()).map((s) => s.kind);
 			this.#log(
 				`quitting before everything stopped (after ${QUIT_WAIT_MS / 1000} s): jobs [${jobs.join(", ")}], sessions [${sessions.join(", ")}]`,

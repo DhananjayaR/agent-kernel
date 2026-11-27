@@ -1,27 +1,51 @@
-// ProjectService, part 1 (P2 spec 2.3, P2-plan Task 8): which project is open in the window, the recent-projects
-// list, and the job that opens a folder. Browser-safe, like the rest of packages/runtime, so the desktop app and
-// the browser's mock transport serve it alike (P1b-plan ruling 9); ../features.ts lists its factory.
+// ProjectService (P2 spec 2.3, P2-plan Tasks 8 and 10): which project is open in the window, the recent-projects
+// list, the job that opens a folder, the open project's watch and status, and closing it. Browser-safe, like the rest
+// of packages/runtime, so the desktop app and the browser's mock transport serve it alike (P1b-plan ruling 9);
+// ../features.ts lists its factory and hands it its seams (the version step, where git is, the version readings).
 //
 // `project.open` has two steps. "Reading the folder" builds the folder's ProjectFs with the host's factory and asks
 // detectProject what it is (reads only; never a process, never a write). A folder that is not an OAK project
 // answers `notAProject` and changes nothing. "Finding the OAK version" opens the new project's scope with that same
 // ProjectFs and calls the version seam (`resolveVersion`: KernelService.resolve, wired in ../features.ts), whose
-// answer (the version, a note and the frameworks) the recent entry keeps.
-// Only once both steps are done does the job commit (its point of no return: `job.cancel` is refused from there).
-// Then the project that was open is closed (its scope disposed, its recorded commands dropped), the new one made
-// current, its recent entry written (best effort: a failed write is logged, never a failed open) and
-// `domain.changed` announced for `project`. So a cancel or a failure in either step opens nothing and leaves the
-// open project as it was (a scope opened for step 2 is closed again). Opening the project that is already open keeps its scope (its jobs and sessions run on), runs
-// step 2 again and moves it to the top of the recent list.
+// answer (the version, a note and the frameworks) the recent entry keeps. Then, when another project is open and
+// has jobs running, the person is asked whether to close it (`confirmClose`, the host's prompt: a native dialog on
+// the desktop); "stay" answers `stayed`, closes the new scope again and leaves the open project as it was. Only then
+// does the job commit (its point of no return: `job.cancel` is refused from there). Then the project that was open
+// is closed (below), the new one made current and watched, its recent entry written (best effort: a failed write is
+// logged, never a failed open) and `domain.changed` announced for `project`. So a cancel or a failure in either step
+// opens nothing and leaves the open project as it was (a scope opened for step 2 is closed again). Opening the
+// project that is already open keeps its scope (its jobs, sessions and watch run on), runs step 2 again and moves
+// it to the top of the recent list.
+//
+// Closing (`project.close`, or the switch above): with jobs of the project running that may be cancelled, or one
+// that survives quit, the person is asked first (`confirmClose`). On "close" the scope is disposed, which cancels
+// its jobs (a job that has committed is waited for, never cancelled) and stops its sessions and its watch; that is
+// waited for QUIT_WAIT_MS at most, then the scope is closed whatever is left, and what was left is logged. Its
+// recorded commands are dropped (a command still running gets no final event: the renderer's command store clears a
+// closed project's records itself) and its version is cleared from the capability checker.
+//
+// Watching (rulings 13 and 20): while the project is open its folder is watched through the Watcher port, which hands
+// over paths relative to the root. Every batch emits `domain.changed` for `files` with the project's id (no path
+// crosses the bridge). A batch naming the top-level `pyproject.toml` or `uv.lock` starts a `kernel.resolve` job,
+// unless one is already waiting to start (one more after a running one, never a parallel one); one naming
+// `.git/HEAD` reads the branch again. `project.status` reports the folder (`displayRoot` with the home folder as
+// `~`), the git branch (`git rev-parse --abbrev-ref HEAD` through CommandRunner, only when the toolchain found git
+// and the folder has `.git`; read on the first status, cached, and read again on a `.git/HEAD` batch) and whether
+// the Studio is in step with the files: `reading` while a batch is handled or a resolve it started runs, then
+// `inSync`, or `unreadable` (with the file) when the last version reading found `pyproject.toml` unreadable. Each
+// change of the status is announced as `domain.changed` for `project` with the project's id.
 //
 // The recent list lives in the RecentStore port (the app's data folder; never the project): most recently opened
 // first, one entry per folder, 20 at most. Its writes are taken one at a time. `project.recent` checks one thing on
 // disk per entry, whether its folder is still there (`missing`); Welcome reads no project's files. Which project is
 // open is held here, in the main process, so a reloaded window comes back to it (ruling 20).
 import {
+	type FileSync,
 	type HandlerInputOf,
 	type HandlerResultOf,
+	type Job,
 	type JobResultOf,
+	type KernelVersionState,
 	type Operations,
 	type Project,
 	type ProjectId,
@@ -29,9 +53,10 @@ import {
 	type RecentVersionNote,
 } from "@ak-studio/contract";
 import type { FeatureDeps, FeatureService } from "../features";
-import type { JobContext } from "../jobs";
+import { type JobContext, QUIT_WAIT_MS } from "../jobs";
 import type { RecentEntry } from "../ports/recentStore";
 import type { RequestRegistrar } from "../registry";
+import type { ProjectScope } from "../scope";
 import { detectProject } from "./detect";
 import {
 	folderName,
@@ -69,27 +94,105 @@ export const NO_VERSION_RESOLVER: ResolveVersion = async () => undefined;
 export interface ProjectServiceOptions {
 	/** `project.open`'s second step (default: NO_VERSION_RESOLVER). */
 	resolveVersion?: ResolveVersion;
+	/** Where the toolchain found git, or undefined (default: never found; ../features.ts asks ToolchainService). */
+	gitPath?: () => string | undefined;
 }
+
+/**
+ * The host's answer to "close this project while these jobs run?" (P2-plan ruling 7): `toCancel` are jobs the close
+ * cancels, `blocking` started jobs that survive quit (killing them risks damage). The desktop asks with a native
+ * dialog (apps/desktop's closeGate, Wait the default when a job blocks); the mock answers from a script.
+ */
+export type ClosePrompt = (plan: {
+	toCancel: Job[];
+	blocking: Job[];
+}) => Promise<"close" | "stay">;
 
 /** `project.open`'s two steps. */
 const OPEN_STEPS = 2;
 
+/** The longest git branch name `project.status` answers (git itself allows longer; the status bar shows less). */
+export const MAX_BRANCH_LENGTH = 255;
+/** How long `git rev-parse` may take. */
+const GIT_TIMEOUT_MS = 10_000;
+/** The file whose reading `unreadable` names. */
+const PYPROJECT = "pyproject.toml";
+
+/** What ProjectService keeps for an open project: its watch's state, its branch and its file-sync state. */
+interface Tracked {
+	/** Batches being handled. */
+	batches: number;
+	/** `kernel.resolve` jobs a batch started that have not ended. */
+	resolves: Set<string>;
+	/** The last settled version reading found `pyproject.toml` unreadable. */
+	unreadable: boolean;
+	/** Whether the branch has been read (git found); `branch` is its answer. */
+	branchKnown: boolean;
+	branch: string | undefined;
+	/** The first read of the branch, while it runs (a status waits for it). */
+	branchRead: Promise<void> | undefined;
+	/** Counts reads, so an older read never lands after a newer one. */
+	branchReads: number;
+	/** The status last announced, to announce only changes. */
+	announced: string;
+}
+
+/**
+ * `root` as the status bar shows it: the home folder (`home`, on a whole-segment boundary, a trailing separator
+ * ignored) as `~`; any other folder as it is.
+ */
+export function displayRootOf(root: string, home: string): string {
+	const base = home.replace(/[\\/]+$/, "");
+	if (base === "") return root;
+	if (root === base) return "~";
+	for (const separator of ["/", "\\"]) {
+		if (root.startsWith(`${base}${separator}`))
+			return `~${root.slice(base.length)}`;
+	}
+	return root;
+}
+
 export class ProjectService implements FeatureService {
 	readonly #deps: FeatureDeps;
 	#resolveVersion: ResolveVersion;
+	#gitPath: () => string | undefined;
 	/** The project open in this window. */
 	#current: Project | undefined;
+	/** Each open project's watch, branch and file-sync state. */
+	readonly #tracked = new Map<ProjectId, Tracked>();
 	/** The last recent-list write; the next one waits for it. */
 	#recentWrites: Promise<unknown> = Promise.resolve();
 
 	constructor(deps: FeatureDeps, options: ProjectServiceOptions = {}) {
 		this.#deps = deps;
 		this.#resolveVersion = options.resolveVersion ?? NO_VERSION_RESOLVER;
+		this.#gitPath = options.gitPath ?? (() => undefined);
 	}
 
 	/** Gives `project.open`'s second step its version lookup (P2 Task 9: KernelService.resolve). */
 	setVersionResolver(resolve: ResolveVersion): void {
 		this.#resolveVersion = resolve;
+	}
+
+	/** Says where the toolchain found git (P2 Task 10: ToolchainService's last answer). */
+	setGitPath(gitPath: () => string | undefined): void {
+		this.#gitPath = gitPath;
+	}
+
+	/**
+	 * Hears a version reading of an open project (KernelService's listener, wired in ../features.ts): a settled one
+	 * says whether `pyproject.toml` could be read, which `project.status` reports.
+	 */
+	noteVersion(
+		projectId: ProjectId,
+		version: KernelVersionState,
+		settled: boolean,
+	): void {
+		const tracked = this.#tracked.get(projectId);
+		if (!tracked || !settled) return;
+		tracked.unreadable =
+			version.state === "unknown" && version.cause === "unreadable";
+		this.#announce(projectId, tracked);
 	}
 
 	/** Answers `project.current`: the project open in this window, if any. */
@@ -155,22 +258,31 @@ export class ProjectService implements FeatureService {
 		ctx.step(2, OPEN_STEPS, projectStrings.steps.version);
 		const previous = this.#current;
 		const reopening = previous?.id === project.id;
-		if (!reopening) scopes.open(project.id, { root, fs });
+		if (!reopening) this.#track(scopes.open(project.id, { root, fs }));
 		let found: VersionFound | undefined;
+		let stay = false;
 		try {
 			found = await this.#resolveVersion(project.id, ctx);
-			// P2 Task 10's "close this project while jobs run?" prompt goes here, before the point of no return: a
-			// "no" ends the job cancelled with the new scope closed again, as a cancel does.
+			// Asked before the point of no return, so "stay" (or a cancel meanwhile) leaves the open project as it was.
+			stay =
+				previous !== undefined &&
+				!reopening &&
+				!(await this.#mayClose(previous.id));
 			// The point of no return: a job cancelled before it throws here, and from here `job.cancel` is refused,
 			// so the switch below is never left half done.
-			ctx.commit();
+			if (!stay) ctx.commit();
 		} catch (err) {
 			if (!reopening) await scopes.close(project.id);
 			throw err;
 		}
+		if (stay) {
+			await scopes.close(project.id);
+			return { outcome: "stayed" };
+		}
 
 		if (previous && !reopening) await this.#close(previous.id);
 		this.#current = project;
+		if (!reopening) this.#watch(scopes.require(project.id));
 		// Best effort: the project is open whatever happens to its entry in the list.
 		try {
 			await this.#updateRecent((entries) =>
@@ -194,10 +306,215 @@ export class ProjectService implements FeatureService {
 		return { outcome: "opened", project: { ...project } };
 	}
 
-	/** Closes a project: its scope is disposed (its jobs, sessions and watchers stop) and its commands dropped. */
+	/**
+	 * Answers `project.close`: asks first when the project has jobs running (`stayed` if the person keeps it), then
+	 * closes it; the window then has no project open.
+	 */
+	async close({
+		projectId,
+	}: HandlerInputOf<Operations["project.close"]>): Promise<
+		HandlerResultOf<Operations["project.close"]>
+	> {
+		this.#deps.scopes.require(projectId);
+		if (!(await this.#mayClose(projectId))) return { outcome: "stayed" };
+		await this.#close(projectId);
+		if (this.#current?.id === projectId) {
+			this.#current = undefined;
+			this.#deps.events.emit({ type: "domain.changed", domain: "project" });
+		}
+		return { outcome: "closed" };
+	}
+
+	/** Answers `project.status` for an open project (`project.notOpen` otherwise). */
+	async status({
+		projectId,
+	}: HandlerInputOf<Operations["project.status"]>): Promise<
+		HandlerResultOf<Operations["project.status"]>
+	> {
+		const scope = this.#deps.scopes.require(projectId);
+		const tracked = this.#tracked.get(projectId) ?? this.#track(scope);
+		if (!tracked.branchKnown) {
+			tracked.branchRead ??= this.#readBranch(scope, tracked).finally(() => {
+				tracked.branchRead = undefined;
+			});
+			await tracked.branchRead;
+		}
+		const unreadable = fileSyncOf(tracked) === "unreadable";
+		return {
+			root: scope.root,
+			displayRoot: displayRootOf(scope.root, this.#deps.home),
+			...(tracked.branch === undefined ? {} : { gitBranch: tracked.branch }),
+			fileSync: fileSyncOf(tracked),
+			...(unreadable ? { unreadableFile: PYPROJECT } : {}),
+		};
+	}
+
+	/**
+	 * Whether the project may close: true when none of its jobs needs asking about (a committed job is only waited
+	 * for), else the person's answer through `confirmClose`.
+	 */
+	async #mayClose(projectId: ProjectId): Promise<boolean> {
+		const { toCancel, blocking } = this.#deps.jobs.projectPlan(projectId);
+		if (toCancel.length === 0 && blocking.length === 0) return true;
+		return (await this.#deps.confirmClose({ toCancel, blocking })) === "close";
+	}
+
+	/**
+	 * Closes a project: its scope is disposed (its jobs cancelled, its sessions and watch stopped), waiting
+	 * QUIT_WAIT_MS at most, then closed whatever is left (logged); its commands are dropped and its version cleared.
+	 */
 	async #close(projectId: ProjectId): Promise<void> {
-		await this.#deps.scopes.close(projectId);
+		const { scopes, clock, jobs } = this.#deps;
+		const stopWaiting = new AbortController();
+		const deadline = clock.sleep(QUIT_WAIT_MS, stopWaiting.signal).then(
+			() => true,
+			() => false,
+		);
+		const closing = scopes.close(projectId, { deadline });
+		const finished = await Promise.race([
+			closing.then(() => true),
+			deadline.then(() => false),
+		]);
+		stopWaiting.abort();
+		if (!finished) {
+			const plan = jobs.projectPlan(projectId);
+			const left = [...plan.toCancel, ...plan.blocking, ...plan.finishing];
+			this.#deps.log(
+				`closed project ${projectId} before everything stopped (after ${QUIT_WAIT_MS / 1000} s): jobs [${left.map((job) => job.title).join(", ")}]`,
+			);
+			await closing;
+		}
 		this.#deps.commandRunner.dropProject(projectId);
+		this.#deps.capabilities.clear(projectId);
+	}
+
+	/** Starts keeping a project's state, until its scope is disposed. */
+	#track(scope: ProjectScope): Tracked {
+		const tracked: Tracked = {
+			batches: 0,
+			resolves: new Set(),
+			unreadable: false,
+			branchKnown: false,
+			branch: undefined,
+			branchRead: undefined,
+			branchReads: 0,
+			announced: "",
+		};
+		tracked.announced = statusKey(tracked);
+		this.#tracked.set(scope.projectId, tracked);
+		scope.onDispose(() => {
+			if (this.#tracked.get(scope.projectId) === tracked)
+				this.#tracked.delete(scope.projectId);
+		});
+		return tracked;
+	}
+
+	/** Watches the project's folder for as long as its scope lives. */
+	#watch(scope: ProjectScope): void {
+		const stop = this.#deps.watcher.watch(scope.root, (paths) => {
+			void this.#onBatch(scope, paths);
+		});
+		scope.onDispose(stop);
+	}
+
+	/** Handles one batch of changed paths (relative to the root). */
+	async #onBatch(scope: ProjectScope, paths: readonly string[]): Promise<void> {
+		const { projectId } = scope;
+		const tracked = this.#tracked.get(projectId);
+		if (scope.disposed || !tracked) return;
+		const names = new Set(paths.map((path) => path.replaceAll("\\", "/")));
+		this.#deps.events.emit({
+			type: "domain.changed",
+			domain: "files",
+			projectId,
+		});
+		tracked.batches += 1;
+		this.#announce(projectId, tracked);
+		try {
+			if (names.has(PYPROJECT) || names.has("uv.lock"))
+				await this.#startResolve(projectId, tracked);
+			if (names.has(".git/HEAD") && tracked.branchKnown)
+				await this.#readBranch(scope, tracked);
+		} catch (err) {
+			this.#deps.log(
+				`handling a change in project ${projectId} failed: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		} finally {
+			tracked.batches -= 1;
+			this.#announce(projectId, tracked);
+		}
+	}
+
+	/** Starts a `kernel.resolve` job for the project, unless one is already waiting to start. */
+	async #startResolve(projectId: ProjectId, tracked: Tracked): Promise<void> {
+		const { jobs } = this.#deps;
+		const waiting = jobs
+			.list()
+			.some(
+				(job) =>
+					job.kind === "kernel.resolve" &&
+					job.projectId === projectId &&
+					job.state === "queued",
+			);
+		if (waiting) return;
+		const { jobId } = await jobs.handler("kernel.resolve")({ projectId });
+		tracked.resolves.add(jobId);
+		void jobs.ended(jobId).then(() => {
+			tracked.resolves.delete(jobId);
+			this.#announce(projectId, tracked);
+		});
+	}
+
+	/**
+	 * Reads the branch (when the toolchain found git and the folder has `.git`) into `tracked`; nothing is kept when
+	 * git was not found, so a later status asks again. An older read never lands after a newer one.
+	 */
+	async #readBranch(scope: ProjectScope, tracked: Tracked): Promise<void> {
+		const git = this.#gitPath();
+		if (git === undefined) return;
+		tracked.branchReads += 1;
+		const read = tracked.branchReads;
+		const branch = await this.#gitBranch(scope, git);
+		if (scope.disposed || read !== tracked.branchReads) return;
+		tracked.branch = branch;
+		tracked.branchKnown = true;
+		this.#announce(scope.projectId, tracked);
+	}
+
+	/** `git rev-parse --abbrev-ref HEAD` in the project, through CommandRunner; undefined when it gives no branch. */
+	async #gitBranch(
+		scope: ProjectScope,
+		git: string,
+	): Promise<string | undefined> {
+		try {
+			if (!(await scope.fs.exists(".git"))) return undefined;
+		} catch {
+			return undefined;
+		}
+		const result = await this.#deps.commandRunner.run({
+			executable: git,
+			args: ["rev-parse", "--abbrev-ref", "HEAD"],
+			cwd: scope.root,
+			projectId: scope.projectId,
+			timeoutMs: GIT_TIMEOUT_MS,
+		});
+		if (result.notFound || result.stopped || result.exitCode !== 0)
+			return undefined;
+		const line = (result.stdout.split(/\r?\n/)[0] ?? "").trim();
+		return line === "" ? undefined : line.slice(0, MAX_BRANCH_LENGTH);
+	}
+
+	/** Announces the project's status when it has changed since last announced. */
+	#announce(projectId: ProjectId, tracked: Tracked): void {
+		if (this.#tracked.get(projectId) !== tracked) return;
+		const key = statusKey(tracked);
+		if (key === tracked.announced) return;
+		tracked.announced = key;
+		this.#deps.events.emit({
+			type: "domain.changed",
+			domain: "project",
+			projectId,
+		});
 	}
 
 	/** Reads, changes and writes the recent list, one change at a time. */
@@ -233,5 +550,18 @@ export class ProjectService implements FeatureService {
 			this.open(input, ctx),
 		);
 		registry.handle("project.open", this.#deps.jobs.handler("project.open"));
+		registry.handle("project.status", (input) => this.status(input));
+		registry.handle("project.close", (input) => this.close(input));
 	}
+}
+
+/** Whether the Studio is in step with the project's files. */
+function fileSyncOf(tracked: Tracked): FileSync {
+	if (tracked.batches > 0 || tracked.resolves.size > 0) return "reading";
+	return tracked.unreadable ? "unreadable" : "inSync";
+}
+
+/** What `project.status` answers that can change, as one string. */
+function statusKey(tracked: Tracked): string {
+	return JSON.stringify([fileSyncOf(tracked), tracked.branch ?? null]);
 }

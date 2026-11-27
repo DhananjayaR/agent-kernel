@@ -62,6 +62,7 @@ function options(overrides: Partial<CoreOptions> = {}): CoreOptions {
 		watcher: new FakeWatcher(),
 		recent: new InMemoryRecentStore(),
 		catalog,
+		confirmClose: async () => "close" as const,
 		...overrides,
 	};
 }
@@ -274,6 +275,89 @@ describe("createCore", () => {
 				],
 			},
 		});
+	});
+
+	it("wires the open project's watch, version readings and git (P2 Task 10): a pyproject.toml change re-reads the version, an unreadable one shows in the status, and the branch comes from the git the toolchain found", async () => {
+		const root = "/projects/watched";
+		const fs = new FakeProjectFs(root, {
+			"pyproject.toml":
+				'[project]\nname = "w"\ndependencies = ["agentkernel>=0.10.2"]\n',
+			".git/HEAD": "ref: refs/heads/main\n",
+		});
+		const watcher = new FakeWatcher();
+		const launcher = new FakeProcessLauncher((request) =>
+			request.args.includes("rev-parse")
+				? { output: [["stdout", "main\n"]] }
+				: request.executable === "git"
+					? { output: [["stdout", "git version 2.43.0\n"]] }
+					: { notFound: true },
+		);
+		const core = createCore(
+			options({
+				launcher,
+				watcher,
+				projectFs: () => fs,
+				confirmClose: async () => "close",
+				contract: {
+					operations: Object.fromEntries(
+						[
+							"project.open",
+							"project.status",
+							"kernel.resolve",
+							"toolchain.detect",
+						].map((name) => [
+							name,
+							contract.operations[name as keyof typeof contract.operations],
+						]),
+					) as never,
+					streams: {},
+				},
+			}),
+		);
+		core.registry.start();
+		const run = async (name: string, input: object) => {
+			const started = (await core.registry.request(
+				name as "project.open",
+				input as never,
+			)) as { ok: true; value: { jobId: string } };
+			await vi.waitFor(() =>
+				expect(
+					core.jobs.list().find((j) => j.id === started.value.jobId)?.state,
+				).toMatch(/succeeded|failed/),
+			);
+			return core.jobs.list().find((j) => j.id === started.value.jobId);
+		};
+		await run("toolchain.detect", {});
+		const opened = await run("project.open", { path: root });
+		expect(opened?.state).toBe("succeeded");
+		const id =
+			(opened?.result as { project: { id: string } } | undefined)?.project.id ??
+			"";
+		const status = async () =>
+			(await core.registry.request("project.status", {
+				projectId: id,
+			})) as { ok: true; value: Record<string, unknown> };
+		expect((await status()).value).toMatchObject({
+			gitBranch: "main",
+			fileSync: "inSync",
+		});
+		await fs.write(
+			"pyproject.toml",
+			"[project\n",
+			(await fs.read("pyproject.toml")).revision,
+		);
+		watcher.change(root, ["pyproject.toml"]);
+		await vi.waitFor(() =>
+			expect(
+				core.jobs.list().find((j) => j.kind === "kernel.resolve")?.state,
+			).toBe("succeeded"),
+		);
+		await vi.waitFor(async () =>
+			expect((await status()).value).toMatchObject({
+				fileSync: "unreadable",
+				unreadableFile: "pyproject.toml",
+			}),
+		);
 	});
 
 	it("runs commands over the host's launcher with its tool PATH, and serves their records", async () => {

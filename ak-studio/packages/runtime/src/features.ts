@@ -18,7 +18,7 @@ import type { Clock } from "./ports/clock";
 import type { ProjectFs } from "./ports/projectFs";
 import type { RecentStore } from "./ports/recentStore";
 import type { Watcher } from "./ports/watcher";
-import { ProjectService } from "./project/ProjectService";
+import { type ClosePrompt, ProjectService } from "./project/ProjectService";
 import type { RequestRegistrar } from "./registry";
 import type { ProjectScopes } from "./scope";
 import type { SecretMasker } from "./secrets";
@@ -67,6 +67,11 @@ export interface FeatureDeps {
 	readonly capabilities: CatalogCapabilityChecker;
 	/** Where a service reports a failure it carries on from (a recent-list write); masked by createCore. */
 	readonly log: Log;
+	/**
+	 * Asks whether to close a project while its jobs run (P2-plan ruling 7): a native dialog on the desktop (closeGate),
+	 * a scripted answer in the mock. ProjectService asks it before `project.close` and before a switch.
+	 */
+	readonly confirmClose: ClosePrompt;
 }
 
 /** A feature's runtime service: one class per feature, registering a handler for each of its operations. */
@@ -97,13 +102,26 @@ export function registerFeatureServices(
 		return service;
 	});
 	// `project.open`'s second step finds the OAK version (P2 Task 9): ProjectService's seam is KernelService.resolve,
-	// and the recent entry keeps what it found.
+	// and the recent entry keeps what it found. ProjectService also hears every version reading (whether
+	// pyproject.toml could be read, P2 Task 10), and asks ToolchainService's last answer where git is.
 	const project = services.find((s) => s instanceof ProjectService);
 	const kernel = services.find((s) => s instanceof KernelService);
+	const toolchain = services.find((s) => s instanceof ToolchainService);
 	if (project && kernel) {
 		project.setVersionResolver(async (projectId, ctx) =>
 			recentVersionOf(await kernel.resolve(projectId, ctx)),
 		);
+		kernel.onReading((projectId, reading, settled) =>
+			project.noteVersion(projectId, reading.version, settled),
+		);
+	}
+	if (project && toolchain) {
+		project.setGitPath(() => {
+			const git = toolchain
+				.status()
+				.tools.find((tool) => tool.id === "git" && tool.state === "found");
+			return git === undefined ? undefined : (git.path ?? "git");
+		});
 	}
 	return services;
 }

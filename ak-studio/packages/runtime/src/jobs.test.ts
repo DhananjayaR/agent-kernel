@@ -1107,7 +1107,11 @@ describe("JobService: project scopes and quitting", () => {
 		s.jobs.define("t.demo", demoRuns.runner);
 		s.jobs.define("t.apply", applyRuns.runner);
 		serve(s);
-		expect(s.jobs.quitPlan()).toEqual({ toCancel: [], blocking: [] });
+		expect(s.jobs.quitPlan()).toEqual({
+			toCancel: [],
+			blocking: [],
+			finishing: [],
+		});
 		const demoId = await start(s, "t.demo");
 		const applyId = await start(s, "t.apply");
 		const queuedApply = await start(s, "t.apply");
@@ -1693,6 +1697,102 @@ describe("JobService: commit, the point of no return", () => {
 		calls[0]?.finish.resolve({ total: 0 });
 		await settle();
 		expect(current(s, jobId)?.state).toBe("cancelled");
+	});
+});
+
+describe("JobService: committed jobs on project close and quit (P2 Task 10)", () => {
+	it("plans a committed job as finishing: not to cancel, not blocking, waited for", async () => {
+		const s = setup();
+		const { runner, calls } = parked();
+		s.jobs.define("t.demo", runner);
+		serve(s);
+		const jobId = await start(s, "t.demo");
+		calls[0]?.ctx.commit();
+		const plan = s.jobs.quitPlan();
+		expect(plan.toCancel).toEqual([]);
+		expect(plan.blocking).toEqual([]);
+		expect(plan.finishing?.map((j) => j.id)).toEqual([jobId]);
+	});
+
+	it("cancelAll waits for a committed job and never aborts it", async () => {
+		const s = setup();
+		const { runner, calls } = parked();
+		s.jobs.define("t.demo", runner);
+		serve(s);
+		const jobId = await start(s, "t.demo");
+		calls[0]?.ctx.commit();
+		let done = false;
+		void s.jobs.cancelAll([{ id: jobId }]).then(() => {
+			done = true;
+		});
+		await settle();
+		expect(calls[0]?.ctx.signal.aborted).toBe(false);
+		expect(done).toBe(false);
+		calls[0]?.finish.resolve({ total: 2 });
+		await settle();
+		expect(done).toBe(true);
+		expect(current(s, jobId)).toMatchObject({
+			state: "succeeded",
+			result: { total: 2 },
+		});
+	});
+
+	it("closing the project waits for its committed job and never aborts it", async () => {
+		const s = setup();
+		const { runner, calls } = parked();
+		s.jobs.define("t.demo", runner);
+		s.scopes.open("p1", { root: "/p1", fs: new FakeProjectFs("/p1") });
+		serve(s);
+		const committed = await start(s, "t.demo", { projectId: "p1" });
+		calls[0]?.ctx.commit();
+		let closed = false;
+		void s.scopes.close("p1").then(() => {
+			closed = true;
+		});
+		await settle();
+		expect(calls[0]?.ctx.signal.aborted).toBe(false);
+		expect(closed).toBe(false);
+		calls[0]?.finish.resolve({ total: 1 });
+		await settle();
+		expect(closed).toBe(true);
+		expect(current(s, committed)?.state).toBe("succeeded");
+	});
+
+	it("ended resolves once a job has ended, and at once for a job it does not list", async () => {
+		const s = setup();
+		const { runner, calls } = parked();
+		s.jobs.define("t.demo", runner);
+		serve(s);
+		const jobId = await start(s, "t.demo");
+		let ended = false;
+		void s.jobs.ended(jobId).then(() => {
+			ended = true;
+		});
+		await settle();
+		expect(ended).toBe(false);
+		calls[0]?.finish.resolve({ total: 0 });
+		await settle();
+		expect(ended).toBe(true);
+		await expect(s.jobs.ended("job-unknown")).resolves.toBeUndefined();
+	});
+
+	it("plans one project's jobs alone: projectPlan leaves out other projects' jobs and jobs of no project", async () => {
+		const s = setup();
+		const demoRuns = parked();
+		const applyRuns = parked();
+		s.jobs.define("t.demo", demoRuns.runner);
+		s.jobs.define("t.apply", applyRuns.runner);
+		s.scopes.open("p1", { root: "/p1", fs: new FakeProjectFs("/p1") });
+		s.scopes.open("p2", { root: "/p2", fs: new FakeProjectFs("/p2") });
+		serve(s);
+		const mine = await start(s, "t.demo", { projectId: "p1" });
+		const pinned = await start(s, "t.apply", { projectId: "p1" });
+		await start(s, "t.demo", { projectId: "p2" });
+		await start(s, "t.demo", { n: 1 });
+		const plan = s.jobs.projectPlan("p1");
+		expect(plan.toCancel.map((j) => j.id)).toEqual([mine]);
+		expect(plan.blocking.map((j) => j.id)).toEqual([pinned]);
+		expect(plan.finishing).toEqual([]);
 	});
 });
 

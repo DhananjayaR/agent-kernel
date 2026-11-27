@@ -11,23 +11,32 @@ import {
 	ERROR_CODES,
 	type Job,
 	type JobId,
+	type JobKindMap,
+	job,
+	jobKinds,
+	type KernelVersionState,
 	type OperationMap,
+	type OutputOf,
+	ProjectId,
 	type StreamChunk,
 } from "@ak-studio/contract";
 import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { CatalogCapabilityChecker } from "../capabilities";
 import { CommandRunner } from "../commands/CommandRunner";
 import { EventBus } from "../events";
-import { JobService } from "../jobs";
+import { type JobContext, JobService, QUIT_WAIT_MS } from "../jobs";
 import {
 	FakeClock,
+	type FakeLaunchScript,
 	FakeProcessLauncher,
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
 	InMemoryRecentStore,
 } from "../ports/fakes";
+import type { LaunchRequest } from "../ports/processLauncher";
 import type { RecentEntry, RecentStore } from "../ports/recentStore";
 import { ServiceRegistry } from "../registry";
 import { ProjectScopes } from "../scope";
@@ -35,6 +44,8 @@ import { SecretMasker } from "../secrets";
 import { SessionService } from "../sessions";
 import { StreamHub } from "../streams";
 import {
+	type ClosePrompt,
+	displayRootOf,
 	NO_VERSION_RESOLVER,
 	ProjectService,
 	type ResolveVersion,
@@ -53,7 +64,40 @@ interface ServeOptions {
 	resolveVersion?: ResolveVersion;
 	/** Builds a folder's FakeProjectFs (a subclass that holds a read open, say). */
 	makeFs?: (root: string, files: Record<string, string>) => FakeProjectFs;
+	/** The answer to "close this project while jobs run?" (default: a vi.fn answering "close"). */
+	confirmClose?: ClosePrompt;
+	/** Where the toolchain found git (default: it did not). */
+	git?: string;
+	/** What a command does (git, say); default: it runs and prints nothing. */
+	launch?: (
+		request: LaunchRequest,
+	) => FakeLaunchScript | Promise<FakeLaunchScript>;
 }
+
+/** Test job kinds on a project: one the person may cancel, and one that survives quit (`terraform apply`). */
+const workKind = job({
+	name: "t.work",
+	input: z.strictObject({ projectId: ProjectId }),
+	result: z.object({}),
+	errors: [ERROR_CODES.projectNotOpen],
+	title: "Some work",
+	cancellable: true,
+	survivesQuit: false,
+});
+const applyKind = job({
+	name: "t.apply",
+	input: z.strictObject({ projectId: ProjectId }),
+	result: z.object({}),
+	errors: [ERROR_CODES.projectNotOpen],
+	title: "Apply changes",
+	cancellable: false,
+	survivesQuit: true,
+});
+const TEST_KINDS = {
+	...jobKinds,
+	"t.work": workKind,
+	"t.apply": applyKind,
+} as unknown as JobKindMap;
 
 /**
  * A started registry serving exactly what ProjectService registers (and the shared job, session and stream
@@ -69,7 +113,7 @@ function serve(options: ServeOptions = {}) {
 	const scopes = new ProjectScopes({ masker, log });
 	const clock = new FakeClock();
 	// Processes run nothing: script the launcher (`launcher`) for a command the service runs.
-	const launcher = new FakeProcessLauncher();
+	const launcher = new FakeProcessLauncher(options.launch);
 	const toolPath = () => "/opt/tools/bin";
 	const commandRunner = new CommandRunner({
 		launcher,
@@ -87,9 +131,17 @@ function serve(options: ServeOptions = {}) {
 		masker,
 		commandRunner,
 		log,
-	});
+		jobKinds: TEST_KINDS,
+	}) as unknown as JobService;
 	const sessions = new SessionService({ events, streams, scopes, masker, log });
 	const handlers = new Map<string, (input: never) => unknown>();
+	const watcher = new FakeWatcher();
+	const capabilities = new CatalogCapabilityChecker({
+		catalog: KERNEL_CATALOG,
+	});
+	const confirmClose = vi.fn<ClosePrompt>(
+		options.confirmClose ?? (async () => "close"),
+	);
 	const folders = new Map<string, FakeProjectFs>();
 	const projectFs = (root: string): FakeProjectFs => {
 		let fs = folders.get(root);
@@ -110,7 +162,7 @@ function serve(options: ServeOptions = {}) {
 			projectFs,
 			recent: options.recentStore ?? new InMemoryRecentStore(recentData),
 			log,
-			watcher: new FakeWatcher(),
+			watcher,
 			home: "/home/studio",
 			toolPath,
 			commandRunner,
@@ -120,11 +172,15 @@ function serve(options: ServeOptions = {}) {
 			events,
 			scopes,
 			masker,
-			capabilities: new CatalogCapabilityChecker({ catalog: KERNEL_CATALOG }),
+			capabilities,
+			confirmClose,
 		},
-		options.resolveVersion === undefined
-			? {}
-			: { resolveVersion: options.resolveVersion },
+		{
+			...(options.resolveVersion === undefined
+				? {}
+				: { resolveVersion: options.resolveVersion }),
+			...(options.git === undefined ? {} : { gitPath: () => options.git }),
+		},
 	);
 	service.register({
 		handle: (name, handler) => {
@@ -208,6 +264,30 @@ function serve(options: ServeOptions = {}) {
 		recentData,
 		service,
 		log,
+		watcher,
+		capabilities,
+		confirmClose,
+		/** Answers `project.status` for `projectId`, typed (throws on a failure). */
+		statusOf: async (projectId: string) => {
+			const answer = await registry.request("project.status", { projectId });
+			if (!answer.ok) throw new Error(answer.error.code);
+			return answer.value as OutputOf<"project.status">;
+		},
+		/** Starts a test job (`t.work`, `t.apply`) or `kernel.resolve` on a project, as its handler does; answers its id. */
+		startJob: (
+			name: "t.work" | "t.apply" | "kernel.resolve",
+			projectId: string,
+		) =>
+			(
+				jobs.handler(name as never) as unknown as (input: {
+					projectId: string;
+				}) => { jobId: JobId }
+			)({ projectId }).jobId,
+		/** Gives a job kind its runner (the test kinds, and `kernel.resolve`, which KernelService gives in the app). */
+		define: (
+			name: "t.work" | "t.apply" | "kernel.resolve",
+			runner: (input: unknown, ctx: JobContext) => Promise<unknown>,
+		) => jobs.define(name as never, runner as never),
 		/** Starts `project.open` and runs it to `state`; answers the job. */
 		openTo: async (path: string, state: Job["state"] = "succeeded") => {
 			const started = await registry.request("project.open", { path });
@@ -725,5 +805,617 @@ describe("ProjectService", () => {
 		expect(await s.registry.request("project.current", {})).toMatchObject({
 			value: { project: { root: BETA } },
 		});
+	});
+});
+
+/** A runner the test holds: each call waits until the test finishes it, and ends at once on a cancel (unless deaf). */
+function held(
+	options: { deaf?: boolean; commit?: boolean; result?: unknown } = {},
+) {
+	const calls: Array<{ ctx: JobContext; finish: () => void }> = [];
+	const runner = (_input: unknown, ctx: JobContext) =>
+		new Promise<unknown>((resolve, reject) => {
+			if (options.commit) ctx.commit();
+			calls.push({ ctx, finish: () => resolve(options.result ?? {}) });
+			if (!options.deaf)
+				ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason), {
+					once: true,
+				});
+		});
+	return { runner, calls };
+}
+
+/** A `kernel.resolve` runner's result. */
+const RESOLVED = { version: { state: "resolving" } };
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** The domain.changed events emitted for `domain`. */
+const changed = (
+	emit: { mock: { calls: unknown[][] } },
+	domain: string,
+	projectId?: string,
+) =>
+	emit.mock.calls.filter(([event]) => {
+		const e = event as { type: string; domain?: string; projectId?: string };
+		return (
+			e.type === "domain.changed" &&
+			e.domain === domain &&
+			(projectId === undefined || e.projectId === projectId)
+		);
+	}).length;
+
+describe("ProjectService: watching the open project (P2 Task 10)", () => {
+	it("watches the folder once the project is open, and stops when it closes", async () => {
+		const { openTo, watcher } = serve({
+			folders: { [ALPHA]: OAK, [BETA]: OAK },
+		});
+		expect(watcher.watching(ALPHA)).toBe(false);
+		await openTo(ALPHA);
+		expect(watcher.watching(ALPHA)).toBe(true);
+		await openTo(BETA);
+		expect(watcher.watching(ALPHA)).toBe(false);
+		expect(watcher.watching(BETA)).toBe(true);
+	});
+
+	it("keeps one watch when the open project is opened again", async () => {
+		const { openTo, watcher, events } = serve({ folders: { [ALPHA]: OAK } });
+		await openTo(ALPHA);
+		await openTo(ALPHA);
+		const emit = vi.spyOn(events, "emit");
+		watcher.change(ALPHA, ["app.py"]);
+		await tick();
+		expect(changed(emit, "files")).toBe(1);
+	});
+
+	it("tells the renderer files changed, with the project's id and no path, for every batch", async () => {
+		const { openTo, watcher, events } = serve({ folders: { [ALPHA]: OAK } });
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const emit = vi.spyOn(events, "emit");
+		watcher.change(ALPHA, ["agents/triage.py"]);
+		watcher.change(ALPHA, ["config.yaml", "notes/a.md"]);
+		await vi.waitFor(() => expect(changed(emit, "files", id)).toBe(2));
+		expect(emit).toHaveBeenCalledWith({
+			type: "domain.changed",
+			domain: "files",
+			projectId: id,
+		});
+		const sent = JSON.stringify(emit.mock.calls);
+		for (const path of ["agents/triage.py", "config.yaml", "notes/a.md"])
+			expect(sent).not.toContain(path);
+	});
+
+	it("starts kernel.resolve for a batch that names pyproject.toml or uv.lock, and not for others", async () => {
+		const { openTo, watcher, jobs, define } = serve({
+			folders: { [ALPHA]: OAK },
+		});
+		const resolves = held({ result: RESOLVED });
+		define("kernel.resolve", resolves.runner);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		watcher.change(ALPHA, ["agents/pyproject.toml", "src/uv.lock", "app.py"]);
+		await tick();
+		expect(jobs.list().filter((j) => j.kind === "kernel.resolve")).toEqual([]);
+		watcher.change(ALPHA, ["pyproject.toml"]);
+		await vi.waitFor(() => expect(resolves.calls).toHaveLength(1));
+		expect(jobs.list().find((j) => j.kind === "kernel.resolve")).toMatchObject({
+			projectId: id,
+			state: "running",
+		});
+		resolves.calls[0]?.finish();
+		await vi.waitFor(() =>
+			expect(jobs.list().find((j) => j.kind === "kernel.resolve")?.state).toBe(
+				"succeeded",
+			),
+		);
+		watcher.change(ALPHA, ["uv.lock"]);
+		await vi.waitFor(() => expect(resolves.calls).toHaveLength(2));
+	});
+
+	it("schedules one more resolve after a running one, never a parallel one, however many batches come", async () => {
+		const { openTo, watcher, jobs, define } = serve({
+			folders: { [ALPHA]: OAK },
+		});
+		const resolves = held({ result: RESOLVED });
+		define("kernel.resolve", resolves.runner);
+		await openTo(ALPHA);
+		const kinds = () =>
+			jobs
+				.list()
+				.filter((j) => j.kind === "kernel.resolve")
+				.map((j) => j.state);
+		watcher.change(ALPHA, ["pyproject.toml"]);
+		await vi.waitFor(() => expect(resolves.calls).toHaveLength(1));
+		watcher.change(ALPHA, ["uv.lock"]);
+		watcher.change(ALPHA, ["pyproject.toml", "uv.lock"]);
+		watcher.change(ALPHA, ["pyproject.toml"]);
+		await tick();
+		expect(kinds()).toEqual(["running", "queued"]);
+		resolves.calls[0]?.finish();
+		await vi.waitFor(() => expect(resolves.calls).toHaveLength(2));
+		expect(kinds()).toEqual(["succeeded", "running"]);
+		resolves.calls[1]?.finish();
+		await vi.waitFor(() => expect(kinds()).toEqual(["succeeded", "succeeded"]));
+	});
+
+	it("re-reads the git branch on a batch that names .git/HEAD, and announces the change", async () => {
+		let branch = "main";
+		const { openTo, watcher, registry, events, launcher } = serve({
+			folders: { [ALPHA]: { ...OAK, ".git/HEAD": "ref: refs/heads/main\n" } },
+			git: "/usr/bin/git",
+			launch: () => ({ output: [["stdout", `${branch}\n`]] }),
+		});
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		await vi.waitFor(async () =>
+			expect(
+				await registry.request("project.status", { projectId: id }),
+			).toMatchObject({ ok: true, value: { gitBranch: "main" } }),
+		);
+		const emit = vi.spyOn(events, "emit");
+		branch = "feature/triage";
+		watcher.change(ALPHA, [".git/HEAD"]);
+		await vi.waitFor(async () =>
+			expect(
+				await registry.request("project.status", { projectId: id }),
+			).toMatchObject({ ok: true, value: { gitBranch: "feature/triage" } }),
+		);
+		expect(changed(emit, "project", id)).toBeGreaterThan(0);
+		expect(launcher.calls).toHaveLength(2);
+	});
+
+	it("ignores a batch that lands after the project closed", async () => {
+		const { openTo, watcher, events, registry } = serve({
+			folders: { [ALPHA]: OAK },
+		});
+		const id = await projectIdOf(ALPHA);
+		const sendLater: Array<(paths: string[]) => void> = [];
+		const watch = watcher.watch.bind(watcher);
+		vi.spyOn(watcher, "watch").mockImplementation((root, onChange) => {
+			sendLater.push(onChange);
+			return watch(root, onChange);
+		});
+		await openTo(ALPHA);
+		await registry.request("project.close", { projectId: id });
+		const emit = vi.spyOn(events, "emit");
+		sendLater[0]?.(["pyproject.toml"]);
+		await tick();
+		expect(emit).not.toHaveBeenCalled();
+	});
+});
+
+describe("ProjectService: project.status (P2 Task 10)", () => {
+	it("answers the root, the folder with the home folder shortened, in sync, and no branch without git", async () => {
+		const root = "/home/studio/work/alpha";
+		const { openTo, registry, launcher } = serve({
+			folders: { [root]: { ...OAK, ".git/HEAD": "ref: refs/heads/main\n" } },
+		});
+		const id = await projectIdOf(root);
+		await openTo(root);
+		expect(await registry.request("project.status", { projectId: id })).toEqual(
+			{
+				ok: true,
+				value: { root, displayRoot: "~/work/alpha", fileSync: "inSync" },
+			},
+		);
+		expect(launcher.calls).toEqual([]);
+	});
+
+	it("refuses a project that is not open", async () => {
+		const { registry } = serve();
+		expect(
+			await registry.request("project.status", {
+				projectId: "0123456789abcdef",
+			}),
+		).toMatchObject({ ok: false, error: { code: "project.notOpen" } });
+	});
+
+	it.each([
+		["/home/studio", "/home/studio", "~"],
+		["/home/studio/work/a", "/home/studio", "~/work/a"],
+		["/home/studio/work/a", "/home/studio/", "~/work/a"],
+		["/home/studio2/work/a", "/home/studio", "/home/studio2/work/a"],
+		["/work/a", "/home/studio", "/work/a"],
+		["C:\\Users\\studio\\work\\a", "C:\\Users\\studio", "~\\work\\a"],
+		["/work/a", "", "/work/a"],
+	])("shows the folder %s, with home %s, as %s", (root, home, shown) => {
+		expect(displayRootOf(root, home)).toBe(shown);
+	});
+
+	it("reads the branch with git rev-parse through CommandRunner when git was found and the folder is a repository, once", async () => {
+		const { openTo, registry, launcher, commandRunner } = serve({
+			folders: { [ALPHA]: { ...OAK, ".git/HEAD": "ref: refs/heads/main\n" } },
+			git: "/usr/bin/git",
+			launch: () => ({ output: [["stdout", "main\n"]] }),
+		});
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		expect(
+			await registry.request("project.status", { projectId: id }),
+		).toMatchObject({ ok: true, value: { gitBranch: "main" } });
+		await registry.request("project.status", { projectId: id });
+		expect(launcher.calls).toHaveLength(1);
+		expect(launcher.calls[0]).toMatchObject({
+			executable: "/usr/bin/git",
+			args: ["rev-parse", "--abbrev-ref", "HEAD"],
+			cwd: ALPHA,
+		});
+		// A visible command, listed with the project.
+		expect(commandRunner.list(id).map((r) => r.projectId)).toEqual([id]);
+	});
+
+	it("runs no git in a folder that is not a repository", async () => {
+		const { openTo, statusOf, launcher } = serve({
+			folders: { [ALPHA]: OAK },
+			git: "/usr/bin/git",
+		});
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		expect("gitBranch" in (await statusOf(id))).toBe(false);
+		expect(launcher.calls).toEqual([]);
+	});
+
+	it("leaves the branch out when git cannot read it (no commits yet), and bounds what it prints", async () => {
+		let answer: FakeLaunchScript = { exitCode: 128 };
+		const { openTo, statusOf, watcher } = serve({
+			folders: { [ALPHA]: { ...OAK, ".git/HEAD": "ref: refs/heads/main\n" } },
+			git: "/usr/bin/git",
+			launch: () => answer,
+		});
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		expect("gitBranch" in (await statusOf(id))).toBe(false);
+		answer = { output: [["stdout", `${"b".repeat(400)}\nsecond line\n`]] };
+		watcher.change(ALPHA, [".git/HEAD"]);
+		await vi.waitFor(async () =>
+			expect((await statusOf(id)).gitBranch).toBe("b".repeat(255)),
+		);
+	});
+
+	it("is reading while a batch is handled, then in sync, and announces both", async () => {
+		let release: () => void = () => {};
+		const { openTo, statusOf, watcher, events, launcher } = serve({
+			folders: { [ALPHA]: { ...OAK, ".git/HEAD": "ref: refs/heads/main\n" } },
+			git: "/usr/bin/git",
+			launch: () =>
+				new Promise<FakeLaunchScript>((resolve) => {
+					release = () => resolve({ output: [["stdout", "main\n"]] });
+				}),
+		});
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const fileSync = async () => (await statusOf(id)).fileSync;
+		// The first status reads the branch, and waits for it.
+		const first = fileSync();
+		await vi.waitFor(() => expect(launcher.calls).toHaveLength(1));
+		release();
+		expect(await first).toBe("inSync");
+		const emit = vi.spyOn(events, "emit");
+		watcher.change(ALPHA, [".git/HEAD"]);
+		await vi.waitFor(() => expect(launcher.calls).toHaveLength(2));
+		// While the branch is read again, the status answers at once: the last branch, and reading.
+		expect(await fileSync()).toBe("reading");
+		expect(changed(emit, "project", id)).toBe(1);
+		release();
+		await vi.waitFor(async () => expect(await fileSync()).toBe("inSync"));
+		expect(changed(emit, "project", id)).toBe(2);
+	});
+
+	it("is reading after a pyproject.toml batch until the OAK version is read again; unreadable when pyproject.toml cannot be read", async () => {
+		const { openTo, statusOf, watcher, service, define } = serve({
+			folders: { [ALPHA]: OAK },
+		});
+		const resolves = held({ result: RESOLVED });
+		define("kernel.resolve", resolves.runner);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const status = () => statusOf(id);
+		watcher.change(ALPHA, ["pyproject.toml"]);
+		await tick();
+		expect((await status()).fileSync).toBe("reading");
+		const unreadable: KernelVersionState = {
+			state: "unknown",
+			cause: "unreadable",
+			reason: "pyproject.toml cannot be read.",
+		};
+		service.noteVersion(id, unreadable, true);
+		// Still reading until the resolve the batch started has ended.
+		expect((await status()).fileSync).toBe("reading");
+		resolves.calls[0]?.finish();
+		await vi.waitFor(async () =>
+			expect(await status()).toMatchObject({
+				fileSync: "unreadable",
+				unreadableFile: "pyproject.toml",
+			}),
+		);
+		service.noteVersion(id, { state: "resolving" }, false);
+		expect((await status()).fileSync).toBe("unreadable");
+		const fine: KernelVersionState = {
+			state: "resolved",
+			version: "0.10.2",
+			source: "lock",
+			installed: false,
+			support: "supported",
+			gateVersion: "0.10.2",
+		};
+		service.noteVersion(id, fine, true);
+		const after = await status();
+		expect(after.fileSync).toBe("inSync");
+		expect("unreadableFile" in after).toBe(false);
+	});
+
+	it("is unreadable from the open when its version step found pyproject.toml unreadable", async () => {
+		let note: ProjectServiceLike | undefined;
+		const { openTo, registry, service } = serve({
+			folders: { [ALPHA]: OAK },
+			resolveVersion: async (projectId) => {
+				note?.noteVersion(
+					projectId,
+					{ state: "unknown", cause: "unreadable", reason: "x" },
+					true,
+				);
+				return undefined;
+			},
+		});
+		note = service;
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		expect(
+			await registry.request("project.status", { projectId: id }),
+		).toMatchObject({
+			ok: true,
+			value: { fileSync: "unreadable", unreadableFile: "pyproject.toml" },
+		});
+	});
+});
+
+type ProjectServiceLike = Pick<ProjectService, "noteVersion">;
+
+describe("ProjectService: project.close (P2 Task 10)", () => {
+	it("closes a project with nothing running without asking: scope, watch, commands, version and current all go", async () => {
+		const {
+			openTo,
+			registry,
+			scopes,
+			watcher,
+			events,
+			confirmClose,
+			commandRunner,
+			capabilities,
+		} = serve({ folders: { [ALPHA]: OAK } });
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		await commandRunner.run({
+			executable: "uv",
+			args: ["--version"],
+			cwd: ALPHA,
+			projectId: id,
+		});
+		capabilities.set(id, {
+			state: "resolved",
+			version: "0.10.2",
+			source: "lock",
+			installed: false,
+			support: "supported",
+			gateVersion: "0.10.2",
+		});
+		expect(capabilities.status("framework.openai", id)).toBe("available");
+		const emit = vi.spyOn(events, "emit");
+		expect(await registry.request("project.close", { projectId: id })).toEqual({
+			ok: true,
+			value: { outcome: "closed" },
+		});
+		expect(confirmClose).not.toHaveBeenCalled();
+		expect(scopes.get(id)).toBeUndefined();
+		expect(watcher.watching(ALPHA)).toBe(false);
+		expect(commandRunner.list(id)).toEqual([]);
+		expect(capabilities.status("framework.openai", id)).toBe("unknown");
+		expect(await registry.request("project.current", {})).toEqual({
+			ok: true,
+			value: {},
+		});
+		expect(emit).toHaveBeenCalledWith({
+			type: "domain.changed",
+			domain: "project",
+		});
+	});
+
+	it("refuses a project that is not open", async () => {
+		const { registry } = serve();
+		expect(
+			await registry.request("project.close", {
+				projectId: "0123456789abcdef",
+			}),
+		).toMatchObject({ ok: false, error: { code: "project.notOpen" } });
+	});
+
+	it("asks before cancelling the project's running jobs; Stay keeps the project and its jobs", async () => {
+		const { openTo, registry, scopes, confirmClose, define, startJob, jobs } =
+			serve({ folders: { [ALPHA]: OAK }, confirmClose: async () => "stay" });
+		const work = held();
+		define("t.work", work.runner);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const jobId = startJob("t.work", id);
+		await vi.waitFor(() => expect(work.calls).toHaveLength(1));
+		expect(await registry.request("project.close", { projectId: id })).toEqual({
+			ok: true,
+			value: { outcome: "stayed" },
+		});
+		expect(confirmClose).toHaveBeenCalledOnce();
+		const plan = confirmClose.mock.calls[0]?.[0];
+		expect(plan?.toCancel.map((j) => j.id)).toEqual([jobId]);
+		expect(plan?.blocking).toEqual([]);
+		expect(scopes.get(id)).toBeDefined();
+		expect(jobs.list().find((j) => j.id === jobId)?.state).toBe("running");
+		expect(work.calls[0]?.ctx.signal.aborted).toBe(false);
+	});
+
+	it("on Close, cancels the project's jobs, then closes it", async () => {
+		const { openTo, registry, scopes, define, startJob, jobs } = serve({
+			folders: { [ALPHA]: OAK },
+		});
+		const work = held();
+		define("t.work", work.runner);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const jobId = startJob("t.work", id);
+		await vi.waitFor(() => expect(work.calls).toHaveLength(1));
+		expect(await registry.request("project.close", { projectId: id })).toEqual({
+			ok: true,
+			value: { outcome: "closed" },
+		});
+		expect(jobs.list().find((j) => j.id === jobId)?.state).toBe("cancelled");
+		expect(scopes.get(id)).toBeUndefined();
+	});
+
+	it("names a job that survives quit as blocking the close", async () => {
+		const { openTo, registry, confirmClose, define, startJob } = serve({
+			folders: { [ALPHA]: OAK },
+			confirmClose: async () => "stay",
+		});
+		const apply = held();
+		define("t.apply", apply.runner);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const jobId = startJob("t.apply", id);
+		await vi.waitFor(() => expect(apply.calls).toHaveLength(1));
+		await registry.request("project.close", { projectId: id });
+		const plan = confirmClose.mock.calls[0]?.[0];
+		expect(plan?.blocking.map((j) => j.id)).toEqual([jobId]);
+		expect(plan?.toCancel).toEqual([]);
+	});
+
+	it("abandons a runner that never ends after QUIT_WAIT_MS: the scope still closes, the watch ends, and it is logged", async () => {
+		const { openTo, registry, scopes, watcher, define, startJob, clock, log } =
+			serve({ folders: { [ALPHA]: OAK } });
+		const deaf = held({ deaf: true });
+		define("t.work", deaf.runner);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		startJob("t.work", id);
+		await vi.waitFor(() => expect(deaf.calls).toHaveLength(1));
+		let answer: unknown;
+		void registry.request("project.close", { projectId: id }).then((value) => {
+			answer = value;
+		});
+		await vi.waitFor(() => expect(clock.sleeping).toBeGreaterThan(0));
+		await clock.advance(QUIT_WAIT_MS - 1);
+		await tick();
+		expect(answer).toBeUndefined();
+		await clock.advance(1);
+		await vi.waitFor(() =>
+			expect(answer).toEqual({ ok: true, value: { outcome: "closed" } }),
+		);
+		expect(scopes.get(id)).toBeUndefined();
+		expect(watcher.watching(ALPHA)).toBe(false);
+		expect(log).toHaveBeenCalledWith(expect.stringMatching(/Some work/));
+	});
+
+	it("waits for a job that has committed and never aborts it", async () => {
+		const { openTo, registry, scopes, confirmClose, define, startJob, jobs } =
+			serve({ folders: { [ALPHA]: OAK } });
+		const committed = held({ commit: true });
+		define("t.work", committed.runner);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const jobId = startJob("t.work", id);
+		await vi.waitFor(() => expect(committed.calls).toHaveLength(1));
+		let answer: unknown;
+		void registry.request("project.close", { projectId: id }).then((value) => {
+			answer = value;
+		});
+		await tick();
+		await tick();
+		// Nothing to ask: a committed job finishes; it is not cancelled.
+		expect(confirmClose).not.toHaveBeenCalled();
+		expect(committed.calls[0]?.ctx.signal.aborted).toBe(false);
+		expect(answer).toBeUndefined();
+		committed.calls[0]?.finish();
+		await vi.waitFor(() =>
+			expect(answer).toEqual({ ok: true, value: { outcome: "closed" } }),
+		);
+		expect(jobs.list().find((j) => j.id === jobId)?.state).toBe("succeeded");
+		expect(scopes.get(id)).toBeUndefined();
+	});
+});
+
+describe("ProjectService: switching projects while jobs run (P2 Task 10)", () => {
+	it("asks about the open project's jobs before the switch commits; Stay keeps it open and current and closes the new scope", async () => {
+		const {
+			openTo,
+			registry,
+			scopes,
+			confirmClose,
+			define,
+			startJob,
+			jobs,
+			watcher,
+		} = serve({ folders: { [ALPHA]: OAK, [BETA]: OAK } });
+		const work = held();
+		define("t.work", work.runner);
+		const alpha = await projectIdOf(ALPHA);
+		const beta = await projectIdOf(BETA);
+		await openTo(ALPHA);
+		const jobId = startJob("t.work", alpha);
+		await vi.waitFor(() => expect(work.calls).toHaveLength(1));
+		confirmClose.mockImplementation(async () => {
+			// Asked before the point of no return: the open can still be cancelled.
+			const opening = jobs
+				.list()
+				.find((j) => j.kind === "project.open" && j.state === "running");
+			expect(opening?.cancellable).toBe(true);
+			return "stay";
+		});
+		const opened = await openTo(BETA);
+		expect(opened.result).toEqual({ outcome: "stayed" });
+		expect(confirmClose).toHaveBeenCalledOnce();
+		expect(confirmClose.mock.calls[0]?.[0].toCancel.map((j) => j.id)).toEqual([
+			jobId,
+		]);
+		expect(await registry.request("project.current", {})).toMatchObject({
+			ok: true,
+			value: { project: { id: alpha } },
+		});
+		expect(scopes.get(beta)).toBeUndefined();
+		expect(scopes.get(alpha)).toBeDefined();
+		expect(watcher.watching(BETA)).toBe(false);
+		expect(watcher.watching(ALPHA)).toBe(true);
+		expect(jobs.list().find((j) => j.id === jobId)?.state).toBe("running");
+	});
+
+	it("on Close, cancels the open project's jobs and switches", async () => {
+		const { openTo, registry, scopes, confirmClose, define, startJob, jobs } =
+			serve({ folders: { [ALPHA]: OAK, [BETA]: OAK } });
+		const work = held();
+		define("t.work", work.runner);
+		const alpha = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const jobId = startJob("t.work", alpha);
+		await vi.waitFor(() => expect(work.calls).toHaveLength(1));
+		const opened = await openTo(BETA);
+		expect(opened.result).toMatchObject({ outcome: "opened" });
+		expect(confirmClose).toHaveBeenCalledOnce();
+		expect(jobs.list().find((j) => j.id === jobId)?.state).toBe("cancelled");
+		expect(scopes.get(alpha)).toBeUndefined();
+		expect(await registry.request("project.current", {})).toMatchObject({
+			ok: true,
+			value: { project: { root: BETA } },
+		});
+	});
+
+	it("does not ask when nothing runs, or when the open project is opened again", async () => {
+		const { openTo, confirmClose, define, startJob } = serve({
+			folders: { [ALPHA]: OAK, [BETA]: OAK },
+		});
+		const work = held();
+		define("t.work", work.runner);
+		await openTo(ALPHA);
+		await openTo(BETA);
+		startJob("t.work", await projectIdOf(BETA));
+		await vi.waitFor(() => expect(work.calls).toHaveLength(1));
+		await openTo(BETA);
+		expect(confirmClose).not.toHaveBeenCalled();
 	});
 });

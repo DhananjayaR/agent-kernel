@@ -65,6 +65,7 @@ function deps() {
 		scopes,
 		masker,
 		capabilities: new CatalogCapabilityChecker({ catalog: KERNEL_CATALOG }),
+		confirmClose: async () => "close" as const,
 	};
 }
 

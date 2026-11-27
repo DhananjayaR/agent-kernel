@@ -13,6 +13,7 @@ import {
 	type HandlerInputOf,
 	type HandlerResultOf,
 	type InputOf,
+	type Job,
 	type OperationMap,
 	type OperationName,
 	type Operations,
@@ -193,6 +194,17 @@ export interface MockTransportOptions {
 	) => FakeLaunchScript | Promise<FakeLaunchScript>;
 	/** The recent-projects list the mock starts with (default: empty); a story or test passes its own entries. */
 	recentProjects?: readonly RecentEntry[];
+	/**
+	 * The scripted answer to "close this project while jobs run?" (default "close"); a test changes it later through
+	 * `backend.closePrompt.answer`.
+	 */
+	closeAnswer?: "close" | "stay";
+}
+
+/** The mock's close prompt: answers `answer` and keeps each plan it was asked about. */
+export interface MockClosePrompt {
+	answer: "close" | "stay";
+	asked: { toCancel: Job[]; blocking: Job[] }[];
 }
 
 /** The mock's transport and the services behind it, for tests that emit events or watch jobs and sessions. */
@@ -219,6 +231,8 @@ export interface MockBackend {
 	watcher: FakeWatcher;
 	/** Every address `app.openExternal` was asked to open, in order: the mock opens nothing. */
 	openedLinks: string[];
+	/** The scripted close prompt (`answer`, "close" unless the options say otherwise) and what it was asked. */
+	closePrompt: MockClosePrompt;
 }
 
 type AnyRequestHandler = (input: unknown) => unknown;
@@ -264,8 +278,16 @@ export function createMockBackend(
 			frameworks: [...entry.frameworks],
 		})),
 	});
+	const closePrompt: MockClosePrompt = {
+		answer: options.closeAnswer ?? "close",
+		asked: [],
+	};
 	const core = createCore({
 		...(options.contract === undefined ? {} : { contract: options.contract }),
+		confirmClose: async (plan) => {
+			closePrompt.asked.push(plan);
+			return closePrompt.answer;
+		},
 		app: { version: MOCK_VERSION, platform: "browser" },
 		clock,
 		log,
@@ -342,6 +364,7 @@ export function createMockBackend(
 		recent,
 		watcher,
 		openedLinks,
+		closePrompt,
 	};
 }
 

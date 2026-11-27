@@ -88,6 +88,11 @@ class ScopeFs implements ProjectFs {
 	}
 }
 
+export interface DisposeOptions {
+	/** Once this settles, disposal stops waiting for a disposer that has not finished. */
+	deadline?: Promise<unknown>;
+}
+
 export class ProjectScope {
 	readonly projectId: ProjectId;
 	readonly root: string;
@@ -137,13 +142,22 @@ export class ProjectScope {
 
 	/**
 	 * Runs every disposer once, newest first, each after the previous one finishes. A disposer that fails is
-	 * logged and the rest still run. A second call answers the same promise.
+	 * logged and the rest still run. Once `deadline` settles (closing a project waits QUIT_WAIT_MS at most), a
+	 * disposer still running is no longer waited for, and the rest start at once: a job that never ends cannot keep
+	 * the project's watch or sessions alive. A second call answers the same promise.
 	 */
-	dispose(): Promise<void> {
+	dispose(options: DisposeOptions = {}): Promise<void> {
 		this.#disposing ??= (async () => {
 			const disposers = [...this.#disposers].reverse();
 			this.#disposers.clear();
-			for (const fn of disposers) await this.#run(fn);
+			const passed = options.deadline?.then(
+				() => {},
+				() => {},
+			);
+			for (const fn of disposers) {
+				const running = this.#run(fn);
+				await (passed ? Promise.race([running, passed]) : running);
+			}
 		})();
 		return this.#disposing;
 	}
@@ -213,12 +227,15 @@ export class ProjectScopes {
 		return scope;
 	}
 
-	/** Closes the project: it is no longer open from this call on, and its scope is disposed. */
-	close(projectId: ProjectId): Promise<void> {
+	/**
+	 * Closes the project: it is no longer open from this call on, and its scope is disposed (waiting for each
+	 * disposer until `options.deadline` settles, when given).
+	 */
+	close(projectId: ProjectId, options: DisposeOptions = {}): Promise<void> {
 		const scope = this.#scopes.get(projectId);
 		if (!scope) return Promise.resolve();
 		this.#scopes.delete(projectId);
-		return scope.dispose();
+		return scope.dispose(options);
 	}
 
 	/** Closes every open project, the most recently opened first. */

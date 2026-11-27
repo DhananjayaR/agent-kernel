@@ -18,6 +18,7 @@ import {
 	type WebContents,
 } from "electron";
 import { BridgeServer, trustedOrigins } from "./bridge/ipcServer";
+import { closeGate } from "./closeGate";
 import { JOB_RECORDS_FOLDER } from "./infra/NodeJobRecordStore";
 import { RECENT_PROJECTS_FILE } from "./infra/NodeRecentStore";
 import { buildMenuTemplate } from "./menu";
@@ -148,7 +149,10 @@ let testJobs: TestJobs | undefined;
 /** The main process's log: the registry, the services and the quit rule report here (masked where it matters). */
 const log: Log = (message) => console.error(`[studio] ${message}`);
 
-/** The native message box for the quit rule, on the app's window when there is one. Answers the button index. */
+/**
+ * The native message box for the quit rule and for closing a project, on the app's window when there is one. Answers
+ * the button index.
+ */
 async function askQuit(prompt: PromptDialog): Promise<number> {
 	const options = { ...prompt, noLink: true };
 	const win = mainWindow;
@@ -274,6 +278,8 @@ function startBridge(): void {
 		chooseFolder,
 		// app.openExternal: LinkService opens only an https page on security.ts's host list.
 		openExternal: (url) => shell.openExternal(url),
+		// project.close (and switching projects) with jobs running asks with the same native dialog as quitting.
+		confirmClose: closeGate(askQuit),
 		log,
 		...(__STUDIO_DEV__ && testHooksOn ? { jobKinds: testJobKinds() } : {}),
 		app: {

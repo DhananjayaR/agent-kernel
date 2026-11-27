@@ -55,6 +55,7 @@ beforeEach(() => {
 		recentFile: join(root, "recent-projects.json"),
 		chooseFolder: async () => undefined,
 		openExternal: async () => {},
+		confirmClose: async () => "close" as const,
 		log,
 	};
 });
@@ -120,6 +121,7 @@ describe("registerServices", () => {
 			watcher: new FakeWatcher(),
 			recent: new InMemoryRecentStore(),
 			catalog: KERNEL_CATALOG,
+			confirmClose: async () => "close" as const,
 		}).registry.missingHandlers();
 		const added: string[] = [];
 		const recorder = {
@@ -204,7 +206,11 @@ describe("registerServices", () => {
 			error: { code: ERROR_CODES.sessionNotFound },
 		});
 		// What index.ts's quit rule reads: nothing running.
-		expect(services.jobs.quitPlan()).toEqual({ toCancel: [], blocking: [] });
+		expect(services.jobs.quitPlan()).toEqual({
+			toCancel: [],
+			blocking: [],
+			finishing: [],
+		});
 		expect(services.sessions.list()).toEqual([]);
 		expect(services.scopes).toBeInstanceOf(ProjectScopes);
 	});

@@ -228,6 +228,7 @@ describe("mockTransport", () => {
 			watcher: new FakeWatcher(),
 			recent: new InMemoryRecentStore(),
 			catalog: KERNEL_CATALOG,
+			confirmClose: async () => "close" as const,
 		}).registry.missingHandlers();
 		const mockWindow = createMockWindow();
 		const fixtures = [

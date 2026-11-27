@@ -162,6 +162,32 @@ describe("ProjectScopes", () => {
 		expect(order).toEqual(["later done", "earlier"]);
 	});
 
+	it("stops waiting for a disposer that never ends once the deadline passes, and runs the rest (closing a project, P2 Task 10)", async () => {
+		const scopes = new ProjectScopes();
+		scopes.open("p1", { root: "/r", fs: new FakeProjectFs("/r") });
+		const scope = scopes.require("p1");
+		const ran: string[] = [];
+		scope.onDispose(() => {
+			ran.push("watch stopped");
+		});
+		scope.onDispose(() => new Promise<void>(() => {})); // a job that never ends
+		let pass: () => void = () => {};
+		const deadline = new Promise<void>((resolve) => {
+			pass = resolve;
+		});
+		let closed = false;
+		void scopes.close("p1", { deadline }).then(() => {
+			closed = true;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(ran).toEqual([]);
+		expect(closed).toBe(false);
+		pass();
+		await vi.waitFor(() => expect(closed).toBe(true));
+		expect(ran).toEqual(["watch stopped"]);
+		expect(scopes.get("p1")).toBeUndefined();
+	});
+
 	it("keeps disposing when a disposer fails, and logs the failure", async () => {
 		const log = vi.fn();
 		const scope = new ProjectScopes({ log }).open("p1", {
