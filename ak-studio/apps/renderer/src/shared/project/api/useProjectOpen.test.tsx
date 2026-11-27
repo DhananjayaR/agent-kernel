@@ -39,6 +39,30 @@ describe("useProjectOpen", () => {
 		);
 	});
 
+	it("opens the mock's fixture project twice: the second open keeps its scope and its one FakeProjectFs", async () => {
+		const backend = createMockBackend();
+		setTransport(backend.transport);
+		const { result } = renderHook(() => useProjectOpen());
+		const succeeded = async () => {
+			const jobId = await result.current.start({ path: MOCK_PROJECT_ROOT });
+			await waitFor(() =>
+				expect(backend.jobs.list().find((job) => job.id === jobId)?.state).toBe(
+					"succeeded",
+				),
+			);
+			return backend.jobs.list().find((job) => job.id === jobId)?.result as {
+				project: { id: string };
+			};
+		};
+		const first = await succeeded();
+		const scope = backend.scopes.get(first.project.id);
+		expect(scope?.fs).toBe(backend.projectFs(MOCK_PROJECT_ROOT));
+		const second = await succeeded();
+		expect(second.project.id).toBe(first.project.id);
+		expect(backend.scopes.get(first.project.id)).toBe(scope);
+		expect(scope?.disposed).toBe(false);
+	});
+
 	it("answers notAProject for any other folder, which the mock holds empty", async () => {
 		const backend = createMockBackend();
 		setTransport(backend.transport);

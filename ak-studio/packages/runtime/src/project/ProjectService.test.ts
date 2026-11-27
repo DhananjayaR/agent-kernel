@@ -323,6 +323,17 @@ describe("ProjectService", () => {
 		expect(seen).toEqual([{ projectId: await projectIdOf(ALPHA), open: true }]);
 	});
 
+	it("takes the version seam later, through setVersionResolver (the route P2 Task 9 wires)", async () => {
+		const s = serve({ folders: { [ALPHA]: OAK } });
+		const resolve = vi.fn(async () => {});
+		s.service.setVersionResolver(resolve);
+		await s.openTo(ALPHA);
+		expect(resolve).toHaveBeenCalledWith(
+			await projectIdOf(ALPHA),
+			expect.objectContaining({ signal: expect.any(AbortSignal) }),
+		);
+	});
+
 	it("has a no-op version seam by default", async () => {
 		await expect(
 			NO_VERSION_RESOLVER("p", {} as never),
@@ -400,7 +411,8 @@ describe("ProjectService", () => {
 		const disposed = vi.fn();
 		scope?.onDispose(disposed);
 		await clock.advance(60_000);
-		const again = await openTo(`${ALPHA}/`);
+		// Another spelling of the same folder is the same project.
+		const again = await openTo("/work/x/../alpha/");
 		expect(again.result).toMatchObject({
 			outcome: "opened",
 			project: { id, root: ALPHA },

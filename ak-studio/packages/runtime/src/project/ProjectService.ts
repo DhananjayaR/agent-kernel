@@ -43,7 +43,10 @@ import { projectStrings } from "./strings";
 /**
  * The seam `project.open`'s second step calls: finds the OAK version of the project whose scope was just opened
  * (P2 Task 9 passes KernelService.resolve). It gets the job's context, so it reports into the job and stops on its
- * signal. A rejection fails the open, and the new scope is closed again.
+ * signal. A rejection fails the open, and the new scope is closed again. FEATURE_SERVICES builds this service with
+ * `(deps) => new ProjectService(deps)` only (the generator's shape), so Task 9 hands the seam over with
+ * `setVersionResolver` in `registerFeatureServices` (../features.ts), once KernelService is built; tests may pass
+ * it to the constructor instead.
  */
 export type ResolveVersion = (
 	projectId: ProjectId,
@@ -63,7 +66,7 @@ const OPEN_STEPS = 2;
 
 export class ProjectService implements FeatureService {
 	readonly #deps: FeatureDeps;
-	readonly #resolveVersion: ResolveVersion;
+	#resolveVersion: ResolveVersion;
 	/** The project open in this window. */
 	#current: Project | undefined;
 	/** The last recent-list write; the next one waits for it. */
@@ -72,6 +75,11 @@ export class ProjectService implements FeatureService {
 	constructor(deps: FeatureDeps, options: ProjectServiceOptions = {}) {
 		this.#deps = deps;
 		this.#resolveVersion = options.resolveVersion ?? NO_VERSION_RESOLVER;
+	}
+
+	/** Gives `project.open`'s second step its version lookup (P2 Task 9: KernelService.resolve). */
+	setVersionResolver(resolve: ResolveVersion): void {
+		this.#resolveVersion = resolve;
 	}
 
 	/** Answers `project.current`: the project open in this window, if any. */

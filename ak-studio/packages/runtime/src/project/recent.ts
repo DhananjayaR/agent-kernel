@@ -59,18 +59,21 @@ export function withoutRoot(
 	return entries.filter((e) => e.root !== root);
 }
 
-/** A folder path without trailing separators, except where the path is a file system's root (`/`, `C:\`). */
+/**
+ * One spelling per folder, so one folder gives one id, one scope and one recent entry: `.` and `..` resolved,
+ * doubled and trailing separators removed, the file system's root (`/`, `C:\`, `\\`) kept, and the separator of the
+ * path's start used throughout (`\` after `C:\` or `\\`, else `/`). Symbolic links are not followed (no disk read).
+ */
 export function normaliseRoot(path: string): string {
-	let root = path;
-	while (
-		root.length > 1 &&
-		/[\\/]$/.test(root) &&
-		!/^[A-Za-z]:[\\/]$/.test(root) &&
-		!/^[\\/]{2}$/.test(root)
-	) {
-		root = root.slice(0, -1);
+	const prefix = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.exec(path)?.[0] ?? "";
+	const separator = prefix.includes("\\") ? "\\" : "/";
+	const parts: string[] = [];
+	for (const part of path.slice(prefix.length).split(/[\\/]+/)) {
+		if (part === "" || part === ".") continue;
+		if (part === "..") parts.pop();
+		else parts.push(part);
 	}
-	return root;
+	return prefix + parts.join(separator);
 }
 
 /** A folder's name: the last part of its root (the root itself for a file system's root). */
