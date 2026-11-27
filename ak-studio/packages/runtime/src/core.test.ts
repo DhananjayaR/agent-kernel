@@ -263,6 +263,8 @@ describe("createCore", () => {
 			},
 		});
 		expect(core.scopes.require(id).readOnly).toBe(true);
+		// The probe is the project's command, though project.open's own input names no project.
+		expect(core.commands.list(id)).toMatchObject([{ projectId: id }]);
 		expect(core.capabilities.status("t.capability", id)).toBe("needs-upgrade");
 		expect(await core.registry.request("project.recent", {})).toMatchObject({
 			ok: true,

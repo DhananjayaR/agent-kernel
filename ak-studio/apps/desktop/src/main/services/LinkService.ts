@@ -16,7 +16,7 @@ import {
 	StudioFailure,
 } from "@ak-studio/contract";
 import type { RequestRegistrar, Service } from "@ak-studio/runtime";
-import { isExternalLinkAllowed } from "../security";
+import { allowedExternalLink } from "../security";
 import { serviceStrings } from "../strings";
 
 export interface LinkServiceOptions {
@@ -31,19 +31,21 @@ export class LinkService implements Service {
 		this.#openExternal = options.openExternal;
 	}
 
-	/** Answers `app.openExternal`: opens an allowed page, or refuses with `app.linkNotAllowed`. */
+	/** Answers `app.openExternal`: opens an allowed page (as parsed), or refuses with `app.linkNotAllowed`. */
 	async openExternal({
 		url,
 	}: HandlerInputOf<Operations["app.openExternal"]>): Promise<
 		HandlerResultOf<Operations["app.openExternal"]>
 	> {
-		if (!isExternalLinkAllowed(url)) {
+		// The parsed form that was judged is the one opened (security.ts, allowedExternalLink).
+		const allowed = allowedExternalLink(url);
+		if (allowed === undefined) {
 			throw new StudioFailure({
 				code: ERROR_CODES.linkNotAllowed,
 				message: serviceStrings.linkNotAllowed,
 			});
 		}
-		await this.#openExternal(url);
+		await this.#openExternal(allowed);
 		return {};
 	}
 

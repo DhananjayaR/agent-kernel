@@ -35,6 +35,23 @@ describe("LinkService", () => {
 		expect(openExternal).toHaveBeenCalledExactlyOnceWith(url);
 	});
 
+	it("opens the address as it was judged: the parser's normalised form, never the raw text", async () => {
+		const openExternal = vi.fn(async (_url: string) => {});
+		const registry = serve(openExternal);
+		// A backslash is a path separator in an https URL, and tabs and newlines are dropped: the host judged is
+		// kernel.yaala.ai, so that is the address opened, whatever another parser would make of the raw text.
+		await registry.request("app.openExternal", {
+			url: "https://kernel.yaala.ai\\@evil.example/",
+		});
+		await registry.request("app.openExternal", {
+			url: "https://kernel.ya\tala.ai/docs",
+		});
+		expect(openExternal.mock.calls).toEqual([
+			["https://kernel.yaala.ai/@evil.example/"],
+			["https://kernel.yaala.ai/docs"],
+		]);
+	});
+
 	it("refuses anything else with app.linkNotAllowed, opening nothing", async () => {
 		const openExternal = vi.fn(async () => {});
 		const registry = serve(openExternal);

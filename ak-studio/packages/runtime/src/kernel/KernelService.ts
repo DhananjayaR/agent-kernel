@@ -186,18 +186,18 @@ export class KernelService implements FeatureService {
 		scope: ProjectScope,
 		ctx: JobContext | undefined,
 	): Promise<Probe> {
+		// The project's command, also when the job's own input names no project (project.open's is a path): it is
+		// listed with the project and dropped when the project closes.
 		const request = {
 			executable: interpreterOf(scope.root, this.#deps.app.platform),
 			args: ["-I", "-c", PROBE_SCRIPT],
 			cwd: scope.root,
 			timeoutMs: PROBE_TIMEOUT_MS,
+			projectId: scope.projectId,
 		};
 		const result: CommandResult = ctx
 			? await ctx.run(request)
-			: await this.#deps.commandRunner.run({
-					...request,
-					projectId: scope.projectId,
-				});
+			: await this.#deps.commandRunner.run(request);
 		if (result.notFound) return { environment: "none" };
 		if (result.stopped || result.exitCode !== 0)
 			return { environment: "unreadable" };

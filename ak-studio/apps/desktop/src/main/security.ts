@@ -263,22 +263,32 @@ export const EXTERNAL_LINK_HOSTS: readonly string[] = [
 const externalHosts: ReadonlySet<string> = new Set(EXTERNAL_LINK_HOSTS);
 
 /**
- * Whether `rawUrl` may be opened in the person's browser: an https URL with no user name, password or port, whose
- * host is on EXTERNAL_LINK_HOSTS exactly (so `kernel.yaala.ai.evil.example` and `evil-kernel.yaala.ai` are refused),
- * and on github.com under the OAK repository only. Anything that does not parse is refused.
+ * The address to open for `rawUrl`, or undefined when it may not be opened: an https URL with no user name, password
+ * or port, whose host is on EXTERNAL_LINK_HOSTS exactly (so `kernel.yaala.ai.evil.example` and `evil-kernel.yaala.ai`
+ * are refused), and on github.com under the OAK repository only. The answer is the parsed URL's `href`, the form
+ * that was judged: open that, never the raw text, which another parser could read differently (a backslash, a tab).
+ * Anything that does not parse is refused.
  */
-export function isExternalLinkAllowed(rawUrl: string): boolean {
+export function allowedExternalLink(rawUrl: string): string | undefined {
 	let url: URL;
 	try {
 		url = new URL(rawUrl);
 	} catch {
-		return false;
+		return undefined;
 	}
-	if (url.protocol !== "https:") return false;
+	if (url.protocol !== "https:") return undefined;
 	if (url.username !== "" || url.password !== "" || url.port !== "")
-		return false;
-	if (!externalHosts.has(url.hostname)) return false;
-	if (url.hostname === RELEASE_NOTES_HOST)
-		return url.pathname.startsWith(RELEASE_NOTES_PATH);
-	return true;
+		return undefined;
+	if (!externalHosts.has(url.hostname)) return undefined;
+	if (
+		url.hostname === RELEASE_NOTES_HOST &&
+		!url.pathname.startsWith(RELEASE_NOTES_PATH)
+	)
+		return undefined;
+	return url.href;
+}
+
+/** Whether `rawUrl` may be opened in the person's browser (`allowedExternalLink` answers an address). */
+export function isExternalLinkAllowed(rawUrl: string): boolean {
+	return allowedExternalLink(rawUrl) !== undefined;
 }
