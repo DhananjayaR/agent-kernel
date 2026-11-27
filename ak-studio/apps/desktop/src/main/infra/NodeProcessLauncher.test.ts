@@ -4,11 +4,13 @@
 // status is answered, the environment is the app's with the request's on top, the child leads its own process
 // group, a missing tool answers notFound, and an abort at any point stops the whole tree, grandchildren included.
 import {
+	chmodSync,
 	existsSync,
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
+	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -164,6 +166,33 @@ describe.skipIf(!linux)(
 				notFound: true,
 			});
 			expect(output).toEqual([]);
+		});
+
+		it("reports the file it resolved for a tool found on the PATH, and for an absolute path", async () => {
+			const tool = join(dir, "ak-studio-tool");
+			writeFileSync(tool, "#!/bin/sh\nexit 0\n");
+			chmodSync(tool, 0o755);
+			const found = shell("", {
+				executable: "ak-studio-tool",
+				args: [],
+				env: { PATH: `${dir}:${PATH}` },
+			});
+			await expect(
+				new NodeProcessLauncher().launch(found.request),
+			).resolves.toMatchObject({ exitCode: 0, executablePath: tool });
+			const absolute = shell("", { executable: tool, args: [] });
+			await expect(
+				new NodeProcessLauncher().launch(absolute.request),
+			).resolves.toMatchObject({ exitCode: 0, executablePath: tool });
+		});
+
+		it("reports no file for a tool that is not found", async () => {
+			const { request } = shell("", {
+				executable: "ak-studio-no-such-tool",
+				args: [],
+			});
+			const result = await new NodeProcessLauncher().launch(request);
+			expect(result).not.toHaveProperty("executablePath");
 		});
 
 		it("runs an absolute path as it is, and answers notFound when nothing is there", async () => {

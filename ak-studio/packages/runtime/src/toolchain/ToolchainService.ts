@@ -54,6 +54,14 @@ class Slots {
 interface Ran {
 	ran: boolean;
 	stdout: string;
+	/** The file the launcher resolved, when it said. */
+	executablePath?: string;
+}
+
+/** The file the launcher resolved, else the program's name (a launcher that resolves nothing, or a path too long to show). */
+function resolvedPath(answer: Ran, executable: string): string {
+	const file = answer.executablePath;
+	return file !== undefined && file.length <= 1000 ? file : executable;
 }
 
 type Found = Pick<ToolState, "version" | "path" | "via">;
@@ -91,7 +99,7 @@ export class ToolchainService implements FeatureService {
 		const run = async (
 			executable: string,
 			args: readonly string[],
-			timeoutMs: number,
+			tool: Pick<ToolSpec, "timeoutMs" | "env">,
 		): Promise<Ran> => {
 			await slots.acquire();
 			try {
@@ -100,11 +108,15 @@ export class ToolchainService implements FeatureService {
 					executable,
 					args,
 					cwd: this.#deps.home,
-					timeoutMs,
+					timeoutMs: tool.timeoutMs,
+					...(tool.env === undefined ? {} : { env: tool.env }),
 				});
 				return {
 					ran: !result.notFound && !result.stopped && result.exitCode === 0,
 					stdout: result.stdout,
+					...(result.executablePath === undefined
+						? {}
+						: { executablePath: result.executablePath }),
 				};
 			} finally {
 				slots.release();
@@ -114,12 +126,12 @@ export class ToolchainService implements FeatureService {
 		/** A tool that has one program: found when it runs (with its version if one can be read), else missing. */
 		const checkOne = async (tool: ToolSpec): Promise<Found | undefined> => {
 			const executable = tool.executables[0] as string;
-			const answer = await run(executable, tool.args, tool.timeoutMs);
+			const answer = await run(executable, tool.args, tool);
 			if (!answer.ran) return undefined;
 			const version = parseVersion(tool, answer.stdout);
 			return {
 				...(version === undefined ? {} : { version }),
-				path: executable,
+				path: resolvedPath(answer, executable),
 				via: "path",
 			};
 		};
@@ -134,14 +146,21 @@ export class ToolchainService implements FeatureService {
 			let wrong: Found | undefined;
 			let unreadable: Found | undefined;
 			/** Sorts one answer: a good version ends the search; a wrong or unreadable one is kept for the end. */
+			/** The uv route keeps the path uv printed; the path route reports the file the launcher resolved. */
+			const where = (answer: Ran, executable: string, via: "path" | "uv") =>
+				via === "uv" ? executable : resolvedPath(answer, executable);
 			const judge = (answer: Ran, executable: string, via: "path" | "uv") => {
 				if (!answer.ran) return undefined;
 				const version = parseVersion(tool, answer.stdout);
 				if (version === undefined) {
-					unreadable ??= { path: executable, via };
+					unreadable ??= { path: where(answer, executable, via), via };
 					return undefined;
 				}
-				const entry: Found = { version, path: executable, via };
+				const entry: Found = {
+					version,
+					path: where(answer, executable, via),
+					via,
+				};
 				if (isSupportedPython(version)) return entry;
 				wrong ??= entry;
 				return undefined;
@@ -149,14 +168,14 @@ export class ToolchainService implements FeatureService {
 			for (const executable of tool.executables) {
 				if (ctx.signal.aborted) break;
 				const good = judge(
-					await run(executable, tool.args, tool.timeoutMs),
+					await run(executable, tool.args, tool),
 					executable,
 					"path",
 				);
 				if (good) return { found: good };
 			}
 			if (!ctx.signal.aborted && (await uvCheck)) {
-				const find = await run("uv", UV_PYTHON_FIND_ARGS, tool.timeoutMs);
+				const find = await run("uv", UV_PYTHON_FIND_ARGS, tool);
 				const path = find.ran
 					? find.stdout
 							.split(/\r?\n/)
@@ -164,11 +183,7 @@ export class ToolchainService implements FeatureService {
 							.find((line) => line !== "")
 					: undefined;
 				if (path !== undefined && path.length <= 1000) {
-					const good = judge(
-						await run(path, tool.args, tool.timeoutMs),
-						path,
-						"uv",
-					);
+					const good = judge(await run(path, tool.args, tool), path, "uv");
 					if (good) return { found: good };
 				}
 			}

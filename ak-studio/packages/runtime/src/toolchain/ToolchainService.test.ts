@@ -90,8 +90,7 @@ const CAPTURES: Record<
 	// Captured: aws-cli 2.36.50.
 	aws: {
 		args: ["--version"],
-		output:
-			"aws-cli/2.36.50 Python/3.14.6 Linux/5.15.167.4-microsoft-standard-WSL2 exe/x86_64.ubuntu.24\n",
+		output: "aws-cli/2.36.50 Python/3.14.6 Linux/6.8.0 exe/x86_64.ubuntu.24\n",
 		version: "2.36.50",
 		source: "captured, aws-cli 2.36.50",
 	},
@@ -126,8 +125,12 @@ function world(table: Record<string, FakeLaunchScript | string>) {
 	return (request: LaunchRequest): FakeLaunchScript => {
 		const answer = table[keyOf(request)];
 		if (answer === undefined) return { notFound: true };
+		// A tool found on the path reports the file the launcher resolved (a generic path here).
 		return typeof answer === "string"
-			? { output: [["stdout", answer]] }
+			? {
+					output: [["stdout", answer]],
+					executablePath: `/usr/bin/${request.executable}`,
+				}
 			: answer;
 	};
 }
@@ -305,8 +308,13 @@ describe("toolchain.detect: every tool found", () => {
 			});
 			expect(tools[id]).not.toHaveProperty("installUrl");
 		}
-		expect(tools.python?.path).toBe("python3.12");
-		expect(tools.git?.path).toBe("git");
+		// The path is the file the launcher resolved, not the name that was asked for.
+		expect(tools.python?.path).toBe("/usr/bin/python3.12");
+		expect(tools.git?.path).toBe("/usr/bin/git");
+		for (const id of ALL)
+			expect(tools[id]?.path).toBe(
+				`/usr/bin/${id === "python" ? "python3.12" : id}`,
+			);
 	});
 
 	it("gives each tool its tier", async () => {
@@ -492,7 +500,7 @@ describe("toolchain.detect: Python", () => {
 		expect(tools.python).toMatchObject({
 			state: "found",
 			version: "3.13.1",
-			path: "python3.13",
+			path: "/usr/bin/python3.13",
 			via: "path",
 		});
 		expect(
@@ -510,7 +518,7 @@ describe("toolchain.detect: Python", () => {
 		expect(tools.python).toMatchObject({
 			state: "found",
 			version: "3.12.7",
-			path: "python",
+			path: "/usr/bin/python",
 		});
 	});
 
@@ -525,7 +533,7 @@ describe("toolchain.detect: Python", () => {
 			tier: "required",
 			state: "wrongVersion",
 			version: "3.11.9",
-			path: "python3",
+			path: "/usr/bin/python3",
 			via: "path",
 			installUrl: "https://www.python.org/downloads/",
 		});
@@ -567,6 +575,36 @@ describe("toolchain.detect: Python", () => {
 		);
 	});
 
+	it("stops a Python candidate that hangs at ten seconds and falls through to the next", async () => {
+		const table: Record<string, FakeLaunchScript | string> = {
+			...everythingFound(),
+			"python3.13 --version": { hang: true },
+		};
+		const { start, runUntil, clock, launcher, commandRunner } = serve(
+			world(table),
+		);
+		await start();
+		await vi.waitFor(() =>
+			expect(launcher.calls.map(keyOf)).toContain("python3.13 --version"),
+		);
+		await vi.waitFor(() => expect(clock.sleeping).toBeGreaterThan(0));
+		await clock.advance(9_999);
+		expect(launcher.calls.map(keyOf)).not.toContain("python3.12 --version");
+		await clock.advance(1);
+		const job = await runUntil("succeeded");
+		const python = (job.result as { tools: ToolState[] }).tools.find(
+			(t) => t.id === "python",
+		);
+		expect(python).toMatchObject({
+			state: "found",
+			version: "3.12.3",
+			path: "/usr/bin/python3.12",
+		});
+		expect(
+			commandRunner.list().find((r) => r.executable === "python3.13")?.state,
+		).toBe("stopped");
+	});
+
 	it("ignores a Python that exits non-zero (an alias with nothing behind it)", async () => {
 		const table: Record<string, FakeLaunchScript | string> = {
 			...everythingFound(),
@@ -576,7 +614,7 @@ describe("toolchain.detect: Python", () => {
 		expect((await detect()).python).toMatchObject({
 			state: "found",
 			version: "3.12.3",
-			path: "python3.12",
+			path: "/usr/bin/python3.12",
 		});
 	});
 
@@ -597,7 +635,10 @@ describe("toolchain.detect: Python", () => {
 		table["python3.12 --version"] = "\n";
 		const { detect } = serve(world(table));
 		const python = (await detect()).python;
-		expect(python).toMatchObject({ state: "found", path: "python3.12" });
+		expect(python).toMatchObject({
+			state: "found",
+			path: "/usr/bin/python3.12",
+		});
 		expect(python).not.toHaveProperty("version");
 	});
 });
@@ -656,12 +697,19 @@ describe("toolchain.detect: running", () => {
 		});
 	});
 
-	it("gives each command ten seconds, on the injected clock", async () => {
-		const { start, runUntil, launcher } = serve();
+	it("passes terraform CHECKPOINT_DISABLE=1, so the check makes no network call, and no other tool an extra variable", async () => {
+		const { start, runUntil, launcher, commandRunner } = serve();
 		await start();
 		await runUntil("succeeded");
-		expect(launcher.calls.length).toBeGreaterThan(0);
-		expect(TOOLS.every((t) => t.timeoutMs === 10_000)).toBe(true);
+		for (const call of launcher.calls) {
+			if (call.executable === "terraform")
+				expect(call.env).toMatchObject({ CHECKPOINT_DISABLE: "1" });
+			else expect(Object.keys(call.env ?? {})).toEqual(["PATH"]);
+		}
+		const record = commandRunner
+			.list()
+			.find((r) => r.executable === "terraform");
+		expect(record?.env).toEqual([{ name: "CHECKPOINT_DISABLE", value: "1" }]);
 	});
 
 	it("replaces the kept result with the next check's", async () => {

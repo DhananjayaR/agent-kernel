@@ -116,6 +116,7 @@ export class NodeProcessLauncher implements ProcessLauncher {
 					resolve({
 						exitCode: signal.aborted ? null : code,
 						durationMs: elapsed(),
+						executablePath: file,
 					}),
 				);
 			// Spawn failures (a missing working folder, no permission): the command never ran.

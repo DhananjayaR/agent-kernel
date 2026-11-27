@@ -19,6 +19,19 @@ export const MOCK_TOOL_OUTPUT: Readonly<Record<string, string>> = {
 	"gcloud --version": "Google Cloud SDK 496.0.0\nbq 2.1.8\n",
 };
 
+/** Where the default script says each program was found (generic paths, as a launcher reports them). */
+export const MOCK_TOOL_PATHS: Readonly<Record<string, string>> = {
+	"python3.12": "/usr/bin/python3.12",
+	uv: "/usr/local/bin/uv",
+	git: "/usr/bin/git",
+	claude: "/usr/local/bin/claude",
+	terraform: "/usr/local/bin/terraform",
+	docker: "/usr/bin/docker",
+	aws: "/usr/local/bin/aws",
+	az: "/usr/bin/az",
+	gcloud: "/usr/bin/gcloud",
+};
+
 /** The default launcher script of the mock: every tool found. Replace it to script another machine. */
 export const defaultMockLauncherScript = (request: {
 	executable: string;
@@ -26,7 +39,13 @@ export const defaultMockLauncherScript = (request: {
 }): FakeLaunchScript => {
 	const key = [request.executable, ...request.args].join(" ");
 	const output = MOCK_TOOL_OUTPUT[key];
-	if (output !== undefined) return { output: [["stdout", output]] };
+	if (output !== undefined) {
+		const executablePath = MOCK_TOOL_PATHS[request.executable];
+		return {
+			output: [["stdout", output]],
+			...(executablePath === undefined ? {} : { executablePath }),
+		};
+	}
 	// A Python version search for the other names, and anything else the mock is asked to run.
 	if (/^python/.test(request.executable) && request.args[0] === "--version") {
 		return { notFound: true };

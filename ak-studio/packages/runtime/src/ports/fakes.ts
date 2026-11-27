@@ -222,6 +222,8 @@ export class FakeProjectFs implements ProjectFs {
 export interface FakeLaunchScript {
 	/** The executable is missing: nothing is written and the launch answers `notFound`. */
 	notFound?: boolean;
+	/** The file the launch reports as resolved (`LaunchResult.executablePath`). */
+	executablePath?: string;
 	output?: ReadonlyArray<readonly [LaunchOutputChannel, string]>;
 	exitCode?: number | null;
 	/** After its output the process runs until the signal aborts (a server, a watch). */
@@ -269,6 +271,9 @@ export class FakeProcessLauncher implements ProcessLauncher {
 		return {
 			exitCode: script.exitCode === undefined ? 0 : script.exitCode,
 			durationMs: 0,
+			...(script.executablePath === undefined
+				? {}
+				: { executablePath: script.executablePath }),
 		};
 	}
 }

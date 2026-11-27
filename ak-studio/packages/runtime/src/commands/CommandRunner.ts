@@ -66,6 +66,8 @@ export interface CommandResult {
 	stopped: boolean;
 	/** The executable was not found: nothing ran. */
 	notFound: boolean;
+	/** The file the launcher resolved for the program (not part of the record, which names the program asked for). */
+	executablePath?: string;
 	/** The first STDOUT_CAPTURE_LIMIT characters of stdout, as written (not masked: it never crosses the bridge). */
 	stdout: string;
 }
@@ -245,6 +247,9 @@ export class CommandRunner {
 			stopped,
 			notFound,
 			stdout,
+			...(launched?.executablePath === undefined
+				? {}
+				: { executablePath: launched.executablePath }),
 		};
 	}
 

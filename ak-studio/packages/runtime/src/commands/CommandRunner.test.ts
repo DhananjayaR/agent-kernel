@@ -130,6 +130,18 @@ describe("CommandRunner.run", () => {
 		expect(toolPath).toHaveBeenCalledOnce();
 	});
 
+	it("passes on the file the launcher resolved, and reports none when it resolved none", async () => {
+		const resolved = setup(() => ({ executablePath: "/usr/bin/tool" }));
+		expect(await resolved.runner.run(request)).toMatchObject({
+			executablePath: "/usr/bin/tool",
+		});
+		const none = setup(() => ({}));
+		expect(await none.runner.run(request)).not.toHaveProperty("executablePath");
+		// The record is unchanged: it names the program asked for.
+		expect(resolved.announced()[1]?.executable).toBe(request.executable);
+		expect(resolved.announced()[1]).not.toHaveProperty("executablePath");
+	});
+
 	it("reports the exit status and the duration, and records the command at its start and at its end", async () => {
 		const { runner, clock, announced } = setup(async () => {
 			await clock.advance(250);

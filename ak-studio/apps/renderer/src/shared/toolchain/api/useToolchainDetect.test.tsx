@@ -32,6 +32,10 @@ describe("useToolchainDetect", () => {
 		expect(found.tools.find((tool) => tool.id === "python")?.version).toBe(
 			"3.12.8",
 		);
+		// Each found tool shows the file the mock's launcher resolved.
+		expect(found.tools.find((tool) => tool.id === "git")).toMatchObject({
+			path: "/usr/bin/git",
+		});
 	});
 
 	it("shows a missing tool when the launcher script is replaced", async () => {

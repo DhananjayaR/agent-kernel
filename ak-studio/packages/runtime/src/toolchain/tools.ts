@@ -33,6 +33,8 @@ export interface ToolSpec {
 	/** Where to install it (https, on INSTALL_HOSTS); shown only when the tool is not found. */
 	readonly installUrl: string;
 	readonly timeoutMs: number;
+	/** Extra variables for its command (recorded by name; none of these is a secret). */
+	readonly env?: Readonly<Record<string, string>>;
 }
 
 /** The Python versions the Studio supports (owner decision D): `major.minor`. */
@@ -66,6 +68,7 @@ const spec = (
 	args: readonly string[],
 	pattern: RegExp,
 	installUrl: string,
+	env?: Readonly<Record<string, string>>,
 ): ToolSpec => ({
 	id,
 	tier,
@@ -74,6 +77,7 @@ const spec = (
 	pattern,
 	installUrl,
 	timeoutMs: TOOL_TIMEOUT_MS,
+	...(env === undefined ? {} : { env }),
 });
 
 export const TOOLS: readonly ToolSpec[] = [
@@ -119,6 +123,8 @@ export const TOOLS: readonly ToolSpec[] = [
 		["version"],
 		/^Terraform v(\S+)/m,
 		"https://developer.hashicorp.com/terraform/install",
+		// `terraform version` asks HashiCorp's update checker; the Studio makes no network calls of its own.
+		{ CHECKPOINT_DISABLE: "1" },
 	),
 	spec(
 		"docker",

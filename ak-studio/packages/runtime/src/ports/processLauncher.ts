@@ -27,6 +27,8 @@ export interface LaunchResult {
 	durationMs: number;
 	/** The executable was not found: nothing ran. */
 	notFound?: boolean;
+	/** The file that ran, as the launcher resolved it (a bare name found on the PATH); absent when none ran. */
+	executablePath?: string;
 }
 
 export interface ProcessLauncher {
