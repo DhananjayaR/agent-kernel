@@ -37,11 +37,13 @@ import {
 	type CommandRunner,
 	createCore,
 	type EventBus,
+	type FakeLaunchScript,
 	FakeProcessLauncher,
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
 	type JobService,
+	type LaunchRequest,
 	type Log,
 	type ProjectScopes,
 	type SecretMasker,
@@ -53,12 +55,17 @@ import {
 import { desktopFixtureHandlers, type FixtureDeps } from "./desktopFixtures";
 import { FIXTURE_FILES } from "./fixtures";
 import { logStreamError, type StreamErrorHandler } from "./ipcTransport";
+import { defaultMockLauncherScript } from "./mockToolchain";
 
 /**
  * The runtime's fake clock, for the mock's `clock` option: steps and ticks run when the caller moves time on. Exported
  * here because screen stories cannot import @ak-studio/runtime (only shared/bridge may, and unit tests).
  */
 export { FakeClock } from "@ak-studio/runtime";
+export {
+	defaultMockLauncherScript,
+	MOCK_TOOL_OUTPUT,
+} from "./mockToolchain";
 
 export type MockHandlers = {
 	[N in OperationName]: (
@@ -172,6 +179,13 @@ export interface MockTransportOptions {
 	log?: Log;
 	/** The feature services' clock (default: the real one). Tests pass a FakeClock to run steps and ticks at once. */
 	clock?: Clock;
+	/**
+	 * What the mock's processes do (default: `defaultMockLauncherScript`, every tool found). A story or test passes its
+	 * own to show a machine with a tool missing.
+	 */
+	launcherScript?: (
+		request: LaunchRequest,
+	) => FakeLaunchScript | Promise<FakeLaunchScript>;
 }
 
 /** The mock's transport and the services behind it, for tests that emit events or watch jobs and sessions. */
@@ -217,7 +231,9 @@ export function createMockBackend(
 	const clock = options.clock ?? systemClock;
 	// The ports' fakes: processes run nothing, each project folder is in memory (the support-triage fixture at
 	// MOCK_PROJECT_ROOT), and the watcher reports only what a test announces.
-	const launcher = new FakeProcessLauncher();
+	const launcher = new FakeProcessLauncher(
+		options.launcherScript ?? defaultMockLauncherScript,
+	);
 	const folders = new Map<string, FakeProjectFs>();
 	const projectFs = (root: string): FakeProjectFs => {
 		let fs = folders.get(root);

@@ -26,3 +26,5 @@ export * from "./scope";
 export * from "./secrets";
 export * from "./sessions";
 export * from "./streams";
+export * from "./toolchain/ToolchainService";
+export * from "./toolchain/tools";

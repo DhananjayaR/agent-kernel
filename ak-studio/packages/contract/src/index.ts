@@ -12,4 +12,5 @@ export * from "./jobs";
 export * from "./operations";
 export * from "./sessions";
 export * from "./shapes";
+export * from "./toolchain";
 export * from "./transport";

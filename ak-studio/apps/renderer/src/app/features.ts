@@ -8,6 +8,7 @@ import { codeFeature } from "../features/code/manifest";
 import { configFeature } from "../features/config/manifest";
 import { deployFeature } from "../features/deploy/manifest";
 import { testTraceFeature } from "../features/test-trace/manifest";
+import { welcomeFeature } from "../features/welcome/manifest";
 import type { FeatureManifest } from "../shared/commands/feature";
 import { shellFeature } from "./shell/manifest";
 
@@ -19,4 +20,5 @@ export const features: readonly FeatureManifest[] = [
 	testTraceFeature,
 	deployFeature,
 	aboutFeature,
+	welcomeFeature,
 ];

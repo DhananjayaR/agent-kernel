@@ -39,6 +39,7 @@ import {
 	type Stream,
 	type StreamMap,
 } from "./shapes";
+import { toolchainDetect, toolchainStatus } from "./toolchain";
 import type { StreamMessage } from "./transport";
 
 // ---- The P1a operations ----
@@ -175,6 +176,8 @@ export const operations = {
 	"session.start": sessionStart,
 	"session.stop": sessionStop,
 	"sessions.list": sessionsList,
+	"toolchain.detect": toolchainDetect,
+	"toolchain.status": toolchainStatus,
 	"window.close": windowClose,
 	"window.minimize": windowMinimize,
 	"window.toggleMaximize": windowToggleMaximize,

@@ -19,6 +19,7 @@ import type { ProjectScopes } from "./scope";
 import type { SecretMasker } from "./secrets";
 import type { SessionService } from "./sessions";
 import type { StreamHub } from "./streams";
+import { ToolchainService } from "./toolchain/ToolchainService";
 
 /** The running app, as `app.info` reports it: its version, and its platform ("browser" under the mock transport). */
 export interface AppIdentity {
@@ -63,6 +64,7 @@ export interface FeatureService {
 const FEATURE_SERVICES: readonly ((deps: FeatureDeps) => FeatureService)[] = [
 	(deps) => new AboutService(deps),
 	(deps) => new CommandsService(deps),
+	(deps) => new ToolchainService(deps),
 ];
 
 /**
