@@ -79,6 +79,7 @@
 				"Following",
 				"ScrolledUp",
 				"Dropped",
+				"DroppedFirstLine",
 				"Copy",
 				"CopySelection",
 				"Clear",
@@ -238,7 +239,12 @@
 				"Keyboard",
 				"InDialog",
 				"InDialogAt1000",
-				"PanelMinimum"
+				"PanelMinimum",
+				"PanelMinimumCaution",
+				"DroppedFirstLine",
+				"OutputNotKept",
+				"StopRefused",
+				"AnnouncesStateChange"
 			]
 		},
 		{

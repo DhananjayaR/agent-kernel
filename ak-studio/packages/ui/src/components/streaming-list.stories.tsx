@@ -225,6 +225,38 @@ export const ScrolledUp: Story = {
 	},
 };
 
+/**
+ * `droppedAsFirstLine`: the note is the list's first row (muted, never copied), not part of the header; a list that
+ * lost nothing has no such row.
+ */
+export const DroppedFirstLine: Story = {
+	args: {
+		label: "Test run output",
+		lines: ticks(6, 1205),
+		dropped: 1204,
+		droppedAsFirstLine: true,
+		onCopy: fn(),
+	},
+	play: async ({ canvasElement, args }) => {
+		const el = within(canvasElement);
+		const header = canvasElement.querySelector(
+			"[data-slot=stream-header]",
+		) as HTMLElement;
+		await expect(header).not.toHaveTextContent("earlier lines");
+		const rows = canvasElement.querySelector(
+			"[data-slot=stream-rows]",
+		) as HTMLElement;
+		const first = rows.querySelector("[data-slot=stream-row]") as HTMLElement;
+		await expect(first).toHaveTextContent("1,204 earlier lines not kept");
+		await expect(first).toHaveAttribute("data-note");
+		await userEvent.click(el.getByRole("button", { name: "Copy" }));
+		const copied = (args.onCopy as ReturnType<typeof fn>).mock
+			.calls[0]?.[0] as string;
+		await expect(copied.split("\n")).toHaveLength(6);
+		await expect(copied).not.toContain("earlier lines");
+	},
+};
+
 /** The buffer is bounded: the header says how many earlier lines were not kept (Copy copies what is held). */
 export const Dropped: Story = {
 	args: { label: "Test run output", lines: ticks(30, 1205), dropped: 1204 },

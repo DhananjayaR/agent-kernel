@@ -240,6 +240,10 @@ export const uiStrings = {
 		clearOutput: "Clear output",
 		folder: "Folder",
 		stop: "Stop",
+		/** What the output says when the record outlived its output (the main process kept only the newest). */
+		outputNotKept: "Output no longer kept",
+		/** The live region's words when the selected command changes state: `{command}`, `{state}` ("Exit 1"). */
+		stateChanged: "{command}: {state}",
 	},
 	// The desktop shell (Task 10). The app areas are fixed; their empty states are the app's own copy.
 	shell: {

@@ -221,16 +221,150 @@ export const LongOutput: Story = {
 	args: { selectedId: "run", lines: LONG, dropped: 2_500 },
 	play: async ({ canvasElement }) => {
 		const el = view(canvasElement);
-		await expect(el).toHaveTextContent("2,500 earlier lines not kept");
 		// Virtualised: only the rows in view are in the page.
 		await expect(
 			el.querySelectorAll("[data-slot=stream-row]").length,
 		).toBeLessThan(200);
 		await waitFor(() => expect(el).toHaveTextContent("[12499]"));
+		// The note of lines not kept is the first row, not part of the header.
+		await expect(header(canvasElement)).not.toHaveTextContent("earlier lines");
 		await userEvent.click(
 			within(el).getByRole("button", { name: "Clear output" }),
 		);
 		await expect(onClearOutput).toHaveBeenCalledOnce();
+	},
+};
+
+/**
+ * The first output line says how many earlier lines were not kept (the gate puts it there, not in the header): it
+ * is the list's first row, muted, and is not copied.
+ */
+export const DroppedFirstLine: Story = {
+	args: { selectedId: "run", lines: LONG.slice(0, 8), dropped: 2_500 },
+	play: async ({ canvasElement }) => {
+		const el = view(canvasElement);
+		const rows = el.querySelector("[data-slot=stream-rows]") as HTMLElement;
+		await expect(header(canvasElement)).not.toHaveTextContent("earlier lines");
+		// Short enough to be whole in the list: the note first, then the lines.
+		const first = rows.querySelector("[data-slot=stream-row]") as HTMLElement;
+		await expect(first).toHaveTextContent("2,500 earlier lines not kept");
+		await expect(first).toHaveAttribute("data-note");
+		await expect(first).toHaveClass("text-text-muted");
+		await expect(first.nextElementSibling).toHaveTextContent("[02500]");
+		await userEvent.click(
+			within(el).getByRole("button", { name: "Copy output" }),
+		);
+		const copied = onCopyOutput.mock.calls[0]?.[0] as string;
+		await expect(copied.split("\n")).toHaveLength(8);
+		await expect(copied).not.toContain("earlier lines");
+	},
+};
+
+/** One earlier line not kept reads in the singular. */
+export const DroppedOne: Story = {
+	args: { selectedId: "run", lines: LONG.slice(0, 5), dropped: 1 },
+	play: async ({ canvasElement }) => {
+		await expect(view(canvasElement)).toHaveTextContent(
+			"1 earlier line not kept",
+		);
+	},
+};
+
+/** The record outlived its output (only the newest outputs are kept): said in the output's place, not an error. */
+export const OutputNotKept: Story = {
+	args: { selectedId: "pytest-failed", lines: [], outputKept: false },
+	play: async ({ canvasElement }) => {
+		const el = view(canvasElement);
+		await expect(el).toHaveTextContent("Output no longer kept");
+		await expect(el).not.toHaveTextContent("No output yet");
+		await expect(within(el).queryByRole("alert")).toBeNull();
+		await expect(
+			within(el).getByRole("button", { name: "Copy output" }),
+		).toBeDisabled();
+	},
+};
+
+/**
+ * "Stop" was refused (the job is finishing and cannot be cancelled): the reason reads in the header beside "Stop",
+ * as an alert (with an icon, never colour alone), not in a toast. "Stop" stays.
+ */
+export const StopRefused: Story = {
+	args: {
+		stopCaution:
+			"The local run stops at once. Requests it is handling now get no answer.",
+		stopRefusal:
+			"This job is finishing and can no longer be cancelled. Wait a moment for it to end.",
+	},
+	play: async ({ canvasElement }) => {
+		const head = header(canvasElement);
+		const alert = within(head).getByRole("alert");
+		await expect(alert).toHaveTextContent("This job is finishing");
+		await expect(alert).toHaveClass("text-text-status-danger");
+		await expect(alert.querySelector("svg")).not.toBeNull();
+		// The refusal takes the caution's place.
+		await expect(head).not.toHaveTextContent("Requests it is handling now");
+		const stop = within(head).getByRole("button", { name: "Stop" });
+		await expect(stop).toHaveAccessibleDescription(
+			/This job is finishing and can no longer be cancelled/,
+		);
+	},
+};
+
+/** A command's state changes while it is selected: a live region says so (and says nothing on a new selection). */
+function Finishing(args: CommandsViewProps) {
+	const [commands, setCommands] = useState(COMMANDS);
+	return (
+		<div className="flex h-96 flex-col gap-2">
+			<Button
+				onPress={() =>
+					setCommands(
+						COMMANDS.map((c) =>
+							c.id === "run"
+								? { ...c, state: "ended" as const, exitCode: 1 }
+								: c,
+						),
+					)
+				}
+				className="self-start"
+			>
+				End the app
+			</Button>
+			<div className="flex min-h-0 flex-1 flex-col rounded-control border border-border-default bg-surface-raised">
+				<Stateful {...args} commands={commands} className="min-h-0 flex-1" />
+			</div>
+		</div>
+	);
+}
+
+export const AnnouncesStateChange: Story = {
+	args: { selectedId: "run" },
+	render: (args) => <Finishing {...args} />,
+	play: async ({ canvasElement }) => {
+		const status = view(canvasElement).querySelector(
+			":scope > [role=status]",
+		) as HTMLElement;
+		await expect(status).toHaveTextContent("");
+		// Choosing another command announces nothing.
+		await userEvent.click(
+			within(list(view(canvasElement))).getAllByRole(
+				"option",
+			)[0] as HTMLElement,
+		);
+		await expect(status).toHaveTextContent("");
+		await userEvent.click(
+			within(list(view(canvasElement))).getAllByRole(
+				"option",
+			)[3] as HTMLElement,
+		);
+		await expect(status).toHaveTextContent("");
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "End the app" }),
+		);
+		await waitFor(() =>
+			expect(status).toHaveTextContent(
+				"OPENAI_API_KEY=[hidden] uv run python app.py: Exit 1",
+			),
+		);
 	},
 };
 
@@ -264,6 +398,69 @@ export const PanelMinimum: Story = {
 		});
 		await expect(whole.length).toBeGreaterThanOrEqual(1);
 		await expect(whole.at(-1)).toHaveTextContent("2 failed, 40 passed");
+	},
+};
+
+/**
+ * The panel at its 120 px minimum, 1000 px wide, with a running command, the job's caution and a long folder: the
+ * header stays one row (the folder goes, the command truncates, the caution is "Stop"'s tooltip and description), so
+ * an output line still shows.
+ */
+export const PanelMinimumCaution: Story = {
+	...atViewport("studio1000"),
+	args: {
+		selectedId: "long",
+		commands: [
+			{
+				id: "long",
+				executable: "terraform",
+				args: ["apply", "-auto-approve", "-var-file=deploy/production.tfvars"],
+				env: [{ name: "AWS_SECRET_ACCESS_KEY" }],
+				state: "running",
+				durationMs: 91_000,
+				cwd: "~/code/clients/acme/customer-support-triage-with-escalations/deploy",
+			},
+		],
+		lines: lines([
+			"module.agent.aws_lambda_function.handler: Still creating...",
+		]),
+		stopCaution:
+			"Stopping a deploy part-way can leave resources half made. Terraform releases its lock, and the next apply picks up from the state file.",
+	},
+	render: (args) => (
+		<div className="flex h-18 flex-col border-t border-border-default bg-surface-raised">
+			<Stateful {...args} className="min-h-0 flex-1" />
+		</div>
+	),
+	play: async ({ canvasElement }) => {
+		const head = header(canvasElement);
+		await waitFor(() =>
+			expect(head.getBoundingClientRect().height).toBeLessThanOrEqual(41),
+		);
+		await expect(head.querySelector("[data-slot=path-chip]")).toBeNull();
+		const stop = within(head).getByRole("button", { name: "Stop" });
+		await expect(stop).toBeVisible();
+		await expect(stop).toHaveAccessibleDescription(
+			/Stopping a deploy part-way/,
+		);
+		const rows = canvasElement.querySelector(
+			"[data-slot=commands-detail] [data-slot=stream-rows]",
+		) as HTMLElement;
+		const box = rows.getBoundingClientRect();
+		const whole = [
+			...rows.querySelectorAll<HTMLElement>("[data-slot=stream-row]"),
+		].filter((row) => {
+			const r = row.getBoundingClientRect();
+			return r.top >= box.top && r.bottom <= box.bottom;
+		});
+		await expect(whole.length).toBeGreaterThanOrEqual(1);
+		await expect(whole.at(-1)).toHaveTextContent("Still creating");
+		// The caution is also a tooltip on "Stop", read on keyboard focus.
+		await tabTo(stop);
+		await within(document.body).findByRole("tooltip");
+		await expect(within(document.body).getByRole("tooltip")).toHaveTextContent(
+			"Stopping a deploy part-way",
+		);
 	},
 };
 

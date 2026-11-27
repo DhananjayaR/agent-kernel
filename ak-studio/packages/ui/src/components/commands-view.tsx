@@ -9,7 +9,16 @@
 //   or has run, "Stop" while it runs (with the owning job's caution under it when stopping is unsafe), the note of
 //   earlier lines not kept, and the output's Copy and Clear as icon buttons. One header, so at the bottom panel's
 //   120 px minimum an output line still shows (story `PanelMinimum`); a narrow detail (the dialog at 1000 px) wraps
-//   the header onto a second line.
+//   the header onto a second line. A view shorter than SHORT_VIEW_PX (the panel at its minimum) keeps the header to
+//   one row instead: the folder goes first, the command truncates (its full text in a tooltip), and the job's
+//   caution moves from its own line to "Stop"'s tooltip and description, so it is still read, and still there to
+//   a screen reader, but takes no row from the output.
+// - **A refused Stop** ("this job is finishing") reads in the header, beside "Stop", where the person pressed it:
+//   inline, never a toast (`stopRefusal`; the caller clears it).
+// - **The output's first line** says how many earlier lines were not kept (muted, not copied), as the gate asks.
+//   A record whose output has outlived its stream reads "Output no longer kept" in the output's place.
+// - **A live region** says "{command}: Exit 1" when the selected command changes state (running to ended or
+//   stopped), never when the selection moves.
 // - **Selection** is the person's: a new command never takes it, and nothing is selected until they choose (or the
 //   caller passes `selectedId`). A selection the list no longer shows (filtered out) leaves the detail asking for a
 //   choice.
@@ -28,8 +37,13 @@
 // - The filter chip is its own Tab stop: Delete or Backspace on it, or its remove button, removes the filter.
 //
 // Presentational: the renderer's commands feature fills it from `commands.list` and the selected command's stream.
-import { IconPlayerStop, IconTerminal2, IconX } from "@tabler/icons-react";
-import { type HTMLAttributes, useState } from "react";
+import {
+	IconAlertTriangle,
+	IconPlayerStop,
+	IconTerminal2,
+	IconX,
+} from "@tabler/icons-react";
+import { type HTMLAttributes, useEffect, useId, useRef, useState } from "react";
 import {
 	Button as AriaButton,
 	ListBox,
@@ -61,6 +75,10 @@ import { EmptyState } from "./empty-state";
 import { PathChip } from "./path-chip";
 import { StatusChip } from "./status-chip";
 import { StreamingListView, type StreamLine } from "./streaming-list";
+import { Tooltip } from "./tooltip";
+
+/** Below this height (px) the detail is a short view: the bottom panel at its minimum (header on one row). */
+export const SHORT_VIEW_PX = 112;
 
 /** One recorded command, as the list and the header show it. */
 export type CommandItem = {
@@ -101,6 +119,10 @@ export type CommandsViewProps = Omit<
 	isStopping?: boolean;
 	/** The owning job's caution, beside "Stop", when stopping it now is unsafe. */
 	stopCaution?: string;
+	/** Why the last "Stop" was refused ("This job is finishing ..."), in the header; the caller clears it. */
+	stopRefusal?: string;
+	/** The output was dropped with the record's stream: "Output no longer kept" in its place (default true). */
+	outputKept?: boolean;
 	/** Copies the output (a callback: this package makes no clipboard call). */
 	onCopyOutput?: (text: string) => Promise<unknown> | undefined;
 	/** Empties the output view; the record stays. */
@@ -160,24 +182,33 @@ function FilterRow({
 
 /**
  * The selected command's part of the one detail header: state, command, folder, duration, and "Stop" while it runs
- * (with the job's caution under them). The output's Copy and Clear follow it in the same header row.
+ * (with the job's caution, or a refused stop's reason, under them). The output's Copy and Clear follow it in the same
+ * header row. `short`: one row, no folder, the caution in "Stop"'s tooltip.
  */
 function DetailHeader({
 	command,
 	text,
 	rowText,
+	short,
 	onStop,
 	isStopping,
 	stopCaution,
+	stopRefusal,
 	onRevealFolder,
 	onCopyFolder,
 }: {
 	command: CommandItem;
 	text: CommandsViewStrings;
 	rowText: CommandRowStrings;
+	short: boolean;
 } & Pick<
 	CommandsViewProps,
-	"onStop" | "isStopping" | "stopCaution" | "onRevealFolder" | "onCopyFolder"
+	| "onStop"
+	| "isStopping"
+	| "stopCaution"
+	| "stopRefusal"
+	| "onRevealFolder"
+	| "onCopyFolder"
 >) {
 	const { status, label } = commandStatus(
 		command.state,
@@ -185,22 +216,45 @@ function DetailHeader({
 		rowText,
 	);
 	const running = command.state === "running";
-	return (
+	const noteId = useId();
+	const line = formatCommand(
+		command.executable,
+		command.args,
+		command.env,
+		rowText.hidden,
+	);
+	const note = running ? (stopRefusal ?? stopCaution) : undefined;
+	const refused = running && stopRefusal !== undefined;
+	const stop =
+		running && onStop ? (
+			<Button
+				variant="secondary"
+				icon={<IconPlayerStop aria-hidden="true" />}
+				isPending={isStopping}
+				aria-describedby={note ? noteId : undefined}
+				onPress={() => onStop(command.id)}
+			>
+				{text.stop}
+			</Button>
+		) : null;
+	const content = (
 		<>
 			<StatusChip
 				data-slot="commands-detail-status"
 				status={status}
 				label={label}
+				className="shrink-0"
 			/>
-			<code className="min-w-0 flex-1 basis-48 mono-literal text-ui-sm wrap-anywhere text-text">
-				{formatCommand(
-					command.executable,
-					command.args,
-					command.env,
-					rowText.hidden,
+			<code
+				title={short ? line : undefined}
+				className={cn(
+					"min-w-0 flex-1 mono-literal text-ui-sm text-text",
+					short ? "truncate" : "basis-48 wrap-anywhere",
 				)}
+			>
+				{line}
 			</code>
-			{command.cwd ? (
+			{command.cwd && !short ? (
 				<span className="flex min-w-0 items-center text-ui-sm">
 					<span className="sr-only">{text.folder}</span>
 					<PathChip
@@ -221,23 +275,60 @@ function DetailHeader({
 					{formatDuration(command.durationMs)}
 				</span>
 			) : null}
-			{running && onStop ? (
-				<Button
-					variant="secondary"
-					icon={<IconPlayerStop aria-hidden="true" />}
-					isPending={isStopping}
-					onPress={() => onStop(command.id)}
+			{stop && note && short && !refused ? (
+				<Tooltip content={note} placement="bottom">
+					{stop}
+				</Tooltip>
+			) : (
+				stop
+			)}
+			{note ? (
+				<p
+					id={noteId}
+					role={refused ? "alert" : undefined}
+					className={cn(
+						"min-w-0 text-ui-sm break-words",
+						short
+							? refused
+								? "truncate"
+								: "sr-only"
+							: "flex basis-full items-start gap-1",
+						refused ? "text-text-status-danger" : "text-text",
+					)}
+					title={short && refused ? note : undefined}
 				>
-					{text.stop}
-				</Button>
-			) : null}
-			{running && stopCaution ? (
-				<p className="min-w-0 basis-full text-ui-sm text-text break-words">
-					{stopCaution}
+					{refused && !short ? (
+						<IconAlertTriangle aria-hidden="true" className="mt-0.5 shrink-0" />
+					) : null}
+					<span className={short ? undefined : "min-w-0"}>{note}</span>
 				</p>
 			) : null}
 		</>
 	);
+	return short ? (
+		<div className="flex min-w-0 flex-1 items-center gap-3">{content}</div>
+	) : (
+		content
+	);
+}
+
+/** The live region's text: says so when the selected command (the same one) changes how it stands. */
+function useStateAnnouncement(
+	id: string | undefined,
+	line: string,
+	label: string,
+	template: string,
+): string {
+	const [announcement, setAnnouncement] = useState("");
+	const previous = useRef<{ id: string; label: string } | undefined>(undefined);
+	useEffect(() => {
+		const before = previous.current;
+		previous.current = id === undefined ? undefined : { id, label };
+		if (id !== undefined && before?.id === id && before.label !== label)
+			setAnnouncement(fillString(template, { command: line, state: label }));
+		else setAnnouncement("");
+	}, [id, line, label, template]);
+	return announcement;
 }
 
 export function CommandsView({
@@ -250,6 +341,8 @@ export function CommandsView({
 	onStop,
 	isStopping,
 	stopCaution,
+	stopRefusal,
+	outputKept = true,
 	onCopyOutput,
 	onClearOutput,
 	onRevealFolder,
@@ -268,12 +361,43 @@ export function CommandsView({
 	);
 	const selected = selectedId === undefined ? ownSelection : selectedId;
 	const current = commands.find((command) => command.id === selected);
+	const currentLine = current
+		? formatCommand(
+				current.executable,
+				current.args,
+				current.env,
+				rowText.hidden,
+			)
+		: "";
+	const announcement = useStateAnnouncement(
+		current?.id,
+		currentLine,
+		current
+			? commandStatus(current.state, current.exitCode, rowText).label
+			: "",
+		text.stateChanged,
+	);
+	// The detail's height, for the short view (the panel at its minimum).
+	const [short, setShort] = useState(false);
+	const detailRef = useRef<HTMLDivElement>(null);
+	const empty = commands.length === 0;
+	// The detail mounts when the first command arrives (`empty` changes), so it observes again then.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `empty` is read through the ref's element, not here
+	useEffect(() => {
+		const el = detailRef.current;
+		if (!el) return;
+		const observer = new ResizeObserver(() =>
+			setShort(el.getBoundingClientRect().height < SHORT_VIEW_PX),
+		);
+		observer.observe(el);
+		return () => observer.disconnect();
+	}, [empty]);
 	const select = (id: string) => {
 		if (selectedId === undefined) setOwnSelection(id);
 		onSelectionChange?.(id);
 	};
 
-	if (commands.length === 0) {
+	if (empty) {
 		return (
 			<div
 				data-slot="commands-view"
@@ -299,9 +423,12 @@ export function CommandsView({
 	return (
 		<div
 			data-slot="commands-view"
-			className={cn("flex min-h-0 min-w-0", className)}
+			className={cn("relative flex min-h-0 min-w-0", className)}
 			{...props}
 		>
+			<span role="status" className="sr-only">
+				{announcement}
+			</span>
 			<div
 				data-slot="commands-master"
 				className="flex w-90 shrink-0 flex-col border-e border-border-default"
@@ -376,6 +503,7 @@ export function CommandsView({
 				</ListBox>
 			</div>
 			<div
+				ref={detailRef}
 				data-slot="commands-detail"
 				className="flex min-h-0 min-w-0 flex-1 flex-col"
 			>
@@ -391,18 +519,22 @@ export function CommandsView({
 								onStop={onStop}
 								isStopping={isStopping}
 								stopCaution={stopCaution}
+								stopRefusal={stopRefusal}
+								short={short}
 								onRevealFolder={onRevealFolder}
 								onCopyFolder={onCopyFolder}
 							/>
 						}
 						compactActions
 						lines={lines}
-						dropped={dropped}
+						dropped={outputKept ? dropped : 0}
+						droppedAsFirstLine
 						onCopy={onCopyOutput}
 						onClear={onClearOutput}
 						strings={{
 							copy: text.copyOutput,
 							clear: text.clearOutput,
+							...(outputKept ? {} : { empty: text.outputNotKept }),
 							...streamingListStrings,
 						}}
 						className="min-h-0 flex-1 rounded-none border-0"

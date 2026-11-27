@@ -17,7 +17,7 @@
 //   the box grows until the end is in view. The list's own scrolls (following, keeping place) never change it.
 //   While not following, lines evicted from the top of the buffer do not move what is in view.
 // - **Header.** The label, a note when earlier lines were not kept ("120 earlier lines not kept": Copy then copies
-//   less than the whole output), "Copy" (the selection inside the list if there is one, else every line held; a
+//   less than the whole output; `droppedAsFirstLine` makes it the list's first row instead, the Commands view's), "Copy" (the selection inside the list if there is one, else every line held; a
 //   callback: this package makes no clipboard call) and "Clear" (empties the view; the record stays).
 // - **A caller's header.** `headerStart` puts the caller's own content (the Commands view's command, state, folder
 //   and Stop) at the start of this header, in place of the visible label (which stays as the rows' name), so a view
@@ -89,6 +89,11 @@ export type StreamingListViewProps = Omit<
 	/** How many earlier lines were not kept (the buffer is bounded); a note in the header when more than none. */
 	dropped?: number;
 	/**
+	 * The note of earlier lines not kept is the list's first row (muted, like the app's own notes), not part of the
+	 * header: the output then reads as what it is, a log that begins late. Not copied; absent when none were dropped.
+	 */
+	droppedAsFirstLine?: boolean;
+	/**
 	 * Copies the text (escape sequences removed, one line per line); shows "Copy" when given. A promise it answers is
 	 * waited for: "copied" shows only once it resolves.
 	 */
@@ -113,15 +118,19 @@ const Row = memo(function Row({
 	text,
 	channel,
 	start,
+	note = false,
 }: {
 	text: string;
 	channel: StreamLine["channel"];
 	start: number;
+	/** The "earlier lines not kept" row, not a line of the output. */
+	note?: boolean;
 }) {
 	const segments = useMemo(() => parseAnsiLine(text), [text]);
 	return (
 		<div
 			data-slot="stream-row"
+			data-note={note ? "" : undefined}
 			className={cn(
 				"absolute top-0 left-0 h-5 w-max min-w-full px-edge mono-literal text-ui-sm leading-5 whitespace-pre",
 				channel === "info" ? "text-text-muted" : "text-text",
@@ -163,6 +172,7 @@ export function StreamingListView({
 	label,
 	lines,
 	dropped = 0,
+	droppedAsFirstLine = false,
 	onCopy,
 	onClear,
 	error,
@@ -179,13 +189,23 @@ export function StreamingListView({
 	const [showJump, setShowJump] = useState(false);
 	const [copied, setCopied] = useState(false);
 
+	// The note, when it is the first row: every line's row is one further down.
+	const note =
+		droppedAsFirstLine && dropped > 0
+			? fillString(dropped === 1 ? text.droppedOne : text.dropped, {
+					count: dropped.toLocaleString("en"),
+				})
+			: undefined;
+	const offset = note === undefined ? 0 : 1;
+
 	// Stable while the lines are: TanStack Virtual rebuilds its measurements when this function changes.
 	const getItemKey = useCallback(
-		(index: number) => lines[index]?.seq ?? index,
-		[lines],
+		(index: number) =>
+			index < offset ? "dropped-note" : (lines[index - offset]?.seq ?? index),
+		[lines, offset],
 	);
 	const virtualizer = useVirtualizer({
-		count: lines.length,
+		count: lines.length + offset,
 		getScrollElement: () => scrollRef.current,
 		estimateSize: () => STREAM_ROW_HEIGHT,
 		getItemKey,
@@ -214,10 +234,13 @@ export function StreamingListView({
 
 	// New lines: follow the end, or (not following) keep the rows in view still when lines leave the top.
 	const previousLines = useRef(lines);
+	const previousOffset = useRef(offset);
 	useLayoutEffect(() => {
 		const el = scrollRef.current;
 		const before = previousLines.current;
 		previousLines.current = lines;
+		const shifted = offset - previousOffset.current;
+		previousOffset.current = offset;
 		if (!el) return;
 		const first = lines[0]?.seq;
 		const firstBefore = before[0]?.seq;
@@ -232,14 +255,20 @@ export function StreamingListView({
 			scrollToEnd();
 			return;
 		}
-		if (first === undefined || before === lines) return;
+		if (first === undefined || before === lines) {
+			// Only the note came or went: the rows moved by its height, so keep the ones in view still.
+			if (shifted !== 0)
+				setTop(el, Math.max(0, el.scrollTop + shifted * STREAM_ROW_HEIGHT));
+			return;
+		}
 		// Lines are in seq order: those of the previous lines older than the new first one have gone.
 		let gone = 0;
 		while (gone < before.length && (before[gone]?.seq ?? first) < first)
 			gone += 1;
-		if (gone > 0)
-			setTop(el, Math.max(0, el.scrollTop - gone * STREAM_ROW_HEIGHT));
-	}, [lines, scrollToEnd, follow, setTop]);
+		const move = shifted - gone;
+		if (move !== 0)
+			setTop(el, Math.max(0, el.scrollTop + move * STREAM_ROW_HEIGHT));
+	}, [lines, offset, scrollToEnd, follow, setTop]);
 
 	const onScroll = () => {
 		const el = scrollRef.current;
@@ -359,7 +388,8 @@ export function StreamingListView({
 	};
 
 	const items = virtualizer.getVirtualItems();
-	const empty = lines.length === 0;
+	const noLines = lines.length === 0;
+	const empty = noLines && note === undefined;
 
 	return (
 		<div
@@ -391,7 +421,7 @@ export function StreamingListView({
 						{label}
 					</h3>
 					{headerStart}
-					{dropped > 0 ? (
+					{dropped > 0 && !droppedAsFirstLine ? (
 						<span
 							data-slot="stream-dropped"
 							className="min-w-0 truncate text-ui-sm text-text-muted"
@@ -414,7 +444,7 @@ export function StreamingListView({
 										<IconCopy aria-hidden="true" />
 									)
 								}
-								isDisabled={empty}
+								isDisabled={noLines}
 								onPress={copy}
 							/>
 						</Tooltip>
@@ -428,7 +458,7 @@ export function StreamingListView({
 									<IconCopy aria-hidden="true" />
 								)
 							}
-							isDisabled={empty}
+							isDisabled={noLines}
 							onPress={copy}
 						>
 							{text.copy}
@@ -441,7 +471,7 @@ export function StreamingListView({
 							<IconButton
 								aria-label={text.clear}
 								icon={<IconEraser aria-hidden="true" />}
-								isDisabled={empty}
+								isDisabled={noLines}
 								onPress={onClear}
 							/>
 						</Tooltip>
@@ -449,7 +479,7 @@ export function StreamingListView({
 						<Button
 							variant="ghost"
 							icon={<IconEraser aria-hidden="true" />}
-							isDisabled={empty}
+							isDisabled={noLines}
 							onPress={onClear}
 						>
 							{text.clear}
@@ -485,7 +515,17 @@ export function StreamingListView({
 							style={{ height: virtualizer.getTotalSize() }}
 						>
 							{items.map((item) => {
-								const line = lines[item.index];
+								if (note !== undefined && item.index === 0)
+									return (
+										<Row
+											key={item.key}
+											text={note}
+											channel="info"
+											start={item.start}
+											note
+										/>
+									);
+								const line = lines[item.index - offset];
 								if (!line) return null;
 								return (
 									<Row
