@@ -7,6 +7,7 @@
 import { aboutFeature } from "../features/about/manifest";
 import { canvasFeature } from "../features/canvas/manifest";
 import { codeFeature } from "../features/code/manifest";
+import { commandsFeature } from "../features/commands/manifest";
 import { configFeature } from "../features/config/manifest";
 import { deployFeature } from "../features/deploy/manifest";
 import { statusFeature } from "../features/status/manifest";
@@ -25,4 +26,5 @@ export const features: readonly FeatureManifest[] = [
 	...(__STUDIO_DEV__ ? [aboutFeature] : []),
 	welcomeFeature,
 	statusFeature,
+	commandsFeature,
 ];

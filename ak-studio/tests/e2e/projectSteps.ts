@@ -16,6 +16,21 @@ export const shellTabs = (page: Page) =>
 	page.getByRole("tablist", { name: "Project views" });
 
 /**
+ * Opens `name` from Welcome's recent list (the row's name, "Open {name}"), with no folder dialog, and waits for the
+ * shell with the project in the project switcher.
+ */
+export async function openRecentProject(
+	page: Page,
+	name: FixtureName,
+): Promise<void> {
+	await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+	await expect(shellTabs(page)).toBeVisible({ timeout: OPEN_TIMEOUT });
+	await expect(
+		page.getByRole("banner").getByRole("button", { name, exact: true }),
+	).toBeVisible();
+}
+
+/**
  * Presses "Open folder" on Welcome and waits for the shell, with the project `name` in the project switcher. The
  * folder dialog must already have its answer (the browser's mock always answers support-triage).
  */

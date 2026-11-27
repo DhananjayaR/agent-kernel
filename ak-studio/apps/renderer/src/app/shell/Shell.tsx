@@ -34,8 +34,6 @@ import {
 	Popover,
 	ProjectSwitcher,
 	RunControl,
-	SettingsButton,
-	SettingsModal,
 	StatusBar,
 	ToastRegion,
 } from "@ak-studio/ui";
@@ -62,14 +60,11 @@ import {
 	reportCommandFailure,
 } from "../../shared/patterns/failureNotice";
 import { useCurrentProject } from "../../shared/project/currentProject";
-import {
-	cacheStoredLayout,
-	cacheStoredTheme,
-	useAppInfo,
-} from "../../shared/queries";
+import { cacheStoredLayout, useAppInfo } from "../../shared/queries";
 import { useStudioMutation } from "../../shared/query/hooks";
 import { registry } from "../registry";
 import { useWindowChrome } from "../windowChrome";
+import { AppSettings } from "./AppSettings";
 import { OPEN_COMMAND_PALETTE, OPEN_FOLDER } from "./manifest";
 import { PanelEmptyState } from "./PanelEmptyState";
 import { pathOfTab, tabFromPath } from "./routes";
@@ -137,7 +132,6 @@ function LoadedShell({
 		info?.layout ?? DEFAULT_SHELL_LAYOUT,
 	);
 	const [panelTab, setPanelTab] = useState<BottomPanelTabId>("problems");
-	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [toasts] = useState(createToastQueue);
 
@@ -150,9 +144,6 @@ function LoadedShell({
 				title: shellStrings.layoutNotSaved.title,
 				description: shellStrings.layoutNotSaved.description,
 			}),
-	});
-	const saveTheme = useStudioMutation("app.setTheme", {
-		onSuccess: (stored) => cacheStoredTheme(queryClient, stored),
 	});
 
 	const rememberPanel = (bottomPanel: BottomPanelLayout) => {
@@ -251,13 +242,7 @@ function LoadedShell({
 								{shellStrings.buildWithAI.description}
 							</p>
 						</Popover>
-						<SettingsButton
-							onPress={() => {
-								// A failure from an earlier visit is not shown again.
-								saveTheme.reset();
-								setSettingsOpen(true);
-							}}
-						/>
+						<AppSettings theme={theme} />
 					</>
 				}
 				bottomPanel={
@@ -304,20 +289,6 @@ function LoadedShell({
 				) : null}
 				<Outlet />
 			</DesktopShell>
-			<SettingsModal
-				isOpen={settingsOpen}
-				onOpenChange={setSettingsOpen}
-				theme={theme}
-				onThemeChange={(next) => saveTheme.mutate({ theme: next })}
-				error={
-					saveTheme.isError
-						? {
-								title: describeError(saveTheme.error),
-								description: shellStrings.themeNotSaved,
-							}
-						: undefined
-				}
-			/>
 			<CommandPalette
 				isOpen={paletteOpen}
 				onOpenChange={setPaletteOpen}

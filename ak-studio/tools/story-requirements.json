@@ -260,7 +260,11 @@
 	],
 	"coveredBy": {
 		"packages/ui/src/components/bottom-panel.tsx": "packages/ui/src/components/desktop-shell.stories.tsx",
-		"packages/ui/src/components/project-switcher.tsx": "packages/ui/src/components/top-bar-controls.stories.tsx"
+		"packages/ui/src/components/project-switcher.tsx": "packages/ui/src/components/top-bar-controls.stories.tsx",
+		"apps/renderer/src/features/welcome/screens/WelcomeScreen.tsx": "apps/renderer/src/app/Welcome.stories.tsx",
+		"apps/renderer/src/features/welcome/components/NotAProjectModal.tsx": "apps/renderer/src/app/Welcome.stories.tsx",
+		"apps/renderer/src/features/welcome/components/RecentList.tsx": "apps/renderer/src/app/Welcome.stories.tsx",
+		"apps/renderer/src/features/welcome/components/ToolchainSection.tsx": "apps/renderer/src/app/Welcome.stories.tsx"
 	},
 	"exempt": {
 		"packages/ui/src/components/field.tsx": "Internal parts (label, help and error text) of Input, Textarea, Select and Combobox, not exported from the package; shown through those components' stories.",

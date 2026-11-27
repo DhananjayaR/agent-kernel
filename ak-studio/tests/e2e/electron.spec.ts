@@ -44,7 +44,11 @@ import {
 	STEP_TIMEOUT,
 	section,
 } from "./aboutSteps";
-import { type FixtureName, openFixtureProject } from "./projectSteps";
+import {
+	type FixtureName,
+	openFixtureProject,
+	openRecentProject,
+} from "./projectSteps";
 
 /** Main's test hooks (apps/desktop/src/main/index.ts, StudioTestHooks). */
 interface StudioTestHooks {
@@ -984,6 +988,8 @@ test("killing the app mid-job shows the job as interrupted on the next launch; D
 
 		await withStudio(
 			async ({ page }) => {
+				// Reopened from Welcome's recent list: the same folder, no folder dialog.
+				await openRecentProject(page, "support-triage");
 				await openAbout(page);
 				const notice = page
 					.locator('[data-slot="inline-banner"]')
@@ -998,9 +1004,7 @@ test("killing the app mid-job shows the job as interrupted on the next launch; D
 				await expect(notice).toBeHidden();
 				await expect.poll(() => jobRecords(dir)).toEqual([]);
 			},
-			// After the relaunch the same project is opened again (the same folder; Welcome has only "Open folder"
-			// until Task 13 adds its recent list).
-			{ userDataDir: dir, projectsDir },
+			{ userDataDir: dir, projectsDir, open: false },
 		);
 	});
 });

@@ -10,12 +10,13 @@
 // records and lists the new one's (useCommandStoreProject), and app commands see its id (useBindCurrentProject).
 //
 // The bare layout binds `shell.showCommands` (P2 Task 12): on Welcome it opens the Commands view in a wide dialog
-// (Modal size "xl"), filtered to the job it names; the `commandsPanel` slot fills it, the Commands empty state until
-// a feature does.
+// (Modal size "xl"), filtered to the job it names; the `commandsPanel` slot fills it (the commands feature's connected
+// view), the Commands empty state when no feature does. Its top bar has the app's settings control (P2 Task 13: the
+// header's settings control on Welcome opens P1a's settings dialog), as the shell's has.
 import type { ProjectId } from "@ak-studio/contract";
 import { InlineBanner, Modal, ProjectSwitcher, TopBar } from "@ak-studio/ui";
 import { Navigate, Outlet, useRouterState } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { isStudioFailure } from "../shared/bridge/client";
 import { CatalogProvider } from "../shared/capability/capability";
 import type { FeatureSlots } from "../shared/commands/feature";
@@ -30,6 +31,7 @@ import {
 } from "../shared/project/currentProject";
 import { useAppInfo } from "../shared/queries";
 import { registry } from "./registry";
+import { AppSettings } from "./shell/AppSettings";
 import { PanelEmptyState } from "./shell/PanelEmptyState";
 import { Shell } from "./shell/Shell";
 import { useBindShellActions } from "./shell/shellActions";
@@ -75,10 +77,16 @@ export interface BareLayoutProps {
 	error: unknown;
 	/** The features' slots (default: the registry's); a test passes its own. */
 	slots?: Readonly<FeatureSlots>;
+	/** The bare route's screen (default: the router's outlet); a story passes Welcome itself. */
+	children?: ReactNode;
 }
 
 /** The layout of a bare route (Welcome): the window's top bar, the route, and the Commands dialog. */
-export function BareLayout({ error, slots = registry.slots }: BareLayoutProps) {
+export function BareLayout({
+	error,
+	slots = registry.slots,
+	children,
+}: BareLayoutProps) {
 	const info = useAppInfo();
 	const chrome = useWindowChrome(info.data?.platform);
 	const [commandsOpen, setCommandsOpen] = useState(false);
@@ -97,6 +105,7 @@ export function BareLayout({ error, slots = registry.slots }: BareLayoutProps) {
 			<TopBar
 				project={<ProjectSwitcher />}
 				tabs={null}
+				actions={<AppSettings theme={info.data?.theme ?? "system"} />}
 				leadingInset={chrome.leadingInset}
 				windowControls={chrome.windowControls}
 			/>
@@ -113,7 +122,7 @@ export function BareLayout({ error, slots = registry.slots }: BareLayoutProps) {
 						</InlineBanner>
 					</div>
 				) : null}
-				<Outlet />
+				{children ?? <Outlet />}
 			</main>
 			<Modal
 				isOpen={commandsOpen}

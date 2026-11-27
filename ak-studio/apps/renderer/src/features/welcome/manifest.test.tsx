@@ -1,10 +1,8 @@
 // The Welcome feature's manifest: its id, its bare route (outside the shell, shown with no project open; P2 ruling
-// 20), the job kinds it owns, and the screen that route mounts: until Task 13, its title and one "Open folder" button,
-// which asks for a folder and opens it with the `project.open` job.
-import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+// 20), the job kinds it owns (the toolchain check and opening a folder), and the screen that route mounts. The
+// screen's behaviour is WelcomeScreen.test.tsx's.
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { MockBackend } from "../../shared/bridge/mockTransport";
 import { MockApp } from "../../test/MockApp";
 import { welcomeFeature } from "./manifest";
 import { welcomeStrings } from "./strings";
@@ -12,42 +10,32 @@ import { welcomeStrings } from "./strings";
 describe("welcomeFeature", () => {
 	it("mounts its screen on a bare route at /welcome, and owns the toolchain check and opening a folder", () => {
 		expect(welcomeFeature.id).toBe("welcome");
+		expect(welcomeFeature.title).toBe(welcomeStrings.title);
 		expect(welcomeFeature.routes).toEqual([
 			expect.objectContaining({ path: "/welcome", layout: "bare" }),
 		]);
 		expect(welcomeFeature.jobs).toEqual(["toolchain.detect", "project.open"]);
+		expect(welcomeFeature.tab).toBeUndefined();
 	});
 
-	it("shows its title, and Open folder opens the folder chosen with project.open", async () => {
-		const route = welcomeFeature.routes?.[0];
-		if (!route) throw new Error("no route");
-		const Screen = route.component;
-		let backend: MockBackend | undefined;
+	it("the route's screen leads with Open a project and Open folder", async () => {
+		const Screen = welcomeFeature.routes?.[0]?.component;
+		if (!Screen) throw new Error("no route");
 		render(
-			<MockApp
-				options={{ project: null }}
-				onReady={(made) => {
-					backend = made;
-				}}
-			>
+			<MockApp options={{ project: null }}>
 				<Screen />
 			</MockApp>,
 		);
-		expect((await screen.findByRole("heading", { level: 2 })).textContent).toBe(
-			welcomeStrings.title,
-		);
-		await userEvent.click(
+		expect(
+			(
+				await screen.findByRole("heading", {
+					level: 2,
+					name: welcomeStrings.heading,
+				})
+			).textContent,
+		).toBe(welcomeStrings.heading);
+		expect(
 			screen.getByRole("button", { name: welcomeStrings.openFolder }),
-		);
-		await waitFor(() =>
-			expect(backend?.jobs.list().map((job) => [job.kind, job.state])).toEqual([
-				["project.open", "succeeded"],
-			]),
-		);
-		const { project } = (await backend?.transport.request(
-			"project.current",
-			{},
-		)) ?? { project: undefined };
-		expect(project?.name).toBe("support-triage");
+		).toBeTruthy();
 	});
 });

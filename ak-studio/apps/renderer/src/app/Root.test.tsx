@@ -69,7 +69,9 @@ describe("Root, with no project open", () => {
 		await user.click(await openFolder());
 		expect(await shellTabs()).toBeTruthy();
 		await waitFor(() => expect(window.location.hash).toBe("#/canvas"));
+		// Welcome checked the toolchain when it first showed.
 		expect(backend.jobs.list().map((job) => job.kind)).toEqual([
+			"toolchain.detect",
 			"project.open",
 		]);
 		expect(screen.getByText("support-triage")).toBeTruthy();
@@ -80,11 +82,41 @@ describe("Root, with no project open", () => {
 		await openFolder();
 		await act(() => runCommand("shell.showCommands", { jobId: "job-3" }));
 		const dialog = await screen.findByRole("dialog", { name: "Commands" });
-		expect(within(dialog).getByText("No commands yet")).toBeTruthy();
+		// The commands feature's connected view, filtered to a job that ran nothing.
+		expect(
+			within(dialog).getByText("No commands for this job yet"),
+		).toBeTruthy();
 		expect(useCommandStore.getState().jobFilter).toBe("job-3");
 		// The shell's other commands are not offered here.
 		await act(() => runCommand("shell.toggleBottomPanel"));
 		expect(screen.queryByRole("button", { name: "Hide the panel" })).toBeNull();
+	});
+});
+
+describe("Welcome in the bare layout", () => {
+	it("Show commands on the toolchain card opens the Commands dialog filtered to the check, listing its commands", async () => {
+		const { backend, user } = renderApp({ clock: new FakeClock() });
+		await waitFor(() =>
+			expect(
+				backend.jobs
+					.list()
+					.some(
+						(job) =>
+							job.kind === "toolchain.detect" && job.state === "succeeded",
+					),
+			).toBe(true),
+		);
+		const card = (
+			await screen.findByRole("heading", { name: "This computer" })
+		).closest("[data-slot=toolchain-card]") as HTMLElement;
+		await user.click(
+			within(card).getByRole("button", { name: "Show commands" }),
+		);
+		const dialog = await screen.findByRole("dialog", { name: "Commands" });
+		expect(within(dialog).getByText("Job: Check the toolchain")).toBeTruthy();
+		expect(
+			within(dialog).getByRole("option", { name: /uv --version/ }),
+		).toBeTruthy();
 	});
 });
 
@@ -102,6 +134,33 @@ describe("BareLayout", () => {
 		await act(() => runCommand("shell.showCommands"));
 		const dialog = await screen.findByRole("dialog", { name: "Commands" });
 		expect(within(dialog).getByText("The commands slot")).toBeTruthy();
+	});
+});
+
+describe("BareLayout's settings control", () => {
+	it("opens the settings dialog from the top bar, and a theme chosen there is saved", async () => {
+		let backend: MockBackend | undefined;
+		render(
+			<MockApp
+				options={{ project: null }}
+				onReady={(made) => {
+					backend = made;
+				}}
+			>
+				<BareLayout error={null} slots={{}} />
+			</MockApp>,
+		);
+		const banner = await screen.findByRole("banner");
+		await userEvent.click(
+			within(banner).getByRole("button", { name: "Settings" }),
+		);
+		const dialog = await screen.findByRole("dialog", { name: "Settings" });
+		await userEvent.click(within(dialog).getByRole("radio", { name: "Light" }));
+		await waitFor(async () =>
+			expect((await backend?.transport.request("app.info", {}))?.theme).toBe(
+				"light",
+			),
+		);
 	});
 });
 
