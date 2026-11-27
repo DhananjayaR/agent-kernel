@@ -52,6 +52,7 @@ function deps() {
 		projectFs: (root: string) => new FakeProjectFs(root),
 		watcher: new FakeWatcher(),
 		recent: new InMemoryRecentStore(),
+		log,
 		home: "/home/studio",
 		toolPath,
 		commandRunner,

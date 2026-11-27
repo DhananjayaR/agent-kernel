@@ -6,8 +6,9 @@
 //
 // Detection only reads, through the folder's ProjectFs: it never runs a process and never writes. It reads the top
 // level only, `pyproject.toml` and at most MAX_MODULE_FILES top-level Python files in name order, and never a file
-// over MAX_MODULE_BYTES (its size is asked first). A file it may not read, or that went away while it looked, is
-// skipped. A folder that is not there fails with `project.notFound`; one it may not list with `project.unreadable`.
+// over MAX_MODULE_BYTES (its size is asked first). A file it may not read, that went away while it looked, or that
+// is a link leading outside the folder is skipped. A folder that is not there fails with `project.notFound`; one it
+// may not list with `project.unreadable`.
 //
 // The dependency is found by text, not by a TOML parser (smol-toml arrives with KernelService in P2 Task 9): a
 // quoted requirement whose name is `agentkernel` (case-insensitive, as Python package names are), anywhere a list
@@ -158,7 +159,8 @@ async function listRoot(fs: ProjectFs): Promise<FsEntry[]> {
 
 /**
  * A top-level file's text, or undefined when it is over MAX_MODULE_BYTES (asked before it is read, and checked
- * again after, in case it grew), cannot be read, or went away.
+ * again after, in case it grew), cannot be read, went away, or is a link that leads outside the folder (the port
+ * refuses it, so nothing outside is read).
  */
 async function readBounded(
 	fs: ProjectFs,
@@ -177,7 +179,11 @@ async function readBounded(
 		return content;
 	} catch (err) {
 		if (err instanceof UnreadablePathError) return undefined;
-		if (isStudioFailure(err) && err.error.code === ERROR_CODES.fileNotFound) {
+		if (
+			isStudioFailure(err) &&
+			(err.error.code === ERROR_CODES.fileNotFound ||
+				err.error.code === ERROR_CODES.fileOutsideProject)
+		) {
 			return undefined;
 		}
 		throw err;

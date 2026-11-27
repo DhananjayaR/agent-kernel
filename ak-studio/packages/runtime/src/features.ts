@@ -10,6 +10,7 @@ import { AboutService } from "./about/AboutService";
 import type { CommandRunner } from "./commands/CommandRunner";
 import { CommandsService } from "./commands/CommandsService";
 import type { EventBus } from "./events";
+import type { Log } from "./host";
 import type { JobService } from "./jobs";
 import type { Clock } from "./ports/clock";
 import type { ProjectFs } from "./ports/projectFs";
@@ -57,6 +58,8 @@ export interface FeatureDeps {
 	readonly events: EventBus;
 	readonly scopes: ProjectScopes;
 	readonly masker: SecretMasker;
+	/** Where a service reports a failure it carries on from (a recent-list write); masked by createCore. */
+	readonly log: Log;
 }
 
 /** A feature's runtime service: one class per feature, registering a handler for each of its operations. */

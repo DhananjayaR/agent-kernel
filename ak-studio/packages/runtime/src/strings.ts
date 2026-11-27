@@ -26,6 +26,8 @@ export const strings = {
 		"This answer is for a question the job is no longer asking. Answer its current question.",
 	jobNotCancellable:
 		"This job cannot be cancelled safely. Wait for it to finish.",
+	jobFinishing:
+		"This job is finishing and can no longer be cancelled. Wait a moment for it to end.",
 	confirmApprove: "Approve",
 	confirmDeny: "Deny",
 	jobAnswerInvalid:

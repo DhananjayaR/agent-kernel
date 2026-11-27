@@ -6,10 +6,11 @@
 // detectProject what it is (reads only; never a process, never a write). A folder that is not an OAK project
 // answers `notAProject` and changes nothing. "Finding the OAK version" opens the new project's scope with that same
 // ProjectFs and calls the version seam (`resolveVersion`, P2 Task 9's KernelService.resolve; a no-op until then).
-// Only once both steps are done is the project that was open closed (its scope disposed, its recorded commands
-// dropped), the new one made current, its recent entry written and `domain.changed` announced for `project`. So a
-// cancel or a failure in either step opens nothing and leaves the open project as it was (a scope opened for step
-// 2 is closed again). Opening the project that is already open keeps its scope (its jobs and sessions run on), runs
+// Only once both steps are done does the job commit (its point of no return: `job.cancel` is refused from there).
+// Then the project that was open is closed (its scope disposed, its recorded commands dropped), the new one made
+// current, its recent entry written (best effort: a failed write is logged, never a failed open) and
+// `domain.changed` announced for `project`. So a cancel or a failure in either step opens nothing and leaves the
+// open project as it was (a scope opened for step 2 is closed again). Opening the project that is already open keeps its scope (its jobs and sessions run on), runs
 // step 2 again and moves it to the top of the recent list.
 //
 // The recent list lives in the RecentStore port (the app's data folder; never the project): most recently opened
@@ -148,7 +149,11 @@ export class ProjectService implements FeatureService {
 		if (!reopening) scopes.open(project.id, { root, fs });
 		try {
 			await this.#resolveVersion(project.id, ctx);
-			if (ctx.signal.aborted) ctx.cancel();
+			// P2 Task 10's "close this project while jobs run?" prompt goes here, before the point of no return: a
+			// "no" ends the job cancelled with the new scope closed again, as a cancel does.
+			// The point of no return: a job cancelled before it throws here, and from here `job.cancel` is refused,
+			// so the switch below is never left half done.
+			ctx.commit();
 		} catch (err) {
 			if (!reopening) await scopes.close(project.id);
 			throw err;
@@ -156,14 +161,21 @@ export class ProjectService implements FeatureService {
 
 		if (previous && !reopening) await this.#close(previous.id);
 		this.#current = project;
-		await this.#updateRecent((entries) =>
-			withOpened(entries, {
-				root,
-				name: project.name,
-				lastOpenedAt: this.#deps.clock.now(),
-				frameworks: [],
-			}),
-		);
+		// Best effort: the project is open whatever happens to its entry in the list.
+		try {
+			await this.#updateRecent((entries) =>
+				withOpened(entries, {
+					root,
+					name: project.name,
+					lastOpenedAt: this.#deps.clock.now(),
+					frameworks: [],
+				}),
+			);
+		} catch (err) {
+			this.#deps.log(
+				`could not write the recent-projects list after opening ${project.name}: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		}
 		events.emit({ type: "domain.changed", domain: "project" });
 		return { outcome: "opened", project: { ...project } };
 	}

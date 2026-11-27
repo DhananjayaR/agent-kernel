@@ -5,7 +5,7 @@
 import { ERROR_CODES, StudioFailure } from "@ak-studio/contract";
 import { describe, expect, it } from "vitest";
 import { FakeProjectFs } from "../ports/fakes";
-import type { ProjectFs } from "../ports/projectFs";
+import { outsideProject, type ProjectFs } from "../ports/projectFs";
 import {
 	dependsOnAgentkernel,
 	detectProject,
@@ -181,6 +181,25 @@ describe("detectProject", () => {
 		});
 		fs.setUnreadable("a.py");
 		expect(await detectProject(fs)).toEqual({
+			kind: "oak",
+			signal: "configAndModule",
+		});
+	});
+
+	it("skips a file the port refuses as outside the folder (a link out), and keeps looking", async () => {
+		const fs = folder({
+			"config.yaml": CONFIG,
+			"a.py": "import agentkernel\n",
+			"b.py": "import agentkernel\n",
+		});
+		const linkedOut: ProjectFs = {
+			...counting(fs).fs,
+			stat: async (path) => {
+				if (path === "a.py") throw outsideProject(path);
+				return fs.stat(path);
+			},
+		};
+		expect(await detectProject(linkedOut)).toEqual({
 			kind: "oak",
 			signal: "configAndModule",
 		});

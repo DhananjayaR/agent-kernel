@@ -91,6 +91,14 @@ export interface JobContext {
 	 * still ends `cancelled` once it returns: its signal is aborted, and what it returns is dropped.
 	 */
 	cancel(): never;
+	/**
+	 * The point of no return: from here the runner finishes what it started (a switch that must not be left half
+	 * done). After it, `job.cancel` is refused with `job.notCancellable` (the job is finishing) and the job is
+	 * announced as not cancellable. If the job was already cancelled, it throws the cancel instead, so the runner
+	 * stops before it changes anything. Quit and project close (`cancelAll`) still abort the signal; the runner
+	 * itself may still `cancel()`.
+	 */
+	commit(): void;
 	/** The job's output stream (read with `stream.read`); masked by StreamHub. Ignored once the job has ended. */
 	readonly stream: { write(channel: StreamChannel, text: string): void };
 	/** Notes a CommandRunner record behind the job; it is also written to the job's crash record. */
@@ -193,6 +201,8 @@ interface Entry {
 	started: boolean;
 	startedAt: number;
 	ended: boolean;
+	/** The runner called `ctx.commit()`: `job.cancel` is refused from then on. */
+	committed: boolean;
 	/** Resolves once the job has ended and its record's end is written. */
 	done: Promise<void>;
 	markDone: () => void;
@@ -333,7 +343,9 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 		if (!entry.job.cancellable) {
 			throw new StudioFailure({
 				code: ERROR_CODES.jobNotCancellable,
-				message: strings.jobNotCancellable,
+				message: entry.committed
+					? strings.jobFinishing
+					: strings.jobNotCancellable,
 				detail: jobId,
 			});
 		}
@@ -409,6 +421,7 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 			started: false,
 			startedAt: 0,
 			ended: false,
+			committed: false,
 			done,
 			markDone,
 		};
@@ -526,6 +539,13 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 			cancel: () => {
 				this.#cancel(entry);
 				throw new RunnerCancelled();
+			},
+			commit: () => {
+				if (entry.controller.signal.aborted) throw new RunnerCancelled();
+				if (entry.committed || entry.ended) return;
+				entry.committed = true;
+				job.cancellable = false;
+				this.#emit(entry);
 			},
 			stream: {
 				write: (channel, text) => {

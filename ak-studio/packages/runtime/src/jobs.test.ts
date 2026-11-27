@@ -1639,6 +1639,63 @@ describe("JobService: cancel by id", () => {
 	});
 });
 
+describe("JobService: commit, the point of no return", () => {
+	it("refuses job.cancel once the runner has committed, saying the job is finishing, and the job then succeeds", async () => {
+		const s = setup();
+		const { runner, calls } = parked();
+		s.jobs.define("t.demo", runner);
+		serve(s);
+		const jobId = await start(s, "t.demo");
+		calls[0]?.ctx.commit();
+		const refused = await s.registry.request("job.cancel", { jobId });
+		expect(refused).toEqual({
+			ok: false,
+			error: {
+				code: ERROR_CODES.jobNotCancellable,
+				message: strings.jobFinishing,
+				detail: jobId,
+			},
+		});
+		expect(calls[0]?.ctx.signal.aborted).toBe(false);
+		calls[0]?.finish.resolve({ total: 3 });
+		await settle();
+		expect(current(s, jobId)).toMatchObject({
+			state: "succeeded",
+			result: { total: 3 },
+		});
+	});
+
+	it("announces the committed job as not cancellable", async () => {
+		const s = setup();
+		const { runner, calls } = parked();
+		s.jobs.define("t.demo", runner);
+		serve(s);
+		const jobId = await start(s, "t.demo");
+		expect(current(s, jobId)?.cancellable).toBe(true);
+		calls[0]?.ctx.commit();
+		await settle();
+		expect(current(s, jobId)?.cancellable).toBe(false);
+		const last = s.emitted
+			.filter((e) => e.type === "job.updated" && e.job.id === jobId)
+			.at(-1);
+		expect(last).toMatchObject({ job: { cancellable: false } });
+	});
+
+	it("throws the cancel when the job was cancelled before commit, so the runner stops and the job ends cancelled", async () => {
+		const s = setup();
+		const { runner, calls } = parked();
+		s.jobs.define("t.demo", runner);
+		serve(s);
+		const jobId = await start(s, "t.demo");
+		expect(s.jobs.cancel(jobId)).toBe(true);
+		const ctx = calls[0]?.ctx as JobContext;
+		expect(() => ctx.commit()).toThrow();
+		calls[0]?.finish.resolve({ total: 0 });
+		await settle();
+		expect(current(s, jobId)?.state).toBe("cancelled");
+	});
+});
+
 describe("JobService: masking what it announces (ruling 8)", () => {
 	it("masks the progress label, the request's words and the result's strings in every event and in the list", async () => {
 		const s = setup();

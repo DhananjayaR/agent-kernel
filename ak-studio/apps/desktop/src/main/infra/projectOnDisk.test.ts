@@ -7,6 +7,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -79,6 +80,47 @@ describe("detectProject on disk", () => {
 		expect(
 			await failureOf(detectProject(new NodeProjectFs(join(base, "file.txt")))),
 		).toMatchObject({ code: ERROR_CODES.projectNotFound });
+	});
+
+	it("skips a top-level link that leads outside the folder, reads nothing outside, and answers by the other signals", async () => {
+		const base = tempFolder();
+		const outside = join(base, "outside");
+		mkdirSync(outside);
+		writeFileSync(join(outside, "x.py"), "import agentkernel\n");
+		writeFileSync(
+			join(outside, "pyproject.toml"),
+			'[project]\ndependencies = ["agentkernel>=0.10"]\n',
+		);
+
+		// A linked module: the third signal reads the remaining one.
+		const modules = join(base, "modules");
+		mkdirSync(modules);
+		writeFileSync(join(modules, "config.yaml"), "execution: {}\n");
+		symlinkSync(join(outside, "x.py"), join(modules, "x.py"));
+		writeFileSync(join(modules, "y.py"), "from agentkernel import Agent\n");
+		expect(await detectProject(new NodeProjectFs(modules))).toEqual({
+			kind: "oak",
+			signal: "configAndModule",
+		});
+		// Only the link: nothing outside is read, so no signal; it is still a Python project.
+		rmSync(join(modules, "y.py"));
+		expect(await detectProject(new NodeProjectFs(modules))).toEqual({
+			kind: "python",
+		});
+
+		// A linked pyproject.toml: the second signal answers.
+		const linkedPyproject = join(base, "linked-pyproject");
+		mkdirSync(linkedPyproject);
+		symlinkSync(
+			join(outside, "pyproject.toml"),
+			join(linkedPyproject, "pyproject.toml"),
+		);
+		writeFileSync(join(linkedPyproject, "config.yaml"), "execution: {}\n");
+		writeFileSync(join(linkedPyproject, "app.py"), "");
+		expect(await detectProject(new NodeProjectFs(linkedPyproject))).toEqual({
+			kind: "oak",
+			signal: "configAndApp",
+		});
 	});
 
 	it.skipIf(process.getuid?.() === 0)(

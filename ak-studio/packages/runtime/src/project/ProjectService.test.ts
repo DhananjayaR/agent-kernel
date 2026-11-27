@@ -26,7 +26,7 @@ import {
 	InMemoryJobRecordStore,
 	InMemoryRecentStore,
 } from "../ports/fakes";
-import type { RecentEntry } from "../ports/recentStore";
+import type { RecentEntry, RecentStore } from "../ports/recentStore";
 import { ServiceRegistry } from "../registry";
 import { ProjectScopes } from "../scope";
 import { SecretMasker } from "../secrets";
@@ -45,6 +45,8 @@ interface ServeOptions {
 	folders?: Record<string, Record<string, string>>;
 	/** The recent list's storage; share one between two `serve()` calls to model a restart. */
 	recent?: { entries: RecentEntry[] };
+	/** A RecentStore of the test's own (one whose write fails, say), in place of the in-memory one. */
+	recentStore?: RecentStore;
 	/** The Task 9 seam's double (default: NO_VERSION_RESOLVER). */
 	resolveVersion?: ResolveVersion;
 	/** Builds a folder's FakeProjectFs (a subclass that holds a read open, say). */
@@ -104,7 +106,8 @@ function serve(options: ServeOptions = {}) {
 			app: { version: "1.2.3", platform: "linux" },
 			clock,
 			projectFs,
-			recent: new InMemoryRecentStore(recentData),
+			recent: options.recentStore ?? new InMemoryRecentStore(recentData),
+			log,
 			watcher: new FakeWatcher(),
 			home: "/home/studio",
 			toolPath,
@@ -201,6 +204,7 @@ function serve(options: ServeOptions = {}) {
 		projectFs,
 		recentData,
 		service,
+		log,
 		/** Starts `project.open` and runs it to `state`; answers the job. */
 		openTo: async (path: string, state: Job["state"] = "succeeded") => {
 			const started = await registry.request("project.open", { path });
@@ -263,8 +267,6 @@ describe("ProjectService", () => {
 		await clock.advance(5000);
 		const emit = vi.spyOn(events, "emit");
 		const job = await openTo(ALPHA);
-		// The job ends before runUntil moves the clock again, so the entry's time is now.
-		expect(clock.now()).toBeGreaterThanOrEqual(5000);
 		const id = await projectIdOf(ALPHA);
 		const project = { id, root: ALPHA, name: "alpha", signal: "dependency" };
 		expect(job.result).toEqual({ outcome: "opened", project });
@@ -282,13 +284,20 @@ describe("ProjectService", () => {
 					{
 						root: ALPHA,
 						name: "alpha",
-						lastOpenedAt: clock.now(),
+						lastOpenedAt: expect.any(Number),
 						frameworks: [],
 						missing: false,
 					},
 				],
 			},
 		});
+		// Written on the clock while the job ran: not before it started, not after it ended.
+		const recent = (await registry.request("project.recent", {})) as {
+			value: { projects: { lastOpenedAt: number }[] };
+		};
+		const at = recent.value.projects[0]?.lastOpenedAt ?? -1;
+		expect(at).toBeGreaterThanOrEqual(5000);
+		expect(at).toBeLessThanOrEqual(clock.now());
 		expect(emit).toHaveBeenCalledWith({
 			type: "domain.changed",
 			domain: "project",
@@ -634,6 +643,59 @@ describe("ProjectService", () => {
 		expect(s.scopes.get(await projectIdOf(BETA))).toBeUndefined();
 		expect(await s.registry.request("project.current", {})).toMatchObject({
 			value: { project: { root: ALPHA } },
+		});
+	});
+
+	it("keeps the open when the recent list cannot be written: the failure is logged and the change still announced", async () => {
+		const failing: RecentStore = {
+			read: async () => [],
+			write: async () => {
+				throw new Error("disk full at /work/secret-sk-123");
+			},
+		};
+		const s = serve({ folders: { [ALPHA]: OAK }, recentStore: failing });
+		const emit = vi.spyOn(s.events, "emit");
+		const job = await s.openTo(ALPHA);
+		expect(job.result).toMatchObject({ outcome: "opened" });
+		expect(await s.registry.request("project.current", {})).toMatchObject({
+			value: { project: { root: ALPHA } },
+		});
+		expect(emit).toHaveBeenCalledWith({
+			type: "domain.changed",
+			domain: "project",
+		});
+		expect(s.log).toHaveBeenCalledWith(expect.stringContaining("disk full"));
+	});
+
+	it("refuses a cancel that lands while the previous project closes: the open has committed and succeeds", async () => {
+		const s = serve({ folders: { [ALPHA]: OAK, [BETA]: OAK } });
+		await s.openTo(ALPHA);
+		const alpha = await projectIdOf(ALPHA);
+		let release: () => void = () => {};
+		const closing = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let disposing = false;
+		s.scopes.get(alpha)?.onDispose(async () => {
+			disposing = true;
+			await closing;
+		});
+		const started = await s.registry.request("project.open", { path: BETA });
+		const { jobId } = (started as { value: { jobId: string } }).value;
+		await vi.waitFor(() => expect(disposing).toBe(true));
+		expect(s.jobs.list().find((j) => j.id === jobId)?.cancellable).toBe(false);
+		expect(await s.registry.request("job.cancel", { jobId })).toMatchObject({
+			ok: false,
+			error: { code: ERROR_CODES.jobNotCancellable },
+		});
+		release();
+		await vi.waitFor(() =>
+			expect(s.jobs.list().find((j) => j.id === jobId)?.state).toBe(
+				"succeeded",
+			),
+		);
+		expect(await s.registry.request("project.current", {})).toMatchObject({
+			value: { project: { root: BETA } },
 		});
 	});
 });

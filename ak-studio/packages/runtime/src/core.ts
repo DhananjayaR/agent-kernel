@@ -198,6 +198,7 @@ export function createCore(options: CoreOptions): Core {
 		events,
 		scopes,
 		masker,
+		log: maskedLog(log, masker),
 	};
 	const features = registerFeatureServices(registrar, deps);
 	void jobs.dropUnknownRecords();

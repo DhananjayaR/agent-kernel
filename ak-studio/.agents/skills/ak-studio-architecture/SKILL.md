@@ -193,6 +193,7 @@ A feature's operations are served by one class: `packages/runtime/src/<feature>/
 | `projectFs`, `watcher`, `recent`                            | The ports (`recent`: the recent-projects list, `RecentStore`). `projectFs` is a factory, `(root) => ProjectFs`: a handler reads `scopes.require(projectId).fs`. The mock passes fakes; the desktop's real ones come in P2 Task 5 (until then placeholders that fail on use). |
 | `commandRunner`, `home`, `toolPath`                         | `CommandRunner` runs, records and streams every process (`run({ executable, args, cwd, env?, timeoutMs? })`); a job's runner uses `ctx.run`, which adds the job's signal and id. `home` is the `cwd` of a command run with no project; `toolPath()` the PATH commands get |
 | `jobs`, `sessions`, `streams`, `events`, `scopes`, `masker` | The core services                                                                             |
+| `log`                                                       | Where a service reports a failure it carries on from (masked by `createCore`)                 |
 
 ```ts
 export class AboutService implements FeatureService {
@@ -305,6 +306,7 @@ A runner is `(input, ctx: JobContext) => Promise<result>`. `JobContext`:
 | `confirm({ title, summary, affects?, destructive?, expectedName?, approveLabel?, denyLabel? })` | Asks approve or deny; resolves `true` or `false`. With `expectedName` it is `confirm-by-name`; `destructive` needs it. Labels say what happens ("Apply plan") |
 | `ask(request)`                                                                                  | Any `UserRequest` (`permission`, `choice`); one open at a time                                                                                                |
 | `cancel()`                                                                                      | Ends the job `cancelled` from inside the runner (a denied confirm). It throws, so nothing after it runs                                                       |
+| `commit()`                                                                                      | The point of no return (`project.open` before it switches projects): from here `job.cancel` is refused (`job.notCancellable`, "finishing") and the job is announced not cancellable; on a job already cancelled it throws the cancel instead |
 | `run({ executable, args, cwd, env?, timeoutMs? })`                                               | Runs a process through `CommandRunner` with the job's signal and id: recorded, noted in `commandIds` as it starts, stopped when the job is cancelled. Answers `{ commandId, exitCode, durationMs, stopped, notFound, stdout }` |
 | `addCommand(commandId)`                                                                         | Notes a recorded command; `run` calls it for you. It is written to the crash record                                                                          |
 
