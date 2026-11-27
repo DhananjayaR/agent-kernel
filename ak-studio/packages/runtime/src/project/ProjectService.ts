@@ -30,9 +30,12 @@
 // unless one is already waiting to start (one more after a running one, never a parallel one); one naming
 // `.git/HEAD` reads the branch again. `project.status` reports the folder (`displayRoot` with the home folder as
 // `~`), the git branch (`git rev-parse --abbrev-ref HEAD` through CommandRunner, only when the toolchain found git
-// and the folder has `.git`; masked; read on the first status, cached, and read again on a `.git/HEAD` batch) and whether
+// and the folder has `.git`; masked; first read in the background when the first status is asked for, which answers at once without it and
+// announces the branch when it lands (a hung git never delays the status), cached, and read again on a `.git/HEAD`
+// batch) and whether
 // the Studio is in step with the files (a project with no branch yet is read again when `toolchain.detect` ends, since
-// it may now have found git): `reading` while a batch is handled or a resolve it started runs, then
+// it may now have found git): `reading` while a batch is handled or any `kernel.resolve` of the project is queued or running
+// (whoever started it: a batch, or the renderer), then
 // `inSync`, or `unreadable` (with the file) when the last version reading found `pyproject.toml` unreadable. Each
 // change of the status is announced as `domain.changed` for `project` with the project's id.
 //
@@ -118,6 +121,12 @@ const OPEN_STEPS = 2;
 export const MAX_BRANCH_LENGTH = 255;
 /** How long `git rev-parse` may take. */
 const GIT_TIMEOUT_MS = 10_000;
+/** A job that has not ended. */
+const LIVE_JOB_STATES: ReadonlySet<Job["state"]> = new Set([
+	"queued",
+	"running",
+	"waiting-for-user",
+]);
 /** The file whose reading `unreadable` names. */
 const PYPROJECT = "pyproject.toml";
 
@@ -192,7 +201,10 @@ export class ProjectService implements FeatureService {
 		settled: boolean,
 	): void {
 		const tracked = this.#tracked.get(projectId);
-		if (!tracked || !settled) return;
+		if (!tracked) return;
+		// A reading comes from a resolve: one the renderer started is counted from its first answer.
+		this.#adoptResolves(projectId, tracked);
+		if (!settled) return;
 		tracked.unreadable =
 			version.state === "unknown" && version.cause === "unreadable";
 		this.#announce(projectId, tracked);
@@ -343,12 +355,21 @@ export class ProjectService implements FeatureService {
 	> {
 		const scope = this.#deps.scopes.require(projectId);
 		const tracked = this.#tracked.get(projectId) ?? this.#track(scope);
-		if (!tracked.branchKnown) {
-			tracked.branchRead ??= this.#readBranch(scope, tracked).finally(() => {
-				tracked.branchRead = undefined;
-			});
-			await tracked.branchRead;
+		// The branch is read in the background: the status answers at once (a hung git never delays it), and the
+		// branch arrives through #announce when it lands.
+		if (!tracked.branchKnown && tracked.branchRead === undefined) {
+			tracked.branchRead = this.#readBranch(scope, tracked)
+				.catch((err: unknown) => {
+					this.#deps.log(
+						`reading the git branch of project ${projectId} failed: ${err instanceof Error ? err.message : String(err)}`,
+					);
+				})
+				.finally(() => {
+					tracked.branchRead = undefined;
+				});
 		}
+		// A resolve the renderer started (not by a batch) reads as reading too, until it ends.
+		this.#adoptResolves(projectId, tracked);
 		const unreadable = fileSyncOf(tracked) === "unreadable";
 		return {
 			root: scope.root,
@@ -495,10 +516,37 @@ export class ProjectService implements FeatureService {
 					job.projectId === projectId &&
 					job.state === "queued",
 			);
-		if (waiting) return;
+		// One waiting already (the renderer's, say): it reads the change, and the status reads until it ends.
+		if (waiting) {
+			this.#adoptResolves(projectId, tracked);
+			return;
+		}
 		const { jobId } = await jobs.handler("kernel.resolve")({ projectId });
+		this.#follow(projectId, tracked, jobId);
+	}
+
+	/**
+	 * Counts every live `kernel.resolve` of the project into `tracked.resolves` (whoever started it: a batch, the
+	 * renderer), so the status reads `reading` until each has ended, and announces when one ends.
+	 */
+	#adoptResolves(projectId: ProjectId, tracked: Tracked): void {
+		for (const job of this.#deps.jobs.list()) {
+			if (
+				job.kind === "kernel.resolve" &&
+				job.projectId === projectId &&
+				LIVE_JOB_STATES.has(job.state) &&
+				!tracked.resolves.has(job.id)
+			)
+				this.#follow(projectId, tracked, job.id);
+		}
+	}
+
+	/** Keeps `jobId` in `tracked.resolves` until it ends, then announces the status. */
+	#follow(projectId: ProjectId, tracked: Tracked, jobId: string): void {
+		if (tracked.resolves.has(jobId)) return;
 		tracked.resolves.add(jobId);
-		void jobs.ended(jobId).then(() => {
+		this.#announce(projectId, tracked);
+		void this.#deps.jobs.ended(jobId).then(() => {
 			tracked.resolves.delete(jobId);
 			this.#announce(projectId, tracked);
 		});

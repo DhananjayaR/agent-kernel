@@ -2,8 +2,11 @@
 // project's own interpreter (`.venv/bin/python -I -c PROBE_SCRIPT`, never `uv run`, which can create `.venv` and
 // rewrite `uv.lock`). It reads the installed agentkernel's version with `importlib.metadata.version`, the call
 // ak-py/src/agentkernel/__init__.py makes; the Python version; and which of the eight framework packages are
-// present, with `importlib.util.find_spec`, which finds a module without running it (a dotted name imports its parent
-// package, `google` for `google.adk`, a namespace package with no code of its own). `-I` keeps the project folder,
+// present, with `importlib.util.find_spec`. That does not run the framework module itself, but it is not import-free
+// (P2 ruling 15 says "nothing is imported", which is not so): for a dotted name it imports the parent package, so
+// `find_spec("google.adk")` imports `google` from the environment's site-packages, and any `__init__.py` code there
+// runs. `google` is usually a namespace package with no code, but nothing guarantees it; the interpreter is the
+// project's own anyway (the same trust as running it). `-I` keeps the project folder,
 // the user's site folder and PYTHON* variables off the path, so a project's own `agents/` folder is not taken for the
 // OpenAI Agents SDK. It prints one line of JSON. Its output is untrusted (a folder from anywhere can hold any
 // interpreter), so parseProbe reads it strictly and keeps only what it expects. tools/check-kernel-probe.mjs runs the

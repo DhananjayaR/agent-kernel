@@ -1049,7 +1049,13 @@ describe("ProjectService: watching the open project (P2 Task 10)", () => {
 		masker.add(secret);
 		const id = await projectIdOf(ALPHA);
 		await openTo(ALPHA);
-		const branch = (await statusOf(id)).gitBranch;
+		// The first status starts the read; the branch lands a moment later.
+		await statusOf(id);
+		let branch: string | undefined;
+		await vi.waitFor(async () => {
+			branch = (await statusOf(id)).gitBranch;
+			expect(branch).toBeDefined();
+		});
 		expect(branch).toMatch(/^fix\//);
 		expect(branch).not.toContain(secret);
 	});
@@ -1120,9 +1126,13 @@ describe("ProjectService: project.status (P2 Task 10)", () => {
 		});
 		const id = await projectIdOf(ALPHA);
 		await openTo(ALPHA);
-		expect(
-			await registry.request("project.status", { projectId: id }),
-		).toMatchObject({ ok: true, value: { gitBranch: "main" } });
+		// The first status starts the read and answers without waiting for it; a later one has the branch.
+		await registry.request("project.status", { projectId: id });
+		await vi.waitFor(async () =>
+			expect(
+				await registry.request("project.status", { projectId: id }),
+			).toMatchObject({ ok: true, value: { gitBranch: "main" } }),
+		);
 		await registry.request("project.status", { projectId: id });
 		expect(launcher.calls).toHaveLength(1);
 		expect(launcher.calls[0]).toMatchObject({
@@ -1175,11 +1185,13 @@ describe("ProjectService: project.status (P2 Task 10)", () => {
 		const id = await projectIdOf(ALPHA);
 		await openTo(ALPHA);
 		const fileSync = async () => (await statusOf(id)).fileSync;
-		// The first status reads the branch, and waits for it.
-		const first = fileSync();
+		// The first status starts the branch read and answers at once.
+		expect(await fileSync()).toBe("inSync");
 		await vi.waitFor(() => expect(launcher.calls).toHaveLength(1));
 		release();
-		expect(await first).toBe("inSync");
+		await vi.waitFor(async () =>
+			expect((await statusOf(id)).gitBranch).toBe("main"),
+		);
 		const emit = vi.spyOn(events, "emit");
 		watcher.change(ALPHA, [".git/HEAD"]);
 		await vi.waitFor(() => expect(launcher.calls).toHaveLength(2));
@@ -1256,6 +1268,71 @@ describe("ProjectService: project.status (P2 Task 10)", () => {
 			ok: true,
 			value: { fileSync: "unreadable", unreadableFile: "pyproject.toml" },
 		});
+	});
+
+	it("answers the first status at once while git hangs, then announces the branch when it lands (P2 Task 15)", async () => {
+		let release: () => void = () => {};
+		const { openTo, statusOf, events, launcher } = serve({
+			folders: { [ALPHA]: { ...OAK, ".git/HEAD": "ref: refs/heads/main\n" } },
+			git: "/usr/bin/git",
+			launch: () =>
+				new Promise<FakeLaunchScript>((resolve) => {
+					release = () => resolve({ output: [["stdout", "main\n"]] });
+				}),
+		});
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const emit = vi.spyOn(events, "emit");
+		// A git that never answers: the status still answers, with no branch, while the read runs.
+		const first = await statusOf(id);
+		expect(first).toMatchObject({ fileSync: "inSync" });
+		expect("gitBranch" in first).toBe(false);
+		await vi.waitFor(() => expect(launcher.calls).toHaveLength(1));
+		// A second status while the read runs starts no second git.
+		expect("gitBranch" in (await statusOf(id))).toBe(false);
+		expect(launcher.calls).toHaveLength(1);
+		expect(changed(emit, "project", id)).toBe(0);
+		release();
+		await vi.waitFor(() => expect(changed(emit, "project", id)).toBe(1));
+		expect((await statusOf(id)).gitBranch).toBe("main");
+		expect(launcher.calls).toHaveLength(1);
+	});
+
+	it("is reading while a resolve the renderer started is queued or running, then in sync, and announces both (P2 Task 15)", async () => {
+		const { openTo, statusOf, watcher, events, startJob, define, jobs } = serve(
+			{ folders: { [ALPHA]: OAK } },
+		);
+		const resolves = held({ result: RESOLVED });
+		define("kernel.resolve", resolves.runner);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const emit = vi.spyOn(events, "emit");
+		const fileSync = async () => (await statusOf(id)).fileSync;
+		// The renderer starts two: one runs, the next waits its turn.
+		startJob("kernel.resolve", id);
+		startJob("kernel.resolve", id);
+		await vi.waitFor(() => expect(resolves.calls).toHaveLength(1));
+		const states = () =>
+			jobs
+				.list()
+				.filter((j) => j.kind === "kernel.resolve")
+				.map((j) => j.state);
+		expect(states()).toEqual(["running", "queued"]);
+		expect(await fileSync()).toBe("reading");
+		// A batch now finds the renderer's resolve waiting, starts none of its own, and still reads until it ends.
+		watcher.change(ALPHA, ["pyproject.toml"]);
+		await tick();
+		expect(states()).toEqual(["running", "queued"]);
+		expect(await fileSync()).toBe("reading");
+		resolves.calls[0]?.finish();
+		await vi.waitFor(() => expect(resolves.calls).toHaveLength(2));
+		expect(await fileSync()).toBe("reading");
+		const before = changed(emit, "project", id);
+		resolves.calls[1]?.finish();
+		await vi.waitFor(() =>
+			expect(changed(emit, "project", id)).toBe(before + 1),
+		);
+		expect(await fileSync()).toBe("inSync");
 	});
 });
 

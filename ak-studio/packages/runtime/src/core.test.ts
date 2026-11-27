@@ -337,10 +337,14 @@ describe("createCore", () => {
 			(await core.registry.request("project.status", {
 				projectId: id,
 			})) as { ok: true; value: Record<string, unknown> };
-		expect((await status()).value).toMatchObject({
-			gitBranch: "main",
-			fileSync: "inSync",
-		});
+		// The first status starts the branch read in the background; the branch lands a moment later.
+		await status();
+		await vi.waitFor(async () =>
+			expect((await status()).value).toMatchObject({
+				gitBranch: "main",
+				fileSync: "inSync",
+			}),
+		);
 		await fs.write(
 			"pyproject.toml",
 			"[project\n",
