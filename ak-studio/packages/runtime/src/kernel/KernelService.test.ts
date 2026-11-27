@@ -435,6 +435,116 @@ describe("KernelService", () => {
 		).toHaveLength(2);
 	});
 
+	describe("a re-resolve keeps the last final answer until its own (P2 Task 15, fix round 1)", () => {
+		/** A project resolved once with the environment answering `first`; the probe is then held until released. */
+		const resolvedOnce = async (
+			files: Record<string, string>,
+			first: FakeLaunchScript = ENV,
+		) => {
+			let next: (
+				request: LaunchRequest,
+			) => FakeLaunchScript | Promise<FakeLaunchScript> = () => first;
+			const served = serve({ probe: (request) => next(request) });
+			const { scope, fs } = served.open(files);
+			await served.kernel.resolve(PID);
+			let release: (script: FakeLaunchScript) => void = () => {};
+			next = () =>
+				new Promise<FakeLaunchScript>((resolve) => {
+					release = resolve;
+				});
+			return {
+				...served,
+				scope,
+				fs,
+				release: (script: FakeLaunchScript) => release(script),
+			};
+		};
+
+		it("an edit during an installed answer never publishes installed: false while the probe runs", async () => {
+			const s = await resolvedOnce({
+				"pyproject.toml": PYPROJECT(),
+				"uv.lock": LOCK("0.10.2"),
+			});
+			const emit = vi.spyOn(s.events, "emit");
+			const resolving = s.kernel.resolve(PID);
+			await vi.waitFor(() => expect(s.launcher.calls).toHaveLength(2));
+			expect(s.kernel.version({ projectId: PID }).version).toMatchObject({
+				source: "environment",
+				installed: true,
+				version: "0.10.2",
+			});
+			expect(
+				emit.mock.calls.filter(
+					([event]) =>
+						event.type === "domain.changed" && event.domain === "kernel",
+				),
+			).toHaveLength(0);
+			s.release(ENV);
+			await resolving;
+			expect(s.kernel.version({ projectId: PID }).version).toMatchObject({
+				source: "environment",
+				installed: true,
+			});
+		});
+
+		it("a below-floor lock with an above-floor environment never raises readOnly during the probe", async () => {
+			const s = await resolvedOnce({
+				"pyproject.toml": PYPROJECT(),
+				"uv.lock": LOCK("0.9.3"),
+			});
+			expect(s.scope.readOnly).toBe(false);
+			const resolving = s.kernel.resolve(PID);
+			await vi.waitFor(() => expect(s.launcher.calls).toHaveLength(2));
+			expect(s.scope.readOnly).toBe(false);
+			expect(s.capabilities.status("framework.maf", PID)).toBe("available");
+			s.release(ENV);
+			await resolving;
+			expect(s.scope.readOnly).toBe(false);
+		});
+
+		it("a re-resolve cancelled mid-probe leaves the previous final answer and readOnly as they were", async () => {
+			const s = await resolvedOnce({
+				"pyproject.toml": PYPROJECT(),
+				"uv.lock": LOCK("0.9.3"),
+			});
+			const before = s.kernel.version({ projectId: PID });
+			await s.registry.request("kernel.resolve", { projectId: PID });
+			await vi.waitFor(() => expect(s.launcher.calls).toHaveLength(2));
+			// The interpreter now runs until it is stopped.
+			s.release({ hang: true });
+			await s.registry.request("job.cancel", {
+				jobId: s.jobs.list()[0]?.id,
+			});
+			await s.runUntil("cancelled");
+			expect(s.kernel.version({ projectId: PID })).toEqual(before);
+			expect(s.scope.readOnly).toBe(false);
+		});
+
+		it("still tells its listener the resolve started (the previous answer, not settled), then the final one", async () => {
+			const s = await resolvedOnce({
+				"pyproject.toml": PYPROJECT(),
+				"uv.lock": LOCK("0.10.2"),
+			});
+			const heard: Array<[string, boolean]> = [];
+			s.kernel.onReading((_projectId, reading, settled) => {
+				heard.push([
+					reading.version.state === "resolved"
+						? reading.version.source
+						: reading.version.state,
+					settled,
+				]);
+			});
+			const resolving = s.kernel.resolve(PID);
+			await vi.waitFor(() => expect(s.launcher.calls).toHaveLength(2));
+			s.release(ENV);
+			await resolving;
+			expect(heard).toEqual([
+				["environment", false],
+				["environment", true],
+			]);
+		});
+	});
+
 	describe("support", () => {
 		it("0.9.3 is below the floor and sets readOnly: the scope refuses writes, and still reads", async () => {
 			const { kernel, open } = serve();
@@ -490,7 +600,7 @@ describe("KernelService", () => {
 				};
 			};
 
-			it("keeps it while the probe runs, though the lock's fast answer is 0.10.2, and lowers it on a final 0.10.2", async () => {
+			it("keeps it, and the installed answer, while the probe runs though the lock says 0.10.2, and lowers it on a final 0.10.2", async () => {
 				const s = await belowFloor({
 					"pyproject.toml": PYPROJECT(),
 					"uv.lock": LOCK("0.10.2"),
@@ -505,11 +615,20 @@ describe("KernelService", () => {
 				});
 				const emit = vi.spyOn(s.events, "emit");
 				const resolving = s.kernel.resolve(PID);
-				await vi.waitFor(() => expect(emit).toHaveBeenCalled());
+				await vi.waitFor(() =>
+					expect(s.launcher.calls.length).toBeGreaterThanOrEqual(2),
+				);
+				// A re-resolve publishes no fast answer (P2 Task 15 fix round 1): the last final answer stands.
 				expect(s.kernel.version({ projectId: PID }).version).toMatchObject({
-					source: "lock",
-					version: "0.10.2",
+					source: "environment",
+					version: "0.9.3",
 				});
+				expect(
+					emit.mock.calls.filter(
+						([event]) =>
+							event.type === "domain.changed" && event.domain === "kernel",
+					),
+				).toHaveLength(0);
 				expect(s.scope.readOnly).toBe(true);
 				release();
 				await resolving;

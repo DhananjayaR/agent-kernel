@@ -4,7 +4,10 @@
 // rest of packages/runtime, so the desktop app and the browser's mock serve it alike; ../features.ts lists its
 // factory and hands `resolve` to ProjectService as `project.open`'s version step.
 //
-// `resolve` answers fast first, then with the truth (ruling 15). It reads `pyproject.toml` and `uv.lock` through the
+// `resolve` answers fast first, then with the truth (ruling 15); the fast answer is only for the first resolve after the
+// project opens. A re-resolve (after an edit, or a `kernel.resolve` job) publishes none: the last final answer
+// (version, source, installed, read-only) stands until the re-resolve's own final answer, and still stands when it is
+// cancelled or fails (P2 Task 15 fix round 1). It reads `pyproject.toml` and `uv.lock` through the
 // scope's ProjectFs (milliseconds) and publishes that answer; then it runs the project's own interpreter
 // (`.venv/bin/python -I -c PROBE_SCRIPT`, `.venv\Scripts\python.exe` on Windows; never `uv run`, `uv sync` or pip)
 // through CommandRunner, visibly, with a 15-second limit, and publishes again. The final precedence is the spec's:
@@ -126,6 +129,8 @@ export class KernelService implements FeatureService {
 	readonly #deps: FeatureDeps;
 	/** Each open project's last reading. */
 	readonly #readings = new Map<ProjectId, KernelReading>();
+	/** The projects whose last reading came from a resolve that ended (a final answer, or an unreadable file). */
+	readonly #settled = new Set<ProjectId>();
 	/** The scopes whose disposal already forgets their reading. */
 	readonly #watched = new WeakSet<ProjectScope>();
 	/** Each project's resolves, one at a time: settles when the last one queued has ended. */
@@ -216,21 +221,30 @@ export class KernelService implements FeatureService {
 			knownUpTo: KNOWN_UP_TO,
 			floor: FLOOR,
 		};
-		this.#publish(
-			scope,
-			{
-				// What the environment said last stands until the probe answers; the line's pieces are this read's.
-				pythonEnvironment: previous.pythonEnvironment,
-				frameworks: previous.frameworks,
-				...(previous.pythonVersion === undefined
-					? {}
-					: { pythonVersion: previous.pythonVersion }),
-				...base,
-				version: versionFrom(files, undefined),
-			},
-			"raiseOnly",
-			false,
-		);
+		if (this.#settled.has(projectId)) {
+			// A re-resolve (P2 Task 15 fix round 1): no fast answer. The lock's answer would say "not installed" (or
+			// below the floor, raising read-only) about a project whose environment answered, for as long as the probe
+			// runs, and would stand if the resolve were cancelled. The last final answer stands until this resolve's
+			// own; the listener still hears that a resolve started (ProjectService reads it as "reading").
+			this.#tell(projectId, previous, false);
+		} else {
+			this.#publish(
+				scope,
+				{
+					// The first resolve after open (ruling 15): the files' answer first. What the environment said last
+					// stands until the probe answers; the line's pieces are this read's.
+					pythonEnvironment: previous.pythonEnvironment,
+					frameworks: previous.frameworks,
+					...(previous.pythonVersion === undefined
+						? {}
+						: { pythonVersion: previous.pythonVersion }),
+					...base,
+					version: versionFrom(files, undefined),
+				},
+				"raiseOnly",
+				false,
+			);
+		}
 
 		const probe = await this.#probe(scope, ctx);
 		if (ctx?.signal.aborted) ctx.cancel();
@@ -303,11 +317,17 @@ export class KernelService implements FeatureService {
 			reading.version.support === "belowFloor";
 		scope.readOnly =
 			kind === "final" ? belowFloor : scope.readOnly || belowFloor;
+		if (settled) this.#settled.add(projectId);
 		this.#deps.events.emit({
 			type: "domain.changed",
 			domain: "kernel",
 			projectId,
 		});
+		this.#tell(projectId, reading, settled);
+	}
+
+	/** Tells the listener a reading (it may not throw into a resolve). */
+	#tell(projectId: ProjectId, reading: KernelReading, settled: boolean): void {
 		try {
 			this.#listener(projectId, copyOf(reading), settled);
 		} catch (err) {
@@ -323,6 +343,7 @@ export class KernelService implements FeatureService {
 		this.#watched.add(scope);
 		scope.onDispose(() => {
 			this.#readings.delete(scope.projectId);
+			this.#settled.delete(scope.projectId);
 			this.#deps.capabilities.clear(scope.projectId);
 		});
 	}
