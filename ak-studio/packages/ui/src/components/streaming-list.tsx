@@ -19,6 +19,9 @@
 // - **Header.** The label, a note when earlier lines were not kept ("120 earlier lines not kept": Copy then copies
 //   less than the whole output), "Copy" (the selection inside the list if there is one, else every line held; a
 //   callback: this package makes no clipboard call) and "Clear" (empties the view; the record stays).
+// - **A caller's header.** `headerStart` puts the caller's own content (the Commands view's command, state, folder
+//   and Stop) at the start of this header, in place of the visible label (which stays as the rows' name), so a view
+//   has one header row, not two; `compactActions` makes Copy and Clear icon buttons (named, with a tooltip).
 // - **Keyboard.** The rows are one focusable region named by the label: arrows, Page Up and Down, Home and End
 //   scroll it. Lines are not announced as they arrive (a burst would drown a screen reader); "Copied" is.
 import {
@@ -33,6 +36,7 @@ import {
 	type KeyboardEvent,
 	memo,
 	type PointerEvent,
+	type ReactNode,
 	useCallback,
 	useEffect,
 	useId,
@@ -50,8 +54,9 @@ import {
 } from "../lib/ansi";
 import { cn } from "../lib/utils";
 import { fillString, type StreamingListStrings, uiStrings } from "../strings";
-import { Button } from "./button";
+import { Button, IconButton } from "./button";
 import { ErrorBanner, type ErrorSlots } from "./state-message";
+import { Tooltip } from "./tooltip";
 
 /** Every row's height in px (`h-5`: 20 px, 12 px monospace text). The virtualiser's estimate is exact. */
 export const STREAM_ROW_HEIGHT = 20;
@@ -92,6 +97,13 @@ export type StreamingListViewProps = Omit<
 	onClear?: () => void;
 	/** Why the output stopped early (the stream failed), above the rows. */
 	error?: ErrorSlots;
+	/**
+	 * The caller's content at the start of the header, in place of the visible label (kept as the rows' name): one
+	 * header for a view that has its own (the Commands view's selected command). It may wrap onto more lines.
+	 */
+	headerStart?: ReactNode;
+	/** Copy and Clear as icon buttons, named by their label and shown in a tooltip (a narrow header). */
+	compactActions?: boolean;
 	/** Overrides of the default copy (strings.ts). */
 	strings?: Partial<StreamingListStrings>;
 };
@@ -154,6 +166,8 @@ export function StreamingListView({
 	onCopy,
 	onClear,
 	error,
+	headerStart,
+	compactActions = false,
 	strings,
 	className,
 	...props
@@ -356,49 +370,91 @@ export function StreamingListView({
 			)}
 			{...props}
 		>
-			<div className="flex min-h-control-l shrink-0 items-center gap-2 border-b border-border-default pr-1 pl-edge">
-				<h3
-					id={labelId}
-					className="min-w-0 truncate text-ui-sm font-action text-text"
+			<div
+				data-slot="stream-header"
+				className="flex min-h-control-l shrink-0 items-center gap-2 border-b border-border-default pr-1 pl-edge"
+			>
+				<div
+					className={cn(
+						"flex min-w-0 flex-1 items-center gap-2",
+						headerStart && "flex-wrap gap-x-3 gap-y-1 py-1",
+					)}
 				>
-					{label}
-				</h3>
-				{dropped > 0 ? (
-					<span
-						data-slot="stream-dropped"
-						className="min-w-0 truncate text-ui-sm text-text-muted"
-					>
-						{fillString(dropped === 1 ? text.droppedOne : text.dropped, {
-							count: dropped.toLocaleString("en"),
-						})}
-					</span>
-				) : null}
-				<span className="flex-1" />
-				{onCopy ? (
-					<Button
-						variant="ghost"
-						icon={
-							copied ? (
-								<IconCheck aria-hidden="true" />
-							) : (
-								<IconCopy aria-hidden="true" />
-							)
+					<h3
+						id={labelId}
+						className={
+							headerStart
+								? "sr-only"
+								: "min-w-0 truncate text-ui-sm font-action text-text"
 						}
-						isDisabled={empty}
-						onPress={copy}
 					>
-						{text.copy}
-					</Button>
+						{label}
+					</h3>
+					{headerStart}
+					{dropped > 0 ? (
+						<span
+							data-slot="stream-dropped"
+							className="min-w-0 truncate text-ui-sm text-text-muted"
+						>
+							{fillString(dropped === 1 ? text.droppedOne : text.dropped, {
+								count: dropped.toLocaleString("en"),
+							})}
+						</span>
+					) : null}
+				</div>
+				{onCopy ? (
+					compactActions ? (
+						<Tooltip content={text.copy}>
+							<IconButton
+								aria-label={text.copy}
+								icon={
+									copied ? (
+										<IconCheck aria-hidden="true" />
+									) : (
+										<IconCopy aria-hidden="true" />
+									)
+								}
+								isDisabled={empty}
+								onPress={copy}
+							/>
+						</Tooltip>
+					) : (
+						<Button
+							variant="ghost"
+							icon={
+								copied ? (
+									<IconCheck aria-hidden="true" />
+								) : (
+									<IconCopy aria-hidden="true" />
+								)
+							}
+							isDisabled={empty}
+							onPress={copy}
+						>
+							{text.copy}
+						</Button>
+					)
 				) : null}
 				{onClear ? (
-					<Button
-						variant="ghost"
-						icon={<IconEraser aria-hidden="true" />}
-						isDisabled={empty}
-						onPress={onClear}
-					>
-						{text.clear}
-					</Button>
+					compactActions ? (
+						<Tooltip content={text.clear}>
+							<IconButton
+								aria-label={text.clear}
+								icon={<IconEraser aria-hidden="true" />}
+								isDisabled={empty}
+								onPress={onClear}
+							/>
+						</Tooltip>
+					) : (
+						<Button
+							variant="ghost"
+							icon={<IconEraser aria-hidden="true" />}
+							isDisabled={empty}
+							onPress={onClear}
+						>
+							{text.clear}
+						</Button>
+					)
 				) : null}
 			</div>
 			{error ? (

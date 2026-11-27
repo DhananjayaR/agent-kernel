@@ -99,6 +99,9 @@ export function StatusBar({
 	const text = { ...uiStrings.statusBar, ...strings };
 	const barRef = useRef<HTMLElement>(null);
 	const endRef = useRef<HTMLDivElement>(null);
+	// The version item's slot, held as state: a version passed after mount (the shell mounts before the version is
+	// read) is observed from the moment it appears.
+	const [versionSlot, setVersionSlot] = useState<HTMLSpanElement | null>(null);
 	const [fit, setFit] = useState<{ drop: Drop; pass: number }>({
 		drop: 0,
 		pass: 0,
@@ -109,6 +112,7 @@ export function StatusBar({
 		fileSync?.label,
 		codingAgent?.label,
 		appVersion,
+		kernelVersion ? "version" : "",
 	].join("\n");
 	const restart = useCallback(
 		() => setFit((f) => ({ drop: 0, pass: f.pass + 1 })),
@@ -121,7 +125,7 @@ export function StatusBar({
 		if (!bar) return;
 		// The bar's width and the version item's size (its words come from the caller): never the chips, which change
 		// as it drops, so a drop never starts a new measure. A size that differs from the last one seen measures again.
-		const version = bar.querySelector('[data-slot="kernel-version"]');
+		const version = versionSlot;
 		const sizes = () =>
 			`${bar.getBoundingClientRect().width} ${version?.getBoundingClientRect().width ?? 0}`;
 		let last = sizes();
@@ -139,7 +143,7 @@ export function StatusBar({
 			observer.disconnect();
 			document.fonts?.removeEventListener("loadingdone", restart);
 		};
-	}, [restart]);
+	}, [restart, versionSlot]);
 	// One step at a time, until the end fits (or nothing more can go).
 	useLayoutEffect(() => {
 		const end = endRef.current;
@@ -167,8 +171,13 @@ export function StatusBar({
 						path={workingDirectory}
 						onReveal={onRevealWorkingDirectory}
 						onCopy={onCopyWorkingDirectory}
-						// A folder name wider than the start's minimum is clipped inside the chip, never drawn over the branch.
-						className="min-w-0 shrink overflow-hidden"
+						// The chip shrinks to its actions and a few characters of the name, cut at its start with an ellipsis.
+						className={cn(
+							"shrink",
+							onRevealWorkingDirectory || onCopyWorkingDirectory
+								? "min-w-24"
+								: "min-w-0",
+						)}
 					/>
 				) : null}
 				{gitBranch ? (
@@ -205,7 +214,11 @@ export function StatusBar({
 					</span>
 				) : null}
 				{kernelVersion ? (
-					<span data-slot="kernel-version" className="flex items-center">
+					<span
+						ref={setVersionSlot}
+						data-slot="kernel-version"
+						className="flex items-center"
+					>
 						{kernelVersion}
 					</span>
 				) : null}

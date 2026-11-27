@@ -1,6 +1,8 @@
 // PathChip: a file or folder path. The one component for it: never plain text or a link. Written by hand
 // (shadcn has no equivalent). 24 px in monospace, the 8 px control radius, a decorative hairline. A long path is cut in the
-// middle: the folders shrink with an ellipsis and the last segment (the file name) stays whole. The full path is
+// middle: the folders shrink with an ellipsis and the last segment (the file name) stays whole; only when the name
+// alone is wider than the chip is it cut too, at its start ("…triage-with-escalations"), so its end is kept and the
+// cut is always marked, and the actions after it stay in view (never clipped while still focusable). The full path is
 // the chip's text for assistive technology and the description of each action. Reveal and copy are optional
 // actions with tooltips; this package makes no Electron or clipboard call, the feature passes callbacks. After a
 // copy the button shows a check for a moment and a status message announces it. Copy defaults: strings.ts. A line
@@ -114,7 +116,14 @@ export function PathChip({
 			</span>
 			<span aria-hidden="true" className="flex min-w-0 whitespace-pre">
 				<span className="min-w-0 truncate">{folders}</span>
-				<span className="shrink-0">{name}</span>
+				{/* Right-to-left only for which side is cut: the ellipsis goes at the start; the text itself reads left to right. */}
+				<span
+					data-slot="path-name"
+					dir="rtl"
+					className="max-w-full shrink-0 truncate"
+				>
+					<span dir="ltr">{name}</span>
+				</span>
 				{line === undefined ? null : <span className="shrink-0">:{line}</span>}
 			</span>
 			{hasActions ? <span className="w-1 shrink-0" /> : null}

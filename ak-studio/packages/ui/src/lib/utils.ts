@@ -44,6 +44,7 @@ export const THEME_KEYS = {
 		"dialog-l",
 		"dialog-xl",
 		"popover-s",
+		"popover-m",
 		"focus-ring",
 		"focus-gap",
 		"border-field",

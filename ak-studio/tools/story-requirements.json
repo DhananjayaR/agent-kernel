@@ -217,7 +217,9 @@
 				"BelowFloorNoCommand",
 				"Newer",
 				"EmptyValues",
-				"Keyboard"
+				"Keyboard",
+				"Resolving",
+				"Unknown"
 			]
 		},
 		{
@@ -235,12 +237,21 @@
 				"JobFilterEmpty",
 				"Keyboard",
 				"InDialog",
-				"InDialogAt1000"
+				"InDialogAt1000",
+				"PanelMinimum"
 			]
 		},
 		{
 			"pattern": "packages/ui/src/components/status-bar.tsx",
-			"stories": ["Default", "At1440", "At1100", "At1000", "DropsAndReturns"]
+			"stories": [
+				"Default",
+				"At1440",
+				"At1100",
+				"At1000",
+				"DropsAndReturns",
+				"At1100WithActions",
+				"VersionArrivesAfterMount"
+			]
 		},
 		{
 			"pattern": "packages/ui/src/components/modal.tsx",

@@ -134,7 +134,9 @@ type Story = StoryObj<typeof meta>;
 const view = (root: ParentNode) =>
 	root.querySelector("[data-slot=commands-view]") as HTMLElement;
 const header = (root: ParentNode) =>
-	root.querySelector("[data-slot=commands-detail-header]") as HTMLElement;
+	root.querySelector(
+		"[data-slot=commands-detail] [data-slot=stream-header]",
+	) as HTMLElement;
 const list = (root: HTMLElement) =>
 	within(root).getByRole("listbox", { name: "Commands" });
 
@@ -173,10 +175,9 @@ export const Ended: Story = {
 	args: { selectedId: "sync" },
 	play: async ({ canvasElement }) => {
 		const head = header(canvasElement);
-		await expect(head.querySelector("[data-slot=status-chip]")).toHaveAttribute(
-			"data-status",
-			"passed",
-		);
+		await expect(
+			head.querySelector("[data-slot=commands-detail-status]"),
+		).toHaveAttribute("data-status", "passed");
 		await expect(head).toHaveTextContent("Exit 0");
 		await expect(head).toHaveTextContent("Took 6.1 s");
 		await expect(
@@ -190,10 +191,9 @@ export const Failed: Story = {
 	args: { selectedId: "pytest-failed" },
 	play: async ({ canvasElement }) => {
 		const head = header(canvasElement);
-		await expect(head.querySelector("[data-slot=status-chip]")).toHaveAttribute(
-			"data-status",
-			"failed",
-		);
+		await expect(
+			head.querySelector("[data-slot=commands-detail-status]"),
+		).toHaveAttribute("data-status", "failed");
 		await expect(head).toHaveTextContent("Exit 1");
 		await expect(canvasElement).toHaveTextContent("2 failed, 40 passed");
 	},
@@ -204,10 +204,9 @@ export const Stopped: Story = {
 	args: { selectedId: "pytest-stopped" },
 	play: async ({ canvasElement }) => {
 		const head = header(canvasElement);
-		await expect(head.querySelector("[data-slot=status-chip]")).toHaveAttribute(
-			"data-status",
-			"not-set-up",
-		);
+		await expect(
+			head.querySelector("[data-slot=commands-detail-status]"),
+		).toHaveAttribute("data-status", "not-set-up");
 		await expect(head).toHaveTextContent("Stopped");
 	},
 };
@@ -228,8 +227,43 @@ export const LongOutput: Story = {
 			el.querySelectorAll("[data-slot=stream-row]").length,
 		).toBeLessThan(200);
 		await waitFor(() => expect(el).toHaveTextContent("[12499]"));
-		await userEvent.click(within(el).getByRole("button", { name: "Clear" }));
+		await userEvent.click(
+			within(el).getByRole("button", { name: "Clear output" }),
+		);
 		await expect(onClearOutput).toHaveBeenCalledOnce();
+	},
+};
+
+/**
+ * The bottom panel at its 120 px minimum: the 48 px tab strip leaves the view 72 px. One header row (state,
+ * command, folder, duration, Stop, Copy and Clear) leaves room for an output line.
+ */
+export const PanelMinimum: Story = {
+	args: { selectedId: "pytest-failed" },
+	render: (args) => (
+		<div className="flex h-18 flex-col border-t border-border-default bg-surface-raised">
+			<Stateful {...args} className="min-h-0 flex-1" />
+		</div>
+	),
+	play: async ({ canvasElement }) => {
+		const head = header(canvasElement);
+		await expect(head.getBoundingClientRect().height).toBeLessThanOrEqual(41);
+		await expect(
+			within(head).getByRole("button", { name: "Copy output" }),
+		).toBeVisible();
+		const rows = canvasElement.querySelector(
+			"[data-slot=commands-detail] [data-slot=stream-rows]",
+		) as HTMLElement;
+		const box = rows.getBoundingClientRect();
+		// At least one output line is wholly inside the rows' box (it follows the end: the last line shows).
+		const whole = [
+			...rows.querySelectorAll<HTMLElement>("[data-slot=stream-row]"),
+		].filter((row) => {
+			const r = row.getBoundingClientRect();
+			return r.top >= box.top && r.bottom <= box.bottom;
+		});
+		await expect(whole.length).toBeGreaterThanOrEqual(1);
+		await expect(whole.at(-1)).toHaveTextContent("2 failed, 40 passed");
 	},
 };
 

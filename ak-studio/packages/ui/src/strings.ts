@@ -236,6 +236,8 @@ export const uiStrings = {
 			"This job has not run a command yet. Remove the filter to see every command.",
 		noSelection: "Select a command to see its output.",
 		output: "Output",
+		copyOutput: "Copy output",
+		clearOutput: "Clear output",
 		folder: "Folder",
 		stop: "Stop",
 	},
@@ -344,6 +346,12 @@ export const uiStrings = {
 		commandHint:
 			"Run it in a terminal in the project's folder. The Studio does not run it for you.",
 		releaseNotes: "Release notes",
+		/** The version is being read. */
+		resolving: "Reading the OAK version",
+		/** The version could not be read. */
+		unknown: "OAK version unknown",
+		unknownNext:
+			"Check that pyproject.toml lists agentkernel in its dependencies. The Studio reads the version again when the file changes.",
 	},
 } as const;
 

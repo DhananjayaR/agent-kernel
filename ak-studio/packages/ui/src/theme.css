@@ -236,6 +236,7 @@
 	--spacing-dialog-l: 640px; /* Dialog size L: the command palette (P1b design gate row (b)) */
 	--spacing-dialog-xl: 1080px; /* Dialog size XL: the Commands view on Welcome (P2 design gate row (a)) */
 	--spacing-popover-s: 336px; /* Popover size S */
+	--spacing-popover-m: 440px; /* Popover size M: the status bar's version popover, whose upgrade command shows whole */
 	--spacing-focus-ring: 2px; /* focus-indicator-thickness */
 	--spacing-focus-gap: 2px; /* focus-indicator-gap (outline-offset) */
 	--spacing-border-field: 2px; /* border-width-200 (fields) */

@@ -4,10 +4,12 @@
 //
 // - **The list** (360 px, on the left): one CommandRow per command, in run order, oldest first. A filter row above
 //   it holds the job filter ("Show commands" on a job) as a removable chip.
-// - **The detail** (the rest): the selected command's header (its state as a StatusChip, the command as it was run,
-//   its folder as a PathChip, how long it took or has run, and "Stop" while it runs, with the owning job's caution
-//   beside it when stopping is unsafe), over one StreamingListView with its output ("Copy", "Clear", "Jump to
-//   latest" and the note of earlier lines not kept are the list's own).
+// - **The detail** (the rest): one header row, then the output (one StreamingListView, whose header it is): the
+//   selected command's state as a StatusChip, the command as it was run, its folder as a PathChip, how long it took
+//   or has run, "Stop" while it runs (with the owning job's caution under it when stopping is unsafe), the note of
+//   earlier lines not kept, and the output's Copy and Clear as icon buttons. One header, so at the bottom panel's
+//   120 px minimum an output line still shows (story `PanelMinimum`); a narrow detail (the dialog at 1000 px) wraps
+//   the header onto a second line.
 // - **Selection** is the person's: a new command never takes it, and nothing is selected until they choose (or the
 //   caller passes `selectedId`). A selection the list no longer shows (filtered out) leaves the detail asking for a
 //   choice.
@@ -156,7 +158,10 @@ function FilterRow({
 	);
 }
 
-/** The selected command's header: state, command, folder, duration, and "Stop" while it runs. */
+/**
+ * The selected command's part of the one detail header: state, command, folder, duration, and "Stop" while it runs
+ * (with the job's caution under them). The output's Copy and Clear follow it in the same header row.
+ */
 function DetailHeader({
 	command,
 	text,
@@ -181,63 +186,57 @@ function DetailHeader({
 	);
 	const running = command.state === "running";
 	return (
-		<div
-			data-slot="commands-detail-header"
-			className="flex shrink-0 flex-col gap-1 border-b border-border-default px-edge py-2"
-		>
-			<div className="flex min-w-0 items-start gap-3">
-				<StatusChip status={status} label={label} />
-				<code className="mt-0.5 min-w-0 flex-1 mono-literal text-ui-sm wrap-anywhere text-text">
-					{formatCommand(
-						command.executable,
-						command.args,
-						command.env,
-						rowText.hidden,
-					)}
-				</code>
-				{command.durationMs !== undefined ? (
-					<span className="mt-0.5 shrink-0 mono-figures text-ui-sm text-text">
-						<span className="sr-only">
-							{running ? rowText.runningFor : rowText.duration}{" "}
-						</span>
-						{formatDuration(command.durationMs)}
-					</span>
-				) : null}
-				{running && onStop ? (
-					<Button
-						variant="secondary"
-						icon={<IconPlayerStop aria-hidden="true" />}
-						isPending={isStopping}
-						onPress={() => onStop(command.id)}
-						className="-my-1"
-					>
-						{text.stop}
-					</Button>
-				) : null}
-			</div>
-			{command.cwd || (running && stopCaution) ? (
-				<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-					{command.cwd ? (
-						<span className="flex min-w-0 items-center gap-1.5 text-ui-sm">
-							<span className="sr-only">{text.folder}</span>
-							<PathChip
-								path={command.cwd}
-								onReveal={
-									onRevealFolder ? () => onRevealFolder(command.id) : undefined
-								}
-								onCopy={onCopyFolder}
-								className="min-w-0"
-							/>
-						</span>
-					) : null}
-					{running && stopCaution ? (
-						<p className="min-w-0 flex-1 text-ui-sm text-text break-words">
-							{stopCaution}
-						</p>
-					) : null}
-				</div>
+		<>
+			<StatusChip
+				data-slot="commands-detail-status"
+				status={status}
+				label={label}
+			/>
+			<code className="min-w-0 flex-1 basis-48 mono-literal text-ui-sm wrap-anywhere text-text">
+				{formatCommand(
+					command.executable,
+					command.args,
+					command.env,
+					rowText.hidden,
+				)}
+			</code>
+			{command.cwd ? (
+				<span className="flex min-w-0 items-center text-ui-sm">
+					<span className="sr-only">{text.folder}</span>
+					<PathChip
+						path={command.cwd}
+						onReveal={
+							onRevealFolder ? () => onRevealFolder(command.id) : undefined
+						}
+						onCopy={onCopyFolder}
+						className="min-w-0"
+					/>
+				</span>
 			) : null}
-		</div>
+			{command.durationMs !== undefined ? (
+				<span className="shrink-0 mono-figures text-ui-sm text-text">
+					<span className="sr-only">
+						{running ? rowText.runningFor : rowText.duration}{" "}
+					</span>
+					{formatDuration(command.durationMs)}
+				</span>
+			) : null}
+			{running && onStop ? (
+				<Button
+					variant="secondary"
+					icon={<IconPlayerStop aria-hidden="true" />}
+					isPending={isStopping}
+					onPress={() => onStop(command.id)}
+				>
+					{text.stop}
+				</Button>
+			) : null}
+			{running && stopCaution ? (
+				<p className="min-w-0 basis-full text-ui-sm text-text break-words">
+					{stopCaution}
+				</p>
+			) : null}
+		</>
 	);
 }
 
@@ -381,27 +380,33 @@ export function CommandsView({
 				className="flex min-h-0 min-w-0 flex-1 flex-col"
 			>
 				{current ? (
-					<>
-						<DetailHeader
-							command={current}
-							text={text}
-							rowText={rowText}
-							onStop={onStop}
-							isStopping={isStopping}
-							stopCaution={stopCaution}
-							onRevealFolder={onRevealFolder}
-							onCopyFolder={onCopyFolder}
-						/>
-						<StreamingListView
-							label={text.output}
-							lines={lines}
-							dropped={dropped}
-							onCopy={onCopyOutput}
-							onClear={onClearOutput}
-							strings={streamingListStrings}
-							className="min-h-0 flex-1 rounded-none border-0"
-						/>
-					</>
+					<StreamingListView
+						data-slot="commands-detail"
+						label={text.output}
+						headerStart={
+							<DetailHeader
+								command={current}
+								text={text}
+								rowText={rowText}
+								onStop={onStop}
+								isStopping={isStopping}
+								stopCaution={stopCaution}
+								onRevealFolder={onRevealFolder}
+								onCopyFolder={onCopyFolder}
+							/>
+						}
+						compactActions
+						lines={lines}
+						dropped={dropped}
+						onCopy={onCopyOutput}
+						onClear={onClearOutput}
+						strings={{
+							copy: text.copyOutput,
+							clear: text.clearOutput,
+							...streamingListStrings,
+						}}
+						className="min-h-0 flex-1 rounded-none border-0"
+					/>
 				) : (
 					<div className="flex flex-1 items-center justify-center p-4">
 						<p className="text-ui text-text-muted">{text.noSelection}</p>

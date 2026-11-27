@@ -65,7 +65,10 @@ export const Truncated: Story = {
 			"[data-slot=path-chip]",
 		) as HTMLElement;
 		await expect(chip.getBoundingClientRect().width).toBeLessThanOrEqual(480);
-		const name = within(chip).getByText("opik_evaluator.py");
+		// The name's box (its text sits in a left-to-right span inside it).
+		const name = within(chip)
+			.getByText("opik_evaluator.py")
+			.closest("[data-slot=path-name]") as HTMLElement;
 		const shown = name.getBoundingClientRect();
 		const chipBox = chip.getBoundingClientRect();
 		await expect(shown.right).toBeLessThanOrEqual(chipBox.right);

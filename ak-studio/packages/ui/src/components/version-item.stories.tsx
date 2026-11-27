@@ -146,6 +146,16 @@ export const BelowFloor: Story = {
 		);
 		const code = within(popover).getByText(COMMAND);
 		await expect(getComputedStyle(code).fontVariantLigatures).toBe("none");
+		// Popover M (440 px): the whole command shows, ">=0.10" included; nothing to scroll sideways.
+		await expect(
+			(
+				popover.closest("[data-slot=popover]") as HTMLElement
+			).getBoundingClientRect().width,
+		).toBe(440);
+		const scroller = code.closest(".overflow-x-auto") as HTMLElement;
+		await expect(scroller.scrollWidth).toBeLessThanOrEqual(
+			scroller.clientWidth,
+		);
 		await expect(popover).toHaveTextContent(
 			"The Studio does not run it for you.",
 		);
@@ -241,5 +251,42 @@ export const Keyboard: Story = {
 			expect(within(document.body).queryByRole("dialog")).toBeNull(),
 		);
 		await waitFor(() => expect(el).toHaveFocus());
+	},
+};
+
+/** Resolving: "Reading the OAK version" with a spinner, in its place; not pressable. */
+export const Resolving: Story = {
+	args: { status: "resolving" },
+	play: async ({ canvasElement }) => {
+		const el = item(canvasElement);
+		await expect(el).toHaveTextContent("Reading the OAK version");
+		await expect(el).toHaveAttribute("data-status", "resolving");
+		await expect(el.tagName).toBe("SPAN");
+		await expect(within(canvasElement).queryByRole("button")).toBeNull();
+	},
+};
+
+/** Unknown: the warning icon and "OAK version unknown"; the popover gives the reason and what to do, no command. */
+export const Unknown: Story = {
+	args: {
+		status: "unknown",
+		unknownReason: "pyproject.toml cannot be read.",
+		upgradeCommand: COMMAND,
+	},
+	play: async ({ canvasElement }) => {
+		const el = item(canvasElement);
+		await expect(el).toHaveAccessibleName("OAK version unknown");
+		await expectTokenColour(
+			el.querySelector("svg") as Element,
+			"color",
+			"text-text-status-warning",
+		);
+		const popover = await open(canvasElement);
+		await expect(popover).toHaveAccessibleName("OAK version unknown");
+		await expect(popover).toHaveTextContent("pyproject.toml cannot be read.");
+		await expect(popover).toHaveTextContent(
+			"Check that pyproject.toml lists agentkernel in its dependencies.",
+		);
+		await expect(popover.querySelector("[data-slot=code-block]")).toBeNull();
 	},
 };

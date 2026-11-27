@@ -239,3 +239,69 @@ export const DropsAndReturns: Story = {
 		await expect(el).toHaveTextContent("Studio 0.1.0");
 	},
 };
+
+/**
+ * 1100 px with the path's reveal and copy actions: the folder name is cut at its start with an ellipsis (its end
+ * kept), and every action stays whole and in view.
+ */
+export const At1100WithActions: Story = {
+	...atViewport("studio1100"),
+	args: {
+		...NARROW,
+		onRevealWorkingDirectory: fn(),
+		onCopyWorkingDirectory: fn(),
+	},
+	play: async ({ canvasElement }) => {
+		await expectBarHolds(canvasElement);
+		const el = bar(canvasElement);
+		const start = el.querySelector(
+			'[data-slot="status-bar-start"]',
+		) as HTMLElement;
+		const name = el.querySelector('[data-slot="path-name"]') as HTMLElement;
+		await expect(name).toHaveAttribute("dir", "rtl");
+		await expect(getComputedStyle(name).textOverflow).toBe("ellipsis");
+		// Cut: its text is wider than its box, so the ellipsis shows.
+		await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+		const box = start.getBoundingClientRect();
+		for (const label of ["Reveal in file manager", "Copy path"]) {
+			const action = within(el).getByRole("button", { name: label });
+			const r = action.getBoundingClientRect();
+			await expect(r.left).toBeGreaterThanOrEqual(box.left);
+			await expect(r.right).toBeLessThanOrEqual(box.right);
+			await expect(r.width).toBeGreaterThan(0);
+		}
+	},
+};
+
+/** The version reader answers after the bar mounted (the shell mounts first): the bar measures again and drops. */
+function VersionArrives(args: StatusBarProps) {
+	const [read, setRead] = useState(false);
+	return (
+		<div className="flex h-full flex-col justify-between">
+			<div className="px-3 pt-3">
+				<Button onPress={() => setRead(true)}>Read the version</Button>
+			</div>
+			<StatusBar
+				{...args}
+				kernelVersion={read ? args.kernelVersion : undefined}
+			/>
+		</div>
+	);
+}
+
+export const VersionArrivesAfterMount: Story = {
+	...atViewport("studio1000"),
+	args: NARROW,
+	render: (args) => <VersionArrives {...args} />,
+	play: async ({ canvasElement }) => {
+		const el = bar(canvasElement);
+		await expect(el.querySelector('[data-slot="kernel-version"]')).toBeNull();
+		const before = el.getAttribute("data-drop");
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Read the version" }),
+		);
+		await waitFor(() => expect(el).toHaveAttribute("data-drop", "2"));
+		await expect(before).not.toBe("2");
+		await expectBarHolds(canvasElement);
+	},
+};

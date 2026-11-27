@@ -19,11 +19,17 @@
 // words are data (`version`, `constraint`, `note`), the same shape RecentProjectRow takes; `VersionText` draws both.
 // The version is `mono-literal` (`>=0.10` never draws as a ligature).
 //
+// Two states without a version (P2 plan, Task 15): `resolving` ("Reading the OAK version" with a spinner, not
+// pressable) while the version is read, and `unknown` ("OAK version unknown" with the warning icon) when it could not
+// be; its popover gives the reason the caller passes and what to do, and no command. The item never vanishes while a
+// project is open. The popover is Popover M (440 px, `popover-m`) so the upgrade command shows whole.
+//
 // The item sits in the 32 px status bar, which clips anything past its edge, so its focus ring is drawn inside.
 import {
 	IconAlertTriangle,
 	IconCircleDashed,
 	IconInfoCircle,
+	IconLoader2,
 } from "@tabler/icons-react";
 import { Fragment, type ReactNode } from "react";
 import { Button as AriaButton } from "react-aria-components";
@@ -294,7 +300,28 @@ export function VersionPopover({
 	);
 }
 
-export type VersionItemProps = VersionPopoverProps & { className?: string };
+export type VersionItemProps = VersionPopoverProps & {
+	/**
+	 * Whether the version is known. `resolving`: it is being read (a spinner and "Reading the OAK version", not
+	 * pressable); `unknown`: it could not be read (the warning icon and "OAK version unknown"; the popover gives
+	 * `unknownReason` and what to do, and no command). `known` (the default) shows the version and its note.
+	 */
+	status?: "known" | "resolving" | "unknown";
+	/** Why the version could not be read ("pyproject.toml cannot be read."), for `unknown`. */
+	unknownReason?: string;
+	className?: string;
+};
+
+const itemClass = [
+	"inline-flex h-control-s min-w-0 items-center gap-1.5 rounded-control px-2 text-ui-sm whitespace-nowrap text-text",
+].join(" ");
+
+/** The pressable item's own classes: a quiet button with its focus ring inside (the bar clips an outside one). */
+const pressableClass = [
+	"press focus-ring-inset cursor-default outline-none",
+	"data-hovered:bg-fill data-pressed:bg-fill-hover",
+	motion,
+].join(" ");
 
 /**
  * The status bar's version item: "OAK 0.10.2" (with its note's icon and word in an off state), a quiet button that
@@ -304,11 +331,55 @@ export function VersionItem({
 	version,
 	constraint,
 	note,
+	status = "known",
+	unknownReason,
 	strings,
 	className,
 	...details
 }: VersionItemProps) {
 	const text = { ...uiStrings.versionItem, ...strings };
+	if (status === "resolving")
+		return (
+			<span
+				data-slot="version-item"
+				data-status="resolving"
+				className={cn(itemClass, className)}
+			>
+				<IconLoader2
+					aria-hidden="true"
+					className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+				/>
+				{text.resolving}
+			</span>
+		);
+	if (status === "unknown")
+		return (
+			<Popover
+				title={text.unknown}
+				placement="top"
+				className="max-w-popover-m"
+				trigger={
+					<AriaButton
+						data-slot="version-item"
+						data-status="unknown"
+						className={cn(itemClass, pressableClass, className)}
+					>
+						<IconAlertTriangle
+							aria-hidden="true"
+							className="size-4 shrink-0 text-text-status-warning"
+						/>
+						{text.unknown}
+					</AriaButton>
+				}
+			>
+				<div data-slot="version-popover" className="flex flex-col gap-2">
+					{unknownReason ? (
+						<p className="break-words">{unknownReason}</p>
+					) : null}
+					<p className="break-words">{text.unknownNext}</p>
+				</div>
+			</Popover>
+		);
 	const kernel: KernelVersion = { version, constraint, note };
 	const shown = displayVersion(kernel);
 	if (shown === undefined) return null;
@@ -316,16 +387,12 @@ export function VersionItem({
 		<Popover
 			title={fillString(text.version, { version: shown })}
 			placement="top"
+			className="w-popover-m max-w-popover-m"
 			trigger={
 				<AriaButton
 					data-slot="version-item"
 					data-note={note}
-					className={cn(
-						"press focus-ring-inset inline-flex h-control-s min-w-0 cursor-default items-center rounded-control px-2 text-ui-sm text-text outline-none",
-						"data-hovered:bg-fill data-pressed:bg-fill-hover",
-						motion,
-						className,
-					)}
+					className={cn(itemClass, pressableClass, className)}
 				>
 					<VersionText kernel={kernel} words={text} />
 				</AriaButton>
