@@ -79,7 +79,11 @@ function ProjectStatusBar({
 					: {})}
 			/>
 		) : view.status === "unknown" ? (
-			<VersionItem status="unknown" unknownReason={view.reason} />
+			<VersionItem
+				status="unknown"
+				unknownReason={view.reason}
+				strings={{ unknownNext: view.next }}
+			/>
 		) : (
 			<VersionItem status="resolving" />
 		);

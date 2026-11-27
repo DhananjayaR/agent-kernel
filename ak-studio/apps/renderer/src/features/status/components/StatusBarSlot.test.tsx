@@ -55,6 +55,8 @@ const bar = () => screen.getByRole("contentinfo");
 // The bar is queried afresh each time: it is drawn again once the open project is known.
 const versionItem = (name: string | RegExp) =>
 	waitFor(() => within(bar()).getByRole("button", { name }));
+const versionText = () =>
+	bar().querySelector("[data-slot=version-item]")?.textContent;
 const inBar = (text: string | RegExp) =>
 	waitFor(() => within(bar()).getByText(text));
 const banner = () =>
@@ -194,6 +196,11 @@ describe("the status bar", () => {
 		await user.click(await versionItem("OAK version unknown"));
 		const popover = await screen.findByRole("dialog");
 		expect(popover.textContent).toContain("pyproject.toml cannot be read");
+		// The next step follows the cause, never the generic "lists agentkernel" hint (fix round 1).
+		expect(popover.textContent).toContain(
+			"Fix pyproject.toml, or save it again",
+		);
+		expect(popover.textContent).not.toContain("lists agentkernel");
 		await inBar("pyproject.toml cannot be read");
 	});
 
@@ -216,10 +223,15 @@ describe("the status bar", () => {
 			jobId = started.jobId;
 		});
 		await inBar("Reading changes");
+		// The re-resolve publishes no fast answer: the installed version stands while it reads (fix round 1).
+		expect(versionText()).toBe("OAK 0.10.2");
 		await act(async () => {
 			await backend?.transport.request("job.cancel", { jobId });
 		});
 		await inBar("Files in sync");
+		// Cancelled mid-probe: the last final answer still stands.
+		expect(versionText()).toBe("OAK 0.10.2");
+		expect(banner()).toBeNull();
 	});
 
 	it("shows a failed kernel.resolve on the version item as unknown with its reason", async () => {
@@ -248,6 +260,8 @@ describe("the status bar", () => {
 		expect(popover.textContent).toContain(
 			"The project's interpreter stopped the version check.",
 		);
+		expect(popover.textContent).toContain("Show the commands");
+		expect(popover.textContent).not.toContain("lists agentkernel");
 	});
 
 	it("drops a failed resolve's unknown once the project's version is read again by reopening it", async () => {

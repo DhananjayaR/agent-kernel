@@ -50,13 +50,59 @@ describe("versionViewOf", () => {
 			versionViewOf(
 				reading({ state: "unknown", reason: "pyproject.toml cannot be read." }),
 			),
-		).toEqual({ status: "unknown", reason: "pyproject.toml cannot be read." });
+		).toMatchObject({
+			status: "unknown",
+			reason: "pyproject.toml cannot be read.",
+		});
 	});
 
 	it("is unknown with a failed resolve's reason, whatever the last reading said", () => {
-		expect(versionViewOf(reading(resolved({})), "The probe failed.")).toEqual({
-			status: "unknown",
-			reason: "The probe failed.",
+		expect(
+			versionViewOf(reading(resolved({})), "The probe failed."),
+		).toMatchObject({ status: "unknown", reason: "The probe failed." });
+	});
+
+	describe("the next step follows the cause (fix round 1)", () => {
+		const nextOf = (cause?: "noDependency" | "noLowerBound" | "unreadable") => {
+			const view = versionViewOf(
+				reading({
+					state: "unknown",
+					reason: "r",
+					...(cause === undefined ? {} : { cause }),
+				}),
+			);
+			return view.status === "unknown" ? view.next : undefined;
+		};
+
+		it("an unreadable file: fix or save it", () => {
+			expect(nextOf("unreadable")).toBe(
+				"Fix pyproject.toml, or save it again: the Studio reads the version again when it changes.",
+			);
+		});
+
+		it("no lower bound: add one, or install the project", () => {
+			expect(nextOf("noLowerBound")).toBe(
+				"Add a lower bound for agentkernel in pyproject.toml (such as agentkernel>=0.10.2), or install the project with uv sync.",
+			);
+		});
+
+		it("no agentkernel line: add agentkernel", () => {
+			expect(nextOf("noDependency")).toBe(
+				"Add agentkernel to the project's dependencies with uv add agentkernel.",
+			);
+		});
+
+		it("a failed version check: see the Commands panel", () => {
+			const view = versionViewOf(reading(resolved({})), "The probe failed.");
+			expect(view.status === "unknown" ? view.next : undefined).toBe(
+				"Show the commands (the bottom panel's Commands tab) to see what the version check printed. The Studio checks again when pyproject.toml or uv.lock changes.",
+			);
+		});
+
+		it("no cause given: when the Studio reads it again, and nothing about pyproject.toml's line", () => {
+			expect(nextOf()).toBe(
+				"The Studio reads the version again when pyproject.toml or uv.lock changes.",
+			);
 		});
 	});
 

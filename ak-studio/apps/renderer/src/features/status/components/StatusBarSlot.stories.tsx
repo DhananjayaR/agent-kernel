@@ -224,6 +224,10 @@ export const Unknown = {
 		await shows("pyproject.toml cannot be read");
 		const text = await openVersion({ userEvent }, "OAK version unknown");
 		check(text.includes("pyproject.toml cannot be read"), "no reason");
+		check(
+			text.includes("Fix pyproject.toml, or save it again"),
+			"the next step does not follow the cause",
+		);
 	},
 };
 
@@ -256,6 +260,10 @@ export const UnknownAfterFailedResolve = {
 		check(
 			text.includes("The project's interpreter stopped the version check."),
 			"no reason",
+		);
+		check(
+			text.includes("Show the commands"),
+			"no next step for a failed check",
 		);
 	},
 };
@@ -290,7 +298,7 @@ export const PythonCannotBeRead = {
 	},
 };
 
-/** A resolve the app started is running: "Reading changes" until it ends. */
+/** A resolve the app started is running: "Reading changes" beside the steady installed version, until it ends. */
 export const ReadingChanges = {
 	...story(
 		() => {
@@ -316,6 +324,8 @@ export const ReadingChanges = {
 	),
 	play: async () => {
 		await shows("Reading changes");
+		// A re-resolve publishes no fast answer: the installed version stands while it reads.
+		check(versionItem()?.textContent === "OAK 0.10.2", "the version flipped");
 	},
 };
 

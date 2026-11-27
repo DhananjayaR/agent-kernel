@@ -21,6 +21,24 @@ export const statusStrings = {
 	codingAgentNotSetUp: "Claude Agent not set up",
 	/** The Python version and where it is, in the version popover ("3.12.8 (.venv)"). */
 	pythonIn: (version: string): string => `${version} (.venv)`,
+	/**
+	 * What to do when the version is unknown, by its cause (fix round 1: the next step follows the cause, never a
+	 * generic hint).
+	 */
+	unknownNext: {
+		unreadable:
+			"Fix pyproject.toml, or save it again: the Studio reads the version again when it changes.",
+		noLowerBound:
+			"Add a lower bound for agentkernel in pyproject.toml (such as agentkernel>=0.10.2), or install the project with uv sync.",
+		noDependency:
+			"Add agentkernel to the project's dependencies with uv add agentkernel.",
+		/** The version check failed (a failed `kernel.resolve`, or `kernel.version` refused). */
+		failed:
+			"Show the commands (the bottom panel's Commands tab) to see what the version check printed. The Studio checks again when pyproject.toml or uv.lock changes.",
+		/** No cause given. */
+		other:
+			"The Studio reads the version again when pyproject.toml or uv.lock changes.",
+	},
 	/** A `kernel.resolve` that failed with no message of its own. */
 	resolveFailed:
 		"Reading the OAK version failed. Save pyproject.toml again, and the Studio reads it again.",

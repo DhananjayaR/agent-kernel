@@ -3,7 +3,7 @@
 // its own:
 //
 // - The version item's state: `resolving` while the version is read for the first time (nothing answered yet);
-//   `unknown` with the state's reason when it cannot be read, and also when the newest `kernel.resolve` of the
+//   `unknown` with the state's reason and a next step that follows its cause (fix round 1) when it cannot be read, and also when the newest `kernel.resolve` of the
 //   project failed (a failed resolve publishes no reading, and the quiet-toast ruling of P2 Task 12 shows it only
 //   here); otherwise `known`, with a note: below the floor "read-only", above KNOWN_UP_TO "Studio update available",
 //   not installed "not installed". A project known only by its constraint shows the constraint (">=0.10").
@@ -31,7 +31,12 @@ import { statusStrings } from "../strings";
 /** The version item's state and the popover's details, from the project's reading. */
 export type VersionView =
 	| { status: "resolving" }
-	| { status: "unknown"; reason: string }
+	| {
+			status: "unknown";
+			reason: string;
+			/** What to do, by the cause (the popover's last line). */
+			next: string;
+	  }
 	| {
 			status: "known";
 			/** The resolved version; absent when only the constraint is known. */
@@ -64,7 +69,12 @@ export function versionViewOf(
 	reading: KernelReading | undefined,
 	failure?: string,
 ): VersionView {
-	if (failure !== undefined) return { status: "unknown", reason: failure };
+	if (failure !== undefined)
+		return {
+			status: "unknown",
+			reason: failure,
+			next: statusStrings.unknownNext.failed,
+		};
 	const state = reading?.version;
 	if (
 		reading === undefined ||
@@ -73,7 +83,11 @@ export function versionViewOf(
 	)
 		return { status: "resolving" };
 	if (state.state === "unknown")
-		return { status: "unknown", reason: state.reason };
+		return {
+			status: "unknown",
+			reason: state.reason,
+			next: statusStrings.unknownNext[state.cause ?? "other"],
+		};
 	const note: KernelVersionNote | undefined =
 		state.support === "belowFloor"
 			? "readOnly"
