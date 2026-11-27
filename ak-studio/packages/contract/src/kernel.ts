@@ -20,9 +20,8 @@ export type PythonEnvironment = z.infer<typeof PythonEnvironment>;
 /**
  * An open project's OAK version (`version`: show `version.version`, gate on `version.gateVersion`), its Python
  * version and environment, the frameworks installed in it (of the eight; empty with no environment), the extras on
- * its own `agentkernel` line, the command that upgrades it to the newest version this Studio knows (keeping those
- * extras), and the Studio's own bounds: `knownUpTo` (KNOWN_UP_TO) and `floor` (FLOOR). Before the first answer the
- * version is `resolving`.
+ * its own `agentkernel` line, the pieces of that line an upgrade command keeps (`dependency`), and the Studio's own
+ * bounds: `knownUpTo` (KNOWN_UP_TO) and `floor` (FLOOR). Before the first answer the version is `resolving`.
  */
 export const kernelReadingSchema = z.object({
 	version: kernelVersionStateSchema,
@@ -30,7 +29,18 @@ export const kernelReadingSchema = z.object({
 	pythonEnvironment: PythonEnvironment,
 	frameworks: z.array(z.string()),
 	extras: z.array(z.string()),
-	upgradeCommand: z.string().optional(),
+	/**
+	 * The project's `agentkernel` line as an upgrade command keeps it: its extras in order and its marker, both already
+	 * filtered for the shell (kernel-catalog's `upgradeDependency`). Absent when there is no line, or a piece of it is
+	 * unsafe. CatalogProvider builds `upgradeCommand(dependency, since)` (kernel-catalog) from it for any `since`.
+	 * Nothing is computed here for support "newer": the renderer shows no upgrade notice then.
+	 */
+	dependency: z
+		.object({
+			extras: z.array(z.string()),
+			marker: z.string().optional(),
+		})
+		.optional(),
 	knownUpTo: z.string(),
 	floor: z.string(),
 });

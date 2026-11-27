@@ -62,9 +62,20 @@ describe("useKernelVersion", () => {
 				"langfuse",
 			],
 		});
-		expect(result.current.data?.upgradeCommand).toMatch(
-			/^uv add "agentkernel\[openai,langgraph,adk,api,slack,whatsapp,gmail,redis,langfuse\]>=/,
-		);
+		// The line's pieces, for CatalogProvider's upgradeCommand(since) (@ak-studio/kernel-catalog).
+		expect(result.current.data?.dependency).toEqual({
+			extras: [
+				"openai",
+				"langgraph",
+				"adk",
+				"api",
+				"slack",
+				"whatsapp",
+				"gmail",
+				"redis",
+				"langfuse",
+			],
+		});
 	});
 
 	it("refuses kernel.version for a project that is not open", async () => {

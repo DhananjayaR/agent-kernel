@@ -249,7 +249,7 @@ describe("KernelService", () => {
 				extras: ["openai", "langgraph", "adk"],
 				knownUpTo: KNOWN_UP_TO,
 				floor: "0.10.0",
-				upgradeCommand: `uv add "agentkernel[openai,langgraph,adk]>=${KNOWN_UP_TO}"`,
+				dependency: { extras: ["openai", "langgraph", "adk"] },
 			});
 			expect(capabilities.status("framework.maf", PID)).toBe("available");
 			expect(scope.readOnly).toBe(false);
@@ -345,9 +345,49 @@ describe("KernelService", () => {
 				version: "0.10.2",
 			});
 			expect(reading.extras).toEqual([]);
-			expect(reading.upgradeCommand).toBe(
-				`uv add "agentkernel>=${KNOWN_UP_TO}"`,
-			);
+			// No agentkernel line: nothing to keep in an upgrade command.
+			expect(reading.dependency).toBeUndefined();
+			expect("upgradeCommand" in reading).toBe(false);
+		});
+	});
+
+	describe("dependency: the pieces of the line an upgrade command keeps (fix round 1)", () => {
+		it("keeps the marker, its quotes as single quotes", async () => {
+			const { kernel, open } = serve();
+			open({
+				"pyproject.toml": PYPROJECT(
+					'agentkernel[openai]>=0.10.2; python_version >= "3.12"',
+				),
+			});
+			expect((await kernel.resolve(PID)).dependency).toEqual({
+				extras: ["openai"],
+				marker: "python_version >= '3.12'",
+			});
+		});
+
+		it("is absent when a piece of the line is something a shell would act on", async () => {
+			const { kernel, open } = serve();
+			open({
+				"pyproject.toml": PYPROJECT(
+					'agentkernel[openai]>=0.10.2; python_version >= "$(touch x)"',
+				),
+			});
+			const reading = await kernel.resolve(PID);
+			expect(reading.dependency).toBeUndefined();
+			// The extras are still reported as the project's.
+			expect(reading.extras).toEqual(["openai"]);
+		});
+
+		it("is in kernel.version's answer, plain, for CatalogProvider to build a command for any since", async () => {
+			const { registry, kernel, open } = serve();
+			open({ "pyproject.toml": PYPROJECT() });
+			await kernel.resolve(PID);
+			expect(
+				await registry.request("kernel.version", { projectId: PID }),
+			).toMatchObject({
+				ok: true,
+				value: { dependency: { extras: ["openai", "langgraph", "adk"] } },
+			});
 		});
 	});
 

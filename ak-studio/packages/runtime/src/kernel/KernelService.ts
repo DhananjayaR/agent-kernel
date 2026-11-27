@@ -1,5 +1,6 @@
 // KernelService (P2 spec 2.4 and 2.5; P2-plan Task 9, rulings 10, 11 and 15): which OAK version an open project uses,
-// where that answer came from, its Python and frameworks, and the command that upgrades it. Browser-safe, like the
+// where that answer came from, its Python and frameworks, and the pieces of its agentkernel line an upgrade command
+// keeps (kernel-catalog's upgradeCommand builds the command, for any `since`). Browser-safe, like the
 // rest of packages/runtime, so the desktop app and the browser's mock serve it alike; ../features.ts lists its
 // factory and hands `resolve` to ProjectService as `project.open`'s version step.
 //
@@ -35,6 +36,7 @@ import {
 	lowerBound,
 	parseVersion,
 	supportOf,
+	upgradeDependency,
 } from "@ak-studio/kernel-catalog";
 import type { CommandResult } from "../commands/CommandRunner";
 import type { FeatureDeps, FeatureService } from "../features";
@@ -44,9 +46,8 @@ import type { RequestRegistrar } from "../registry";
 import type { ProjectScope } from "../scope";
 import { readLockedVersion } from "./lockfile";
 import { PROBE_SCRIPT, type ProbeAnswer, parseProbe } from "./probe";
-import { type Dependency, readDependency } from "./pyproject";
+import { type Dependency, parseRequirement, readDependency } from "./pyproject";
 import { kernelStrings } from "./strings";
-import { upgradeCommand } from "./upgradeCommand";
 
 /** How long the project's interpreter may take to answer (ruling 15). */
 export const PROBE_TIMEOUT_MS = 15_000;
@@ -147,16 +148,29 @@ export class KernelService implements FeatureService {
 			this.#publish(scope, reading, "raiseOnly");
 			return copyOf(reading);
 		}
+		// The line's pieces an upgrade command keeps, filtered here so only safe text crosses the bridge.
+		const dependency =
+			files.dependency === undefined
+				? undefined
+				: upgradeDependency(
+						files.dependency.extras,
+						parseRequirement(files.dependency.line)?.marker,
+					);
 		const base = {
 			extras: [...(files.dependency?.extras ?? [])],
-			upgradeCommand: upgradeCommand(files.dependency, KNOWN_UP_TO),
+			...(dependency === undefined ? {} : { dependency }),
 			knownUpTo: KNOWN_UP_TO,
 			floor: FLOOR,
 		};
 		this.#publish(
 			scope,
 			{
-				...previous,
+				// What the environment said last stands until the probe answers; the line's pieces are this read's.
+				pythonEnvironment: previous.pythonEnvironment,
+				frameworks: previous.frameworks,
+				...(previous.pythonVersion === undefined
+					? {}
+					: { pythonVersion: previous.pythonVersion }),
 				...base,
 				version: versionFrom(files, undefined),
 			},
@@ -277,6 +291,14 @@ function copyOf(reading: KernelReading): KernelReading {
 		version: { ...reading.version },
 		frameworks: [...reading.frameworks],
 		extras: [...reading.extras],
+		...(reading.dependency === undefined
+			? {}
+			: {
+					dependency: {
+						...reading.dependency,
+						extras: [...reading.dependency.extras],
+					},
+				}),
 	};
 }
 

@@ -51,6 +51,11 @@ export {
 } from "./catalog";
 export { CAPABILITIES, FLOOR, KNOWN_UP_TO, UNRELEASED } from "./entries";
 export {
+	type UpgradeDependency,
+	upgradeCommand,
+	upgradeDependency,
+} from "./upgradeCommand";
+export {
 	compareVersions,
 	lowerBound,
 	parseVersion,
