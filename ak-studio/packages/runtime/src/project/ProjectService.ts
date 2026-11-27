@@ -382,7 +382,8 @@ export class ProjectService implements FeatureService {
 
 	/**
 	 * Whether the project may close: true when none of its jobs needs asking about (a committed job is only waited
-	 * for), else the person's answer through `confirmClose`.
+	 * for, a job that does not ask before stopping is cancelled with no question), else the person's answer through
+	 * `confirmClose`.
 	 */
 	async #mayClose(projectId: ProjectId): Promise<boolean> {
 		const { toCancel, blocking } = this.#deps.jobs.projectPlan(projectId);
@@ -409,7 +410,12 @@ export class ProjectService implements FeatureService {
 		stopWaiting.abort();
 		if (!finished) {
 			const plan = jobs.projectPlan(projectId);
-			const left = [...plan.toCancel, ...plan.blocking, ...plan.finishing];
+			const left = [
+				...plan.toCancel,
+				...plan.blocking,
+				...plan.finishing,
+				...plan.cancelSilently,
+			];
 			this.#deps.log(
 				`closed project ${projectId} before everything stopped (after ${QUIT_WAIT_MS / 1000} s): jobs [${left.map((job) => job.title).join(", ")}]`,
 			);

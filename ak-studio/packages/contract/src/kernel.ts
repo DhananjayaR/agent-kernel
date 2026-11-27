@@ -67,4 +67,6 @@ export const kernelResolve = job({
 	title: "Find the OAK version",
 	cancellable: true,
 	survivesQuit: false,
+	// Read-only: quitting or closing the project stops it without asking.
+	askBeforeStopping: false,
 });

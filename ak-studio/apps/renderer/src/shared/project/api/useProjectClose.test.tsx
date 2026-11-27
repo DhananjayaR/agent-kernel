@@ -43,8 +43,25 @@ describe("useProjectClose", () => {
 		expect(backend.scopes.get("support-triage")).toBeUndefined();
 	});
 
-	it("answers stayed when the person keeps a project whose jobs run (the mock's scripted answer)", async () => {
-		// Every process hangs, so the job below is still running when the close asks.
+	it("answers stayed when the person keeps a project whose jobs run (the close's answer, as main gives it)", async () => {
+		// Every job the mock's contract can run on a project (a re-read of its version) stops without asking
+		// (Task 16 fix round 1), so the person's "stay" is scripted as the operation's answer.
+		const backend = createMockBackend({
+			handlers: { "project.close": () => ({ outcome: "stayed" }) },
+		});
+		setTransport(backend.transport);
+		const { result } = renderHook(() => useProjectClose(), {
+			wrapper: withQueries(),
+		});
+		await act(async () => {
+			await expect(
+				result.current.mutateAsync({ projectId: "support-triage" }),
+			).resolves.toEqual({ outcome: "stayed" });
+		});
+	});
+
+	it("closes without asking while only a re-read of the version runs, and cancels it", async () => {
+		// Every process hangs, so the job below is still running when the close comes.
 		const backend = createMockBackend({
 			closeAnswer: "stay",
 			launcherScript: () => ({ hang: true }),
@@ -54,10 +71,9 @@ describe("useProjectClose", () => {
 			fs: backend.projectFs(MOCK_PROJECT_ROOT),
 		});
 		setTransport(backend.transport);
-		// A job of the project, still running: kernel.resolve waits on the project's interpreter.
-		await backend.transport.request("kernel.resolve", {
+		const { jobId } = (await backend.transport.request("kernel.resolve", {
 			projectId: "support-triage",
-		});
+		})) as { jobId: string };
 		await waitFor(() => expect(backend.launcher.calls).toHaveLength(1));
 		const { result } = renderHook(() => useProjectClose(), {
 			wrapper: withQueries(),
@@ -65,9 +81,12 @@ describe("useProjectClose", () => {
 		await act(async () => {
 			await expect(
 				result.current.mutateAsync({ projectId: "support-triage" }),
-			).resolves.toEqual({ outcome: "stayed" });
+			).resolves.toEqual({ outcome: "closed" });
 		});
-		expect(backend.closePrompt.asked).toHaveLength(1);
-		expect(backend.scopes.get("support-triage")).toBeDefined();
+		expect(backend.closePrompt.asked).toEqual([]);
+		expect(backend.scopes.get("support-triage")).toBeUndefined();
+		expect(backend.jobs.list().find((job) => job.id === jobId)?.state).toBe(
+			"cancelled",
+		);
 	});
 });

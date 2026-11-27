@@ -1418,6 +1418,44 @@ describe("ProjectService: project.close (P2 Task 10)", () => {
 		expect(work.calls[0]?.ctx.signal.aborted).toBe(false);
 	});
 
+	it("closes without asking when its only running job does not ask before stopping (a re-read of the version), and cancels it", async () => {
+		const { openTo, registry, scopes, confirmClose, define, startJob, jobs } =
+			serve({ folders: { [ALPHA]: OAK }, confirmClose: async () => "stay" });
+		const reading = held();
+		define("kernel.resolve", reading.runner);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const jobId = startJob("kernel.resolve", id);
+		await vi.waitFor(() => expect(reading.calls).toHaveLength(1));
+		expect(await registry.request("project.close", { projectId: id })).toEqual({
+			ok: true,
+			value: { outcome: "closed" },
+		});
+		expect(confirmClose).not.toHaveBeenCalled();
+		expect(jobs.list().find((j) => j.id === jobId)?.state).toBe("cancelled");
+		expect(scopes.get(id)).toBeUndefined();
+	});
+
+	it("asks only about the jobs that ask: a re-read of the version beside other work is left out of the question", async () => {
+		const { openTo, registry, confirmClose, define, startJob } = serve({
+			folders: { [ALPHA]: OAK },
+			confirmClose: async () => "stay",
+		});
+		const reading = held();
+		const work = held();
+		define("kernel.resolve", reading.runner);
+		define("t.work", work.runner);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		startJob("kernel.resolve", id);
+		const workId = startJob("t.work", id);
+		await vi.waitFor(() => expect(work.calls).toHaveLength(1));
+		await registry.request("project.close", { projectId: id });
+		const plan = confirmClose.mock.calls[0]?.[0];
+		expect(plan?.toCancel.map((j) => j.id)).toEqual([workId]);
+		expect(plan?.blocking).toEqual([]);
+	});
+
 	it("on Close, cancels the project's jobs, then closes it", async () => {
 		const { openTo, registry, scopes, define, startJob, jobs } = serve({
 			folders: { [ALPHA]: OAK },

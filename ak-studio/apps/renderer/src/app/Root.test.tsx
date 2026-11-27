@@ -243,6 +243,22 @@ describe("Root, with a project open", () => {
 	});
 
 	it("leaves everything as it is when the person keeps the project open while its jobs run", async () => {
+		// The person's "stay" as main answers it: every job the mock's contract runs on a project (a re-read of its
+		// version) stops without asking (Task 16 fix round 1), so the answer is scripted.
+		const { backend } = renderApp({
+			project: "support-triage",
+			clock: new FakeClock(),
+			handlers: { "project.close": () => ({ outcome: "stayed" }) },
+		});
+		expect(await shellTabs()).toBeTruthy();
+		await act(() => runCommand("shell.closeProject"));
+		expect(screen.getByRole("tablist", { name: "Project views" })).toBeTruthy();
+		expect(
+			(await backend.transport.request("project.current", {})).project,
+		).toBeDefined();
+	});
+
+	it("closes at once, asking nothing, while only a re-read of the project's version runs", async () => {
 		// After the start, the project's interpreter hangs: a kernel.resolve job stays running.
 		let hang = false;
 		const { backend } = renderApp({
@@ -258,12 +274,11 @@ describe("Root, with a project open", () => {
 		hang = true;
 		await runningResolve(backend);
 		await act(() => runCommand("shell.closeProject"));
-		expect(backend.closePrompt.asked).toHaveLength(1);
-		expect(screen.getByRole("tablist", { name: "Project views" })).toBeTruthy();
+		expect(await openFolder()).toBeTruthy();
+		expect(backend.closePrompt.asked).toEqual([]);
 		expect(
 			(await backend.transport.request("project.current", {})).project,
-		).toBeDefined();
-		await backend.jobs.cancelAll(backend.jobs.list());
+		).toBeUndefined();
 	});
 });
 

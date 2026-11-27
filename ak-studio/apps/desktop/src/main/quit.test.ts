@@ -129,6 +129,23 @@ describe("QuitGate: nothing running", () => {
 		expect(s.quit).not.toHaveBeenCalled();
 	});
 
+	it("cancels jobs that do not ask before stopping (a toolchain check) without asking, then quits", async () => {
+		const s = setup();
+		const check = job("j1", "Check the toolchain", {
+			kind: "toolchain.detect",
+		});
+		s.world.plan.cancelSilently = [check];
+		expect(s.gate.request()).toBe(false);
+		await flush();
+		expect(s.ask).not.toHaveBeenCalled();
+		expect(s.jobs.cancelAll).toHaveBeenCalledWith([check]);
+		s.cancelled.resolve();
+		s.stopped.resolve();
+		await flush();
+		expect(s.quit).toHaveBeenCalledTimes(1);
+		expect(s.gate.allowed).toBe(true);
+	});
+
 	it("asks again on the next quit once a quit it allowed did not happen", async () => {
 		const s = setup();
 		expect(s.gate.request()).toBe(true);
@@ -174,6 +191,25 @@ describe("QuitGate: jobs to cancel", () => {
 		expect(s.gate.allowed).toBe(true);
 		expect(s.gate.request()).toBe(true);
 		expect(s.log).not.toHaveBeenCalled();
+	});
+
+	it("asks only about the jobs that ask, and on yes cancels those that do not too", async () => {
+		const s = setup();
+		const create = job("j1", "Create project");
+		const check = job("j2", "Check the toolchain", {
+			kind: "toolchain.detect",
+		});
+		s.world.plan.toCancel = [create];
+		s.world.plan.cancelSilently = [check];
+		s.gate.request();
+		await flush();
+		expect(s.asked).toHaveLength(1);
+		expect(s.asked[0]).toMatchObject({
+			message: "Quit and cancel 1 job?",
+			detail: "This job will be cancelled:\n• Create project",
+		});
+		await s.answer("Cancel jobs and quit");
+		expect(s.jobs.cancelAll).toHaveBeenCalledWith([create, check]);
 	});
 
 	it("says job, not jobs, for one", async () => {

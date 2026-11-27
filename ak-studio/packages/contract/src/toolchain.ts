@@ -68,4 +68,6 @@ export const toolchainDetect = job({
 	title: "Check the toolchain",
 	cancellable: true,
 	survivesQuit: false,
+	// Read-only: quitting or closing the project stops it without asking.
+	askBeforeStopping: false,
 });

@@ -110,6 +110,20 @@ describe("job", () => {
 		expect("capability" in plain).toBe(false);
 		expect(plain.survivesQuit).toBe(true);
 	});
+
+	it("asks before stopping by default; a read-only kind declares that it does not", () => {
+		expect(create.askBeforeStopping).toBe(true);
+		const check = job({
+			name: "t.check",
+			input,
+			result,
+			title: "Check",
+			cancellable: true,
+			survivesQuit: false,
+			askBeforeStopping: false,
+		});
+		expect(check.askBeforeStopping).toBe(false);
+	});
 });
 
 describe("defineSessionKind", () => {

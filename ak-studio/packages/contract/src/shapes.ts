@@ -124,6 +124,12 @@ export interface JobOperation<
 	readonly cancellable: boolean;
 	/** True only where killing the process risks damage (e.g. `terraform apply`): it then blocks quit. */
 	readonly survivesQuit: boolean;
+	/**
+	 * Whether quitting or closing its project asks the person before cancelling it (true unless the kind says so). A
+	 * read-only detection the app starts by itself (the toolchain check, a re-read of the OAK version) loses nothing
+	 * when stopped, so it is cancelled without a question (Task 16 fix round 1). A committed job is still waited for.
+	 */
+	readonly askBeforeStopping: boolean;
 }
 export type JobKindMap = Readonly<Record<string, JobOperation>>;
 
@@ -217,6 +223,8 @@ export function job<
 	title: string;
 	cancellable: boolean;
 	survivesQuit: boolean;
+	/** Defaults to true: see JobOperation.askBeforeStopping. */
+	askBeforeStopping?: boolean;
 }): JobOperation<Name, Input, Result> {
 	return Object.freeze({
 		...shaped("job", {
@@ -230,6 +238,7 @@ export function job<
 		title: def.title,
 		cancellable: def.cancellable,
 		survivesQuit: def.survivesQuit,
+		askBeforeStopping: def.askBeforeStopping ?? true,
 	});
 }
 

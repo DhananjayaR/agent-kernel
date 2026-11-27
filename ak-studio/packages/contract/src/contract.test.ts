@@ -267,6 +267,14 @@ describe("the contract's maps", () => {
 			expect((jobKinds as JobKindMap)[op.name]).toBe(op);
 		}
 	});
+
+	it("stops only the read-only detection jobs without asking on quit or close (Task 16 fix round 1)", () => {
+		const silent = Object.values(jobKinds as JobKindMap)
+			.filter((kind) => !kind.askBeforeStopping)
+			.map((kind) => kind.name)
+			.sort();
+		expect(silent).toEqual(["kernel.resolve", "toolchain.detect"]);
+	});
 });
 
 describe("error codes", () => {

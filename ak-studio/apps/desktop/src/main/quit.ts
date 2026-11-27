@@ -53,11 +53,15 @@ const defaultSetTimer: SetTimer = (fn, ms) => {
 const liveSessions = (sessions: readonly Session[]) =>
 	sessions.filter((s) => s.state !== "stopped" && s.state !== "failed");
 
-/** Every unfinished job in the plan: to cancel, blocking, and finishing (committed: waited for, never cancelled). */
+/**
+ * Every unfinished job in the plan: to cancel, blocking, finishing (committed: waited for, never cancelled) and those
+ * cancelled without a question (a read-only detection: askAboutJobs asks only about toCancel and blocking).
+ */
 const allJobs = (plan: QuitPlan): Job[] => [
 	...plan.toCancel,
 	...plan.blocking,
 	...(plan.finishing ?? []),
+	...(plan.cancelSilently ?? []),
 ];
 
 export function quitUnsavedDialog(items: readonly string[]): PromptDialog {

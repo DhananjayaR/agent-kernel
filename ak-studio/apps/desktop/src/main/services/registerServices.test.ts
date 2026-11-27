@@ -210,6 +210,7 @@ describe("registerServices", () => {
 			toCancel: [],
 			blocking: [],
 			finishing: [],
+			cancelSilently: [],
 		});
 		expect(services.sessions.list()).toEqual([]);
 		expect(services.scopes).toBeInstanceOf(ProjectScopes);

@@ -193,6 +193,12 @@ export interface QuitPlan {
 	 * and closing wait for them within their bound. JobService always lists it; a plan built by hand may leave it out.
 	 */
 	finishing?: Job[];
+	/**
+	 * Running or queued jobs of a kind that does not ask before stopping (`askBeforeStopping: false`, a read-only
+	 * detection): cancelled on quit or close with no question. JobService always lists it; a plan built by hand may
+	 * leave it out.
+	 */
+	cancelSilently?: Job[];
 }
 
 interface OpenAsk {
@@ -392,6 +398,7 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 			toCancel: [],
 			blocking: [],
 			finishing: [],
+			cancelSilently: [],
 		};
 		for (const entry of this.#jobs.values()) {
 			if (entry.ended || !include(entry)) continue;
@@ -399,7 +406,9 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 				? plan.finishing
 				: entry.started && entry.job.survivesQuit
 					? plan.blocking
-					: plan.toCancel;
+					: this.#kinds[entry.job.kind]?.askBeforeStopping === false
+						? plan.cancelSilently
+						: plan.toCancel;
 			list.push(snapshot(entry.job));
 		}
 		return plan;

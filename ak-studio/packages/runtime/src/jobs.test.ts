@@ -86,7 +86,19 @@ const loose = job({
 	cancellable: true,
 	survivesQuit: false,
 });
+// A read-only check: stopped without asking on quit and on project close (Task 16 fix round 1).
+const check = job({
+	name: "t.check",
+	input: z.strictObject({ projectId: ProjectId.optional() }),
+	result: z.object({}),
+	errors: [ERROR_CODES.projectNotOpen],
+	title: "Check something",
+	cancellable: true,
+	survivesQuit: false,
+	askBeforeStopping: false,
+});
 const kinds = {
+	"t.check": check,
 	"t.demo": demo,
 	"t.apply": apply,
 	"t.refined": refined,
@@ -100,6 +112,7 @@ const contract = {
 		"jobs.dismissInterrupted": jobsDismissInterrupted,
 		"jobs.interrupted": jobsInterrupted,
 		"jobs.list": jobsList,
+		"t.check": check,
 		"t.demo": demo,
 		"t.apply": apply,
 		"t.refined": refined,
@@ -201,6 +214,7 @@ function serve(s: Setup): Setup {
 		}
 	};
 	for (const name of Object.keys(kinds) as KindName[]) ensure(name);
+	s.registry.handle("t.check", s.jobs.handler("t.check"));
 	s.registry.handle("t.demo", s.jobs.handler("t.demo"));
 	s.registry.handle("t.apply", s.jobs.handler("t.apply"));
 	s.registry.handle("t.refined", s.jobs.handler("t.refined"));
@@ -1111,6 +1125,7 @@ describe("JobService: project scopes and quitting", () => {
 			toCancel: [],
 			blocking: [],
 			finishing: [],
+			cancelSilently: [],
 		});
 		const demoId = await start(s, "t.demo");
 		const applyId = await start(s, "t.apply");
@@ -1126,6 +1141,34 @@ describe("JobService: project scopes and quitting", () => {
 		demoRuns.calls[0]?.finish.resolve({ total: 1 });
 		await settle();
 		expect(s.jobs.quitPlan().toCancel.map((j) => j.id)).toEqual([queuedApply]);
+	});
+
+	it("plans a job whose kind does not ask before stopping (running or queued) as one to cancel silently, not to ask about", async () => {
+		const s = setup();
+		const checkRuns = parked();
+		const demoRuns = parked();
+		s.jobs.define("t.check", checkRuns.runner);
+		s.jobs.define("t.demo", demoRuns.runner);
+		s.scopes.open("p1", { root: "/p1", fs: new FakeProjectFs("/p1") });
+		serve(s);
+		const running = await start(s, "t.check", { projectId: "p1" });
+		const queued = await start(s, "t.check", { projectId: "p1" });
+		const plan = s.jobs.projectPlan("p1");
+		expect(plan.toCancel).toEqual([]);
+		expect(plan.blocking).toEqual([]);
+		expect(plan.cancelSilently.map((j) => [j.id, j.state])).toEqual([
+			[running, "running"],
+			[queued, "queued"],
+		]);
+		// Beside a job that asks, only that one is to ask about.
+		const demoId = await start(s, "t.demo");
+		const quit = s.jobs.quitPlan();
+		expect(quit.toCancel.map((j) => j.id)).toEqual([demoId]);
+		expect(quit.cancelSilently.map((j) => j.id)).toEqual([running, queued]);
+		// Committed, it is waited for like any other.
+		checkRuns.calls[0]?.ctx.commit();
+		expect(s.jobs.quitPlan().finishing.map((j) => j.id)).toEqual([running]);
+		expect(s.jobs.quitPlan().cancelSilently.map((j) => j.id)).toEqual([queued]);
 	});
 
 	it("cancelAll cancels the jobs it is given, even ones that cannot be cancelled, and resolves once they have ended and their records are written", async () => {
