@@ -1,11 +1,12 @@
 // The domain types every service and the renderer share: ids, revisions, jobs, user requests, sessions, stream
-// chunks, recorded commands and the event union.
+// chunks, recorded commands, the event union and the project's OAK version state.
 import { describe, expect, it } from "vitest";
 import {
 	commandRecordSchema,
 	interruptedJobSchema,
 	JobId,
 	jobSchema,
+	kernelVersionStateSchema,
 	ProjectId,
 	Revision,
 	SessionId,
@@ -234,6 +235,76 @@ describe("studioEventSchema", () => {
 			{ job },
 		]) {
 			expect(studioEventSchema.safeParse(bad).success).toBe(false);
+		}
+	});
+});
+
+describe("kernelVersionStateSchema", () => {
+	it("is a union on state: resolving, unknown with its reason, or resolved", () => {
+		const states = [
+			{ state: "resolving" },
+			{
+				state: "unknown",
+				reason: "No agentkernel dependency in pyproject.toml.",
+			},
+			{
+				state: "resolved",
+				version: "0.10.2",
+				source: "environment",
+				installed: true,
+				support: "supported",
+				gateVersion: "0.10.2",
+			},
+			{
+				state: "resolved",
+				version: ">=0.10.2",
+				source: "constraint",
+				installed: false,
+				constraint: ">=0.10.2",
+				support: "supported",
+				gateVersion: "0.10.2",
+			},
+			// A constraint with no lower bound: resolved, but no gate version, so gates treat it as unknown.
+			{
+				state: "resolved",
+				version: "<0.11",
+				source: "constraint",
+				installed: false,
+				constraint: "<0.11",
+				support: "supported",
+			},
+			{
+				state: "resolved",
+				version: "0.12.0",
+				source: "lock",
+				installed: false,
+				support: "newer",
+				gateVersion: "0.10.2",
+			},
+		];
+		for (const state of states) {
+			expect(kernelVersionStateSchema.parse(state)).toEqual(state);
+		}
+		for (const bad of [
+			{ state: "unknown" },
+			{ state: "resolved", version: "0.10.2" },
+			{
+				state: "resolved",
+				version: "0.10.2",
+				source: "pip",
+				installed: true,
+				support: "supported",
+			},
+			{
+				state: "resolved",
+				version: "0.10.2",
+				source: "lock",
+				installed: false,
+				support: "old",
+			},
+			{ state: "known" },
+		]) {
+			expect(kernelVersionStateSchema.safeParse(bad).success).toBe(false);
 		}
 	});
 });

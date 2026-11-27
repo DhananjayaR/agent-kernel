@@ -3,7 +3,9 @@
 // constructs, leaves only the host's own operations (`app.*`, `window.*`, desktop-only services) for the caller,
 // and drops crash records whose kind this app no longer runs before `jobs.interrupted` can list them.
 import {
+	command,
 	contract,
+	ERROR_CODES,
 	eventsStream,
 	job,
 	jobKinds,
@@ -11,8 +13,10 @@ import {
 	jobsList,
 	operations,
 } from "@ak-studio/contract";
+import { createCatalog } from "@ak-studio/kernel-catalog";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { CatalogCapabilityChecker } from "./capabilities";
 import { type CoreOptions, createCore } from "./core";
 import { EventBus } from "./events";
 import { registerFeatureServices } from "./features";
@@ -29,6 +33,19 @@ import { ProjectScopes } from "./scope";
 import { SessionService } from "./sessions";
 import { StreamHub } from "./streams";
 
+/** A test catalog: `t.capability` from OAK 0.10.0, removed in 0.10.2. */
+const catalog = createCatalog([
+	{ id: "t.capability", title: "Test", since: "0.10.0", until: "0.10.2" },
+]);
+
+/** A test-local operation that names a capability (the app's contract names none yet). */
+const gated = command({
+	name: "t.gated",
+	input: z.strictObject({ projectId: z.string() }),
+	output: z.object({}),
+	capability: "t.capability",
+});
+
 function options(overrides: Partial<CoreOptions> = {}): CoreOptions {
 	return {
 		app: { version: "1.2.3", platform: "linux" },
@@ -38,6 +55,7 @@ function options(overrides: Partial<CoreOptions> = {}): CoreOptions {
 		launcher: new FakeProcessLauncher(),
 		projectFs: (root) => new FakeProjectFs(root),
 		watcher: new FakeWatcher(),
+		catalog,
 		...overrides,
 	};
 }
@@ -129,6 +147,51 @@ describe("createCore", () => {
 		);
 		expect(core.registry.missingHandlers()).toEqual([]);
 		expect(() => core.registry.start()).not.toThrow();
+	});
+
+	it("builds a capability checker over the catalog it is given, so a contract with a gated operation starts", async () => {
+		const core = createCore(
+			options({
+				contract: { operations: { "t.gated": gated }, streams: {} },
+			}),
+		);
+		expect(core.capabilities).toBeInstanceOf(CatalogCapabilityChecker);
+		const handler = vi.fn(() => ({}));
+		(
+			core.registry as unknown as {
+				handle(name: string, handler: () => object): unknown;
+			}
+		).handle("t.gated", handler);
+		expect(() => core.registry.start()).not.toThrow();
+		const ask = () => core.registry.request("t.gated", { projectId: "p1" });
+		// Nothing written for the project yet: its version is unknown.
+		await expect(ask()).resolves.toMatchObject({
+			ok: false,
+			error: { code: ERROR_CODES.versionUnknown },
+		});
+		const at = (gateVersion: string) =>
+			core.capabilities.set("p1", {
+				state: "resolved",
+				version: gateVersion,
+				source: "environment",
+				installed: true,
+				support: "supported",
+				gateVersion,
+			});
+		at("0.9.5");
+		await expect(ask()).resolves.toMatchObject({
+			ok: false,
+			error: { code: ERROR_CODES.capabilityUnavailable },
+		});
+		at("0.10.2");
+		await expect(ask()).resolves.toMatchObject({
+			ok: false,
+			error: { code: ERROR_CODES.capabilityUnavailable },
+		});
+		expect(handler).not.toHaveBeenCalled();
+		at("0.10.1");
+		await expect(ask()).resolves.toEqual({ ok: true, value: {} });
+		expect(handler).toHaveBeenCalledOnce();
 	});
 
 	it("does not call the ports while building: a host may pass ones that fail on use", () => {

@@ -1,6 +1,6 @@
 // The domain types the services and the renderer share: the platform, ids, file revisions, jobs and their user requests,
-// sessions, stream chunks, recorded commands and the event union the `events` stream carries. One zod schema
-// each, so the main process, the mock and the renderer's types all come from the same declaration. The Job,
+// sessions, stream chunks, recorded commands, the event union the `events` stream carries and the project's OAK
+// version state. One zod schema each, so the main process, the mock and the renderer's types all come from the same declaration. The Job,
 // UserRequest and Session fields are those in architecture.md (Jobs, Sessions), with `projectId`, `seq` and the job's `startedAt` added
 // (`seq` counts the service's changes to one job or session, so the renderer keeps the newest after a reload).
 // All are output schemas: plain objects, so undeclared fields are stripped before they cross the bridge.
@@ -197,6 +197,30 @@ export const commandRecordSchema = z.object({
 	streamId: StreamId.optional(),
 });
 export type CommandRecord = z.infer<typeof commandRecordSchema>;
+
+// ---- The project's OAK version ----
+
+/**
+ * What the Studio knows of an open project's OAK version (P2 rulings 10 and 15): still being read, unknown (with
+ * why), or resolved from the installed package (`environment`), `uv.lock` (`lock`) or the dependency's constraint
+ * (`constraint`, not installed yet). `support` places it against the catalog's floor and KNOWN_UP_TO.
+ * `gateVersion` is the version capability gates compare with: the version itself, a constraint's lower bound, or
+ * KNOWN_UP_TO for a newer one. Absent (a constraint with no lower bound) means gates treat the version as unknown.
+ */
+export const kernelVersionStateSchema = z.discriminatedUnion("state", [
+	z.object({ state: z.literal("resolving") }),
+	z.object({ state: z.literal("unknown"), reason: z.string() }),
+	z.object({
+		state: z.literal("resolved"),
+		version: z.string(),
+		source: z.enum(["environment", "lock", "constraint"]),
+		installed: z.boolean(),
+		constraint: z.string().optional(),
+		support: z.enum(["supported", "belowFloor", "newer"]),
+		gateVersion: z.string().optional(),
+	}),
+]);
+export type KernelVersionState = z.infer<typeof kernelVersionStateSchema>;
 
 // ---- Events ----
 

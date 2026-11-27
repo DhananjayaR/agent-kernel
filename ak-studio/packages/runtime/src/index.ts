@@ -3,8 +3,9 @@
 // project scopes, secret masking, the events and stream services, JobService and SessionService, the list of
 // feature services (features.ts), and the ports (ProcessLauncher, ProjectFs, Watcher, JobRecordStore, Clock)
 // with their in-memory fakes.
-// It may import only @ak-studio/contract, zod and itself (no Node built-in, no electron; enforced in
+// It may import only @ak-studio/contract, @ak-studio/kernel-catalog, zod and itself (no Node built-in, no electron; enforced in
 // .dependency-cruiser.cjs). The Node and Electron implementations of the ports live in apps/desktop.
+export * from "./capabilities";
 export * from "./core";
 export * from "./events";
 export * from "./features";

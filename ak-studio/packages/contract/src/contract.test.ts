@@ -1,6 +1,8 @@
 // Rules over the whole contract: every map is keyed by its own names, every operation has a shape, every error
-// code and capability an operation names exists, inputs are strict at every level, and nothing that leaves the
-// main process (an output, a job result, a session's info or a stream event) has a field that looks like a secret.
+// code an operation names exists, inputs are strict at every level, and nothing that leaves the main process (an
+// output, a job result, a session's info or a stream event) has a field that looks like a secret. That every
+// capability an operation names is in the kernel catalog is tested in packages/runtime (capabilities.test.ts),
+// which may import the catalog; the contract imports only zod (P2-plan ruling 9).
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ERROR_CODES } from "./errors";
@@ -242,7 +244,7 @@ describe("the contract's maps", () => {
 	});
 });
 
-describe("error codes and capabilities", () => {
+describe("error codes", () => {
 	const catalog: string[] = Object.values(ERROR_CODES);
 
 	it("names only codes in the catalog", () => {
@@ -271,15 +273,6 @@ describe("error codes and capabilities", () => {
 		}
 		for (const [name, kind] of allSessionKinds) {
 			expect(kind.errors.filter(implicit), name).toEqual([]);
-		}
-	});
-
-	it("names only capabilities in the catalog (empty until P2, so none)", () => {
-		// The kernel capability catalog is empty in P1b (pre-flight ruling 10).
-		const capabilities: readonly string[] = [];
-		for (const op of allOperations) {
-			if (op.capability !== undefined)
-				expect(capabilities, op.name).toContain(op.capability);
 		}
 	});
 });

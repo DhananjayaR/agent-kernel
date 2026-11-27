@@ -20,10 +20,15 @@ export default defineConfig(({ command, mode }) => {
 			define: { __STUDIO_DEV__: JSON.stringify(studioDev) },
 			build: {
 				outDir: resolve(here, "out/main"),
-				// The contract and the runtime are workspace packages whose entry is TypeScript source: bundle them
-				// (and their zod) into main rather than leave an import that Node cannot load from the packaged app.
+				// The contract, the kernel catalog and the runtime are workspace packages whose entry is TypeScript
+				// source: bundle them (and their zod) into main rather than leave an import that Node cannot load from
+				// the packaged app.
 				externalizeDeps: {
-					exclude: ["@ak-studio/contract", "@ak-studio/runtime"],
+					exclude: [
+						"@ak-studio/contract",
+						"@ak-studio/kernel-catalog",
+						"@ak-studio/runtime",
+					],
 				},
 			},
 		},

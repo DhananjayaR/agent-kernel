@@ -196,6 +196,9 @@ importers:
       '@ak-studio/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@ak-studio/kernel-catalog':
+        specifier: workspace:*
+        version: link:../../packages/kernel-catalog
       '@ak-studio/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -321,6 +324,9 @@ importers:
       '@ak-studio/contract':
         specifier: workspace:*
         version: link:../contract
+      '@ak-studio/kernel-catalog':
+        specifier: workspace:*
+        version: link:../kernel-catalog
       zod:
         specifier: 4.6.7
         version: 4.6.7

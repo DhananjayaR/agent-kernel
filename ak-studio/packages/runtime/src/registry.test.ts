@@ -424,6 +424,22 @@ describe("ServiceRegistry capability refusal", () => {
 		}
 	});
 
+	it("refuses with kernel.versionUnknown when the project's version is not known, without calling the handler", async () => {
+		const status_ = vi.fn<CapabilityChecker["status"]>(() => "unknown");
+		const { registry, gatedHandler, log } = p1bRegistry({
+			capabilities: { status: status_ },
+		});
+		const result = await registry.request("t.gated", { projectId: "p1" });
+		expect(result).toMatchObject({
+			ok: false,
+			error: { code: ERROR_CODES.versionUnknown, detail: "t.capability" },
+		});
+		if (!result.ok) expect(result.error.message).toMatch(/not known/);
+		expect(status_).toHaveBeenCalledWith("t.capability", "p1");
+		expect(gatedHandler).not.toHaveBeenCalled();
+		expect(log).not.toHaveBeenCalled();
+	});
+
 	it("says what to do: upgrade for needs-upgrade, a different message for removed", async () => {
 		const messages: string[] = [];
 		for (const status of ["needs-upgrade", "removed"] as const) {
@@ -706,6 +722,19 @@ describe("ServiceRegistry undeclared error codes", () => {
 		await registry.request("t.declared", { code: ERROR_CODES.unavailable });
 		await registry.request("t.declared", {});
 		await registry.request("t.gated", {});
+		expect(log).not.toHaveBeenCalled();
+	});
+
+	it("does not log a refusal for an unknown version either", async () => {
+		const { registry, log } = p1bRegistry({
+			capabilities: { status: () => "unknown" },
+		});
+		await expect(
+			registry.request("t.gated", { projectId: "p1" }),
+		).resolves.toMatchObject({
+			ok: false,
+			error: { code: ERROR_CODES.versionUnknown },
+		});
 		expect(log).not.toHaveBeenCalled();
 	});
 });

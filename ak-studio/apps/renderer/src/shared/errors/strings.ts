@@ -17,6 +17,7 @@ export const errorStrings = {
 		fileOutsideProject: "The path is outside the project folder",
 		fileNotFound: "The file is not in the project folder",
 		capabilityUnavailable: "This project's OAK version does not support this",
+		versionUnknown: "This project's OAK version is not known",
 		jobNotFound: "The job no longer exists",
 		jobNotWaiting: "The job is no longer waiting for an answer",
 		jobRequestMismatch: "The job is now asking something else",

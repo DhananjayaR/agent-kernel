@@ -30,7 +30,9 @@ import {
 	type ThemePreference,
 	type Transport,
 } from "@ak-studio/contract";
+import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
 import {
+	type CatalogCapabilityChecker,
 	type Clock,
 	createCore,
 	type EventBus,
@@ -169,6 +171,8 @@ export interface MockTransportOptions {
 export interface MockBackend {
 	transport: Transport;
 	registry: ServiceRegistry<OperationMap, StreamMap>;
+	/** The registry's capability checker over KERNEL_CATALOG, for tests and stories to set a project's version. */
+	capabilities: CatalogCapabilityChecker;
 	masker: SecretMasker;
 	events: EventBus;
 	streams: StreamHub;
@@ -227,6 +231,7 @@ export function createMockBackend(
 		launcher,
 		projectFs,
 		watcher,
+		catalog: KERNEL_CATALOG,
 	});
 	const registry = core.registry as unknown as ServiceRegistry<
 		OperationMap,
@@ -276,6 +281,7 @@ export function createMockBackend(
 	return {
 		transport,
 		registry,
+		capabilities: core.capabilities,
 		masker: core.masker,
 		events: core.events,
 		streams: core.streams,

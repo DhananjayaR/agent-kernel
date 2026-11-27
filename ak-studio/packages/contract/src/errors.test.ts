@@ -83,6 +83,11 @@ describe("StudioError", () => {
 		expect(new Set(codes).size).toBe(codes.length);
 	});
 
+	it("holds the P2 kernel code: the project's OAK version is not known", () => {
+		expect(ERROR_CODES.versionUnknown).toBe("kernel.versionUnknown");
+		expect(isErrorCode("kernel.versionUnknown")).toBe(true);
+	});
+
 	it("keeps every catalog code namespaced", () => {
 		for (const code of Object.values(ERROR_CODES)) {
 			expect(code).toMatch(/^[a-z]+\.[A-Za-z]+$/);

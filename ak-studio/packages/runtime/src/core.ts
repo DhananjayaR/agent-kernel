@@ -1,10 +1,11 @@
 // createCore: the one factory that builds the Studio's core services (P2-plan ruling 7, P1b final review minor 11).
 // The desktop's registerServices and the browser's mock (createMockBackend) both call it, so they cannot drift: it
-// constructs the ServiceRegistry, then the event bus, stream hub, project scopes, JobService and SessionService
-// over the registry's one masker, registers them and every runtime feature service, and drops crash records
-// whose kind this app no longer runs. What only the host can give comes in as options: its identity, clock and
-// log, the crash-record store and the ports. The host then registers its own handlers (the app's and the window's,
-// desktop-only services; the mock's fixtures) and calls `registry.start()`.
+// builds the capability checker over the host's catalog (P2-plan ruling 9) and the ServiceRegistry with it, then
+// the event bus, stream hub, project scopes, JobService and SessionService over the registry's one masker,
+// registers them and every runtime feature service, and drops crash records whose kind this app no longer runs.
+// What only the host can give comes in as options: its identity, clock and log, the catalog, the crash-record
+// store and the ports. The host then registers its own handlers (the app's and the window's, desktop-only
+// services; the mock's fixtures) and calls `registry.start()`.
 import type {
 	Contract,
 	JobKindMap,
@@ -12,6 +13,8 @@ import type {
 	Operations,
 	Streams,
 } from "@ak-studio/contract";
+import type { CapabilityCatalog } from "@ak-studio/kernel-catalog";
+import { CatalogCapabilityChecker } from "./capabilities";
 import { EventBus } from "./events";
 import {
 	type AppIdentity,
@@ -52,6 +55,11 @@ export interface CoreOptions {
 	projectFs: (root: string) => ProjectFs;
 	/** Watches project folders. */
 	watcher: Watcher;
+	/**
+	 * The kernel capability catalog the registry checks gated operations against (KERNEL_CATALOG in the app and the
+	 * mock; tests may pass their own). createCore builds the CatalogCapabilityChecker over it.
+	 */
+	catalog: CapabilityCatalog;
 	/** The job kinds JobService runs; the contract's by default (the desktop's e2e hooks add a test kind). */
 	jobKinds?: JobKindMap;
 }
@@ -59,6 +67,8 @@ export interface CoreOptions {
 /** The core services, registered on `registry` (not started). */
 export interface Core {
 	registry: ServiceRegistry;
+	/** The registry's capability checker: KernelService writes each open project's version state into it. */
+	capabilities: CatalogCapabilityChecker;
 	masker: SecretMasker;
 	events: EventBus;
 	streams: StreamHub;
@@ -105,11 +115,15 @@ function declaredOnly(registry: ServiceRegistry, contract: Contract) {
  */
 export function createCore(options: CoreOptions): Core {
 	const { log, clock } = options;
+	const capabilities = new CatalogCapabilityChecker({
+		catalog: options.catalog,
+	});
 	const registry = new ServiceRegistry(
 		options.contract === undefined
-			? { log }
+			? { log, capabilities }
 			: {
 					log,
+					capabilities,
 					// Typed as the app's contract: a test-local one is only served, never called through the types.
 					contract: options.contract as unknown as Contract<
 						Operations,
@@ -165,6 +179,7 @@ export function createCore(options: CoreOptions): Core {
 	void jobs.dropUnknownRecords();
 	return {
 		registry,
+		capabilities,
 		masker,
 		events,
 		streams,

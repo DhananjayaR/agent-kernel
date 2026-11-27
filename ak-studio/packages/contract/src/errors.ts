@@ -57,6 +57,11 @@ export const ERROR_CODES = {
 	fileNotFound: "file.notFound",
 	/** The project's OAK version lacks the capability the operation needs. */
 	capabilityUnavailable: "kernel.capabilityUnavailable",
+	/**
+	 * The operation needs a kernel capability, and the project's OAK version is not known: not read yet, or it cannot
+	 * be read (P2 ruling 10). Not the same as no project open, when nothing is gated.
+	 */
+	versionUnknown: "kernel.versionUnknown",
 	/** No job has this id (it never existed, or its record was dismissed). */
 	jobNotFound: "job.notFound",
 	/** An answer arrived for a job that is not waiting for the user. */

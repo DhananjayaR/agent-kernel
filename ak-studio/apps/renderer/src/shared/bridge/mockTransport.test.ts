@@ -1,11 +1,14 @@
 import {
+	command,
 	contract,
 	DEFAULT_SHELL_LAYOUT,
 	defineStream,
 	ERROR_CODES,
 	StudioFailure,
 } from "@ak-studio/contract";
+import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
 import {
+	CatalogCapabilityChecker,
 	createCore,
 	FakeClock,
 	FakeProcessLauncher,
@@ -14,6 +17,7 @@ import {
 	InMemoryJobRecordStore,
 } from "@ak-studio/runtime";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { desktopFixtureHandlers } from "./desktopFixtures";
 import { FIXTURE_FILES } from "./fixtures";
 import {
@@ -219,6 +223,7 @@ describe("mockTransport", () => {
 			launcher: new FakeProcessLauncher(),
 			projectFs: (root) => new FakeProjectFs(root),
 			watcher: new FakeWatcher(),
+			catalog: KERNEL_CATALOG,
 		}).registry.missingHandlers();
 		const mockWindow = createMockWindow();
 		const fixtures = [
@@ -446,5 +451,51 @@ describe("mockTransport", () => {
 			code: ERROR_CODES.invalidOutput,
 		});
 		expect(stop).toHaveBeenCalledOnce();
+	});
+});
+
+describe("mockTransport's capability checker", () => {
+	// A test-local operation that names a capability (the app's contract names none yet): Microsoft Agent
+	// Framework, from OAK 0.10.0 in the kernel catalog.
+	const gated = command({
+		name: "t.gated",
+		input: z.strictObject({ projectId: z.string() }),
+		output: z.object({}),
+		capability: "framework.maf",
+	});
+
+	it("starts with a gated operation, and answers it from the kernel catalog for each open project", async () => {
+		const handler = vi.fn(() => ({}));
+		const backend = createMockBackend({
+			contract: { operations: { "t.gated": gated }, streams: {} },
+			handlers: { "t.gated": handler } as never,
+		});
+		expect(backend.registry.started).toBe(true);
+		expect(backend.capabilities).toBeInstanceOf(CatalogCapabilityChecker);
+		const request = backend.transport.request as (
+			name: string,
+			input: unknown,
+		) => Promise<unknown>;
+		const ask = () => request("t.gated", { projectId: "p1" });
+		expect(await errorOf(ask())).toMatchObject({
+			code: ERROR_CODES.versionUnknown,
+		});
+		const at = (gateVersion: string) =>
+			backend.capabilities.set("p1", {
+				state: "resolved",
+				version: gateVersion,
+				source: "lock",
+				installed: false,
+				support: "supported",
+				gateVersion,
+			});
+		at("0.9.5");
+		expect(await errorOf(ask())).toMatchObject({
+			code: ERROR_CODES.capabilityUnavailable,
+		});
+		expect(handler).not.toHaveBeenCalled();
+		at("0.10.2");
+		await expect(ask()).resolves.toEqual({});
+		expect(handler).toHaveBeenCalledOnce();
 	});
 });

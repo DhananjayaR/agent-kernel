@@ -7,6 +7,8 @@ export const strings = {
 		"Your project's OAK version does not support this yet. Upgrade OAK to use it.",
 	capabilityRemoved:
 		"Your project's OAK version no longer supports this. Use the replacement your OAK version offers.",
+	versionUnknown:
+		"Your project's OAK version is not known yet. Wait while the Studio reads it, or check that the project lists agentkernel in its dependencies.",
 	projectNotOpen: "This project is not open. Open it and try again.",
 	streamNotFound:
 		"This output is no longer available. Run the task again to see new output.",

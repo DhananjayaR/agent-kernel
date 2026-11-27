@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { cruise } from "../cruise-lib.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const EXPECTED_MODULES = 48;
+const EXPECTED_MODULES = 50;
 const expected = [
 	["renderer-ui-no-electron", "apps/renderer/src/violation.ts"], // resolves via fixture node_modules
 	["renderer-ui-no-electron", "apps/renderer/src/required.ts"], // require()
@@ -18,6 +18,7 @@ const expected = [
 	["renderer-ui-no-node-builtins", "packages/ui/src/index.ts"],
 	["renderer-ui-no-node-builtins", "packages/ui/.storybook/main.ts"], // Node-run config: no exemption
 	["contract-only-zod", "packages/contract/src/index.ts"],
+	["contract-only-zod", "packages/contract/src/usesCatalog.ts"], // @ak-studio/kernel-catalog
 	["contract-tests-only-zod-vitest", "packages/contract/src/violation.test.ts"], // node:fs in a test
 	["ui-no-apps-or-contract", "packages/ui/src/index.ts"],
 	["ui-no-apps-or-contract", "packages/ui/.storybook/preview.ts"], // outside src
@@ -56,6 +57,7 @@ const unexpected = [
 	["*", "packages/contract/src/allowed.test.ts"],
 	["contract-only-zod", "packages/contract/src/violation.test.ts"],
 	["*", "packages/runtime/src/allowed.ts"], // contract, zod and itself
+	["*", "packages/runtime/src/usesCatalog.ts"], // @ak-studio/kernel-catalog (the capability checker)
 	["runtime-only-contract-zod", "packages/runtime/src/violation.test.ts"],
 	["*", "apps/renderer/src/features/a/index.ts"], // a feature's own files
 	["renderer-feature-isolation", "apps/renderer/src/features/a/usesApp.ts"], // judged by the app rule only

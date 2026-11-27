@@ -20,7 +20,9 @@ import {
 	ERROR_CODES,
 	type StreamMessage,
 } from "@ak-studio/contract";
+import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
 import {
+	CatalogCapabilityChecker,
 	createCore,
 	FakeClock,
 	FakeProcessLauncher,
@@ -79,6 +81,28 @@ describe("registerServices", () => {
 		expect(services.window).toBeDefined();
 	});
 
+	it("gives the registry a capability checker over the kernel catalog, which answers for each open project", () => {
+		const services = registerServices(deps);
+		expect(services.capabilities).toBeInstanceOf(CatalogCapabilityChecker);
+		// A version not known yet is "unknown"; a known one answers from KERNEL_CATALOG (Azure Functions was
+		// removed in 0.10.2, Microsoft Agent Framework arrived in 0.10.0).
+		expect(services.capabilities.status("framework.maf", "p1")).toBe("unknown");
+		services.capabilities.set("p1", {
+			state: "resolved",
+			version: "0.10.2",
+			source: "environment",
+			installed: true,
+			support: "supported",
+			gateVersion: "0.10.2",
+		});
+		expect(services.capabilities.status("framework.maf", "p1")).toBe(
+			"available",
+		);
+		expect(services.capabilities.status("deploy.azure.serverless", "p1")).toBe(
+			"removed",
+		);
+	});
+
 	it("adds exactly the handlers createCore leaves to a host (the list the mock's fixtures fill too)", () => {
 		const left = createCore({
 			app: { version: "1.0.0", platform: "linux" },
@@ -88,6 +112,7 @@ describe("registerServices", () => {
 			launcher: new FakeProcessLauncher(),
 			projectFs: (path) => new FakeProjectFs(path),
 			watcher: new FakeWatcher(),
+			catalog: KERNEL_CATALOG,
 		}).registry.missingHandlers();
 		const added: string[] = [];
 		const recorder = {

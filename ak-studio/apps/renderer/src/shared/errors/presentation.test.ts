@@ -40,6 +40,17 @@ describe("errorPresentation", () => {
 		}
 	});
 
+	it("presents an unknown OAK version as its own banner, not as a missing capability", () => {
+		const unknown = errorPresentation("kernel.versionUnknown");
+		expect(unknown.placement).toBe("banner");
+		expect(unknown.title).not.toBe(
+			errorPresentation("kernel.capabilityUnavailable").title,
+		);
+		expect(unknown.title).not.toBe(
+			errorPresentation("internal.unexpected").title,
+		);
+	});
+
 	it("gives each a known placement and a sentence-case title that says what happened", () => {
 		for (const code of catalog) {
 			const { title, placement } = errorPresentation(code);

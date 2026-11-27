@@ -17,11 +17,14 @@ const CONTRACT_ALLOWED = [
 	"(^|/)node_modules/zod/",
 ];
 
-// What runtime source may import: itself, @ak-studio/contract and zod (unresolved or resolved).
+// What runtime source may import: itself, @ak-studio/contract, @ak-studio/kernel-catalog (P2-plan ruling 9: the
+// capability checker lives in the runtime) and zod (unresolved or resolved).
 const RUNTIME_ALLOWED = [
 	"^packages/runtime/src/",
 	"^@ak-studio/contract($|/)",
 	"^packages/contract/",
+	"^@ak-studio/kernel-catalog($|/)",
+	"^packages/kernel-catalog/",
 	"^zod($|/)",
 	"(^|/)node_modules/zod/",
 ];
@@ -89,7 +92,7 @@ module.exports = {
 		{
 			name: "runtime-only-contract-zod",
 			comment:
-				"packages/runtime is browser-safe: it imports only @ak-studio/contract, zod and itself (no Node built-in, no electron).",
+				"packages/runtime is browser-safe: it imports only @ak-studio/contract, @ak-studio/kernel-catalog, zod and itself (no Node built-in, no electron).",
 			severity: "error",
 			from: { path: "^packages/runtime/src/", pathNot: "\\.test\\.ts$" },
 			to: { pathNot: RUNTIME_ALLOWED },
@@ -97,7 +100,7 @@ module.exports = {
 		{
 			name: "runtime-tests-only-contract-zod-vitest",
 			comment:
-				"packages/runtime unit tests (*.test.ts) import only @ak-studio/contract, zod, vitest and the runtime itself.",
+				"packages/runtime unit tests (*.test.ts) import only @ak-studio/contract, @ak-studio/kernel-catalog, zod, vitest and the runtime itself.",
 			severity: "error",
 			from: { path: "^packages/runtime/src/.*\\.test\\.ts$" },
 			to: {

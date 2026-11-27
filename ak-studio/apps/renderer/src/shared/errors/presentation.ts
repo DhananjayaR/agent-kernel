@@ -37,6 +37,7 @@ export const ERROR_PRESENTATIONS: Readonly<
 		title: t.capabilityUnavailable,
 		placement: "banner",
 	},
+	[C.versionUnknown]: { title: t.versionUnknown, placement: "banner" },
 	// The job and session codes answer a press on the job's or session's own control: shown at that control.
 	[C.jobNotFound]: { title: t.jobNotFound, placement: "inline" },
 	[C.jobNotWaiting]: { title: t.jobNotWaiting, placement: "inline" },

@@ -7,7 +7,9 @@
 // passes Electron's values in.
 
 import type { JobKindMap } from "@ak-studio/contract";
+import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
 import {
+	type CatalogCapabilityChecker,
 	createCore,
 	type EventBus,
 	type JobService,
@@ -50,6 +52,8 @@ export interface ServiceDeps {
  */
 export interface Services {
 	registry: ServiceRegistry;
+	/** The registry's capability checker over KERNEL_CATALOG; KernelService writes each project's version into it. */
+	capabilities: CatalogCapabilityChecker;
 	app: AppService;
 	window: WindowService;
 	masker: SecretMasker;
@@ -79,6 +83,7 @@ export function registerServices(deps: ServiceDeps): Services {
 		launcher: unavailableLauncher,
 		projectFs: unavailableProjectFs,
 		watcher: unavailableWatcher,
+		catalog: KERNEL_CATALOG,
 		...(deps.jobKinds === undefined ? {} : { jobKinds: deps.jobKinds }),
 	});
 	masker = core.masker;
@@ -90,6 +95,7 @@ export function registerServices(deps: ServiceDeps): Services {
 	registry.register(window);
 	return {
 		registry,
+		capabilities: core.capabilities,
 		app,
 		window,
 		masker: core.masker,

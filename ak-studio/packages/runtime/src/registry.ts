@@ -67,12 +67,15 @@ export interface Service<
 	register(registry: ServiceRegistry<Ops, S>): void;
 }
 
-/** Whether the project's OAK version has a kernel capability. P2 brings the real catalog; P1b tests fake it. */
+/**
+ * Whether the project's OAK version has a kernel capability, or "unknown" when the project's version is not known
+ * (CatalogCapabilityChecker, in capabilities.ts, which createCore builds; tests may fake it).
+ */
 export interface CapabilityChecker {
 	status(
 		capability: string,
 		projectId?: ProjectId,
-	): "available" | "needs-upgrade" | "removed";
+	): "available" | "needs-upgrade" | "removed" | "unknown";
 }
 
 export interface ServiceRegistryOptions<
@@ -215,7 +218,7 @@ export class ServiceRegistry<
 	/**
 	 * Answers one request. Never throws or rejects. The input is parsed first; then, if the operation names a
 	 * capability that is not available for the input's `projectId`, it answers `kernel.capabilityUnavailable`
-	 * without calling the handler. An error's text fields are masked before it is logged or returned.
+	 * (or `kernel.versionUnknown` when the project's version is not known) without calling the handler. An error's text fields are masked before it is logged or returned.
 	 */
 	async request(name: unknown, input: unknown): Promise<BridgeResult> {
 		if (!this.#started) return fail(notStarted());
@@ -280,6 +283,12 @@ export class ServiceRegistry<
 			this.#capabilities?.status(capability, projectIdOf(input)) ??
 			"needs-upgrade";
 		if (status === "available") return;
+		if (status === "unknown")
+			throw new StudioFailure({
+				code: ERROR_CODES.versionUnknown,
+				message: strings.versionUnknown,
+				detail: capability,
+			});
 		throw new StudioFailure({
 			code: ERROR_CODES.capabilityUnavailable,
 			message:
@@ -296,14 +305,15 @@ export class ServiceRegistry<
 
 	// An operation built with a shape builder lists the codes its handler may return. Returning another is a bug
 	// in its service: still returned, and logged. The bridge's own codes and `internal.unexpected` can come from
-	// any request, and the registry itself answers `kernel.capabilityUnavailable` for an operation that names a
-	// capability. A test-local operation with no `errors` list is not checked.
+	// any request, and the registry itself answers `kernel.capabilityUnavailable` and `kernel.versionUnknown` for an
+	// operation that names a capability. A test-local operation with no `errors` list is not checked.
 	#checkDeclared(op: Operation, error: StudioError): void {
 		if (op.errors === undefined) return;
 		if (error.code.startsWith("bridge.") || error.code === ERROR_CODES.internal)
 			return;
 		if (
-			error.code === ERROR_CODES.capabilityUnavailable &&
+			(error.code === ERROR_CODES.capabilityUnavailable ||
+				error.code === ERROR_CODES.versionUnknown) &&
 			op.capability !== undefined
 		)
 			return;
