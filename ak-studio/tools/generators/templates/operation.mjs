@@ -1,8 +1,9 @@
-// Templates for `pnpm new:operation <feature> <name> --shape query|command|job [--desktop] [--project]`: the
+// Templates for `pnpm new:operation <feature> <name> --shape query|command|job [--desktop] [--project] [--shared]`: the
 // contract declaration, the service that handles it (in packages/runtime, or apps/desktop with --desktop), its
 // test, and the feature's hook and the hook's test. Each takes `x`: `f` the feature's names and `o` the
-// operation's (lib.mjs's `namesOf`), `op` the full name `<feature>.<camelCaseName>`, `shape`, and `project` (the
-// input carries the project's id, and the operation needs the project open). The first operation of a feature
+// operation's (lib.mjs's `namesOf`), `op` the full name `<feature>.<camelCaseName>`, `shape`, `project` (the
+// input carries the project's id, and the operation needs the project open) and `shared` (`f` is a domain read by
+// several features: its hook is in shared/<domain>/api, two folders below shared/, not three). The first operation of a feature
 // creates the contract file and the service; later ones are added to them (new-operation.mjs).
 import { comment } from "../lib.mjs";
 
@@ -15,6 +16,12 @@ const SHAPE_DOC = {
 
 /** The project a generated test opens (the support-triage fixture's name). */
 const PROJECT = "support-triage";
+
+/** The path from a hook's folder to renderer/src/shared: from a feature's api/ it is three folders up and into shared/, from a domain's two. */
+const up = (x) => (x.shared ? "../.." : "../../../shared");
+
+/** What the hook's comments call `f`. */
+const kind = (x) => (x.shared ? "domain" : "feature");
 
 /** The operation's sample input in tests and hooks. */
 const input = (x) =>
@@ -121,9 +128,9 @@ export function serviceMethod(x) {
 	 * \`ctx.cancel()\` ends the job cancelled.${project ? "\n\t * JobService starts it only for an open project." : ""}
 	 */
 	async ${o.camel}(
-		_input: HandlerInputOf<Operations["${op}"]>,
+		${project ? "input" : "_input"}: HandlerInputOf<Operations["${op}"]>,
 		_ctx: JobContext,
-	): Promise<JobResultOf<"${op}">> {
+	): Promise<JobResultOf<"${op}">> {${project ? "\n\t\t// The project's files: `.fs`, a ProjectFs rooted at its folder. Rename `_fs` when you use it.\n\t\tconst _fs = this.#deps.scopes.require(input.projectId).fs;" : ""}
 		return {};
 	}
 `;
@@ -133,7 +140,8 @@ export function serviceMethod(x) {
 	${o.camel}({
 		projectId,
 	}: HandlerInputOf<Operations["${op}"]>): HandlerResultOf<Operations["${op}"]> {
-		this.#deps.scopes.require(projectId);
+		// The project's files: \`.fs\`, a ProjectFs rooted at its folder. Rename \`_fs\` when you use it.
+		const _fs = this.#deps.scopes.require(projectId).fs;
 		return {};
 	}
 `;
@@ -417,17 +425,26 @@ export function fixture(x) {
 `;
 }
 
+/** A shared domain's keys.ts (shared/<domain>/api/keys.ts), made with its first operation. */
+export const sharedKeys = (
+	f,
+) => `${comment(`The ${f.title} domain's query keys (architecture.md, "Where each kind of data lives", rule 4): every key the domain's hooks use is built from this factory, so a \`domain.changed\` event for \`${f.kebab}\` refreshes them all. The domain is read by several features, so its hooks live here in shared/, not in one feature.`)}
+import { keys } from "../../query/keys";
+
+export const ${f.camel}Keys = keys("${f.kebab}");
+`;
+
 // ---- The feature's hook: apps/renderer/src/features/<feature>/api/use<Feature><Name>.ts ----
 
 export function hook(x) {
 	const { f, o, op, shape, project } = x;
 	const name = `use${f.pascal}${o.pascal}`;
 	if (shape === "query")
-		return `${comment(`${name}: reads \`${op}\` into the query cache under the ${f.title} feature's keys (keys.ts${project ? ", one entry per project" : ""}), through the shared query hook (a pending state after 300 ms; failures as StudioFailure).`)}
+		return `${comment(`${name}: reads \`${op}\` into the query cache under the ${f.title} ${kind(x)}'s keys (keys.ts${project ? ", one entry per project" : ""}), through the shared query hook (a pending state after 300 ms; failures as StudioFailure).`)}
 ${project ? 'import type { ProjectId } from "@ak-studio/contract";\n' : ""}import {
 	type StudioQueryResult,
 	useStudioQuery,
-} from "../../../shared/query/hooks";
+} from "${up(x)}/query/hooks";
 import { ${f.camel}Keys } from "./keys";
 
 /** ${f.title}: ${o.title.toLowerCase()}. */
@@ -445,7 +462,7 @@ import {
 	type StudioMutationOptions,
 	type StudioMutationResult,
 	useStudioMutation,
-} from "../../../shared/query/hooks";
+} from "${up(x)}/query/hooks";
 
 /** ${f.title}: ${o.title.toLowerCase()}. */
 export function ${name}(
@@ -455,7 +472,7 @@ export function ${name}(
 }
 `;
 	return `${comment(`${name}: starts \`${op}\` jobs. \`start\` answers the job's id at once; its states arrive as events, read with \`useJob(jobId)\` (shared/jobs/jobStore.ts).${project ? " Its input names the project, which must be open." : ""}`)}
-import { type StartJob, useStartJob } from "../../../shared/jobs/jobStore";
+import { type StartJob, useStartJob } from "${up(x)}/jobs/jobStore";
 
 /** ${f.title}: ${o.title.toLowerCase()}. */
 export function ${name}(): StartJob<"${op}"> {
@@ -481,11 +498,11 @@ export function hookTest(x) {
 		setTransport(backend.transport);`;
 	const mockImport = `import {
 	createMockBackend,${project ? "\n\tMOCK_PROJECT_ROOT," : ""}
-} from "../../../shared/bridge/mockTransport";`;
+} from "${up(x)}/bridge/mockTransport";`;
 	if (shape === "job")
 		return `${header}import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { setTransport } from "../../../shared/bridge/client";
+import { setTransport } from "${up(x)}/bridge/client";
 ${mockImport}
 import { ${name} } from "./${name}";
 
@@ -510,9 +527,9 @@ ${backend}
 import { ${shape === "command" ? "act, " : ""}renderHook${shape === "query" ? ", waitFor" : ""} } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { setTransport } from "../../../shared/bridge/client";
+import { setTransport } from "${up(x)}/bridge/client";
 ${mockImport}
-import { createQueryClient } from "../../../shared/query/client";
+import { createQueryClient } from "${up(x)}/query/client";
 import { ${name} } from "./${name}";
 
 afterEach(() => {

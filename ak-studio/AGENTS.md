@@ -33,8 +33,8 @@ pnpm test            # unit tests of every member, the tools' tests and the gene
 pnpm test:storybook  # every story, dark and light, with axe (needs Playwright's Chromium)
 pnpm test:visual     # screenshots of every story against the Linux baselines
 pnpm test:e2e        # the renderer on the mock in Chromium, and the built app in Electron
-pnpm new:feature <name>
-pnpm new:operation <feature> <name> --shape query|command|job [--desktop] [--project]
+pnpm new:feature <name> [--store]
+pnpm new:operation <feature> <name> --shape query|command|job [--desktop] [--project] [--shared [--owner <feature>]]
 pnpm new:component <name> [--group <group>]
 ```
 

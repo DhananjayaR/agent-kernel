@@ -1,5 +1,5 @@
-// `pnpm new:operation <feature> <name> --shape query|command|job [--desktop] [--project]`: adds one operation to a
-// feature, end to end (architecture.md, The contract and Main-process services). The operation is named
+// `pnpm new:operation <feature> <name> --shape query|command|job [--desktop] [--project]
+// [--shared [--owner <feature>]]`: adds one operation to a feature, end to end (architecture.md, The contract and Main-process services). The operation is named
 // `<feature>.<camelCaseName>` (`about set-note` -> `about.setNote`, declared as `aboutSetNote`).
 //
 //   packages/contract/src/<feature>.ts      the declaration (input {}, output or result {}); created on the
@@ -15,6 +15,13 @@
 //                                           the hook: useStudioQuery, useStudioMutation or useStartJob
 //   apps/renderer/src/features/<feature>/manifest.ts
 //                                           a job only: its kind joins the manifest's `jobs` (the feature owns it)
+//
+// With --shared, the first argument is a domain read by several renderer features (`project`, `kernel`, ...), not a
+// feature: it need not exist under features/, and its hook goes to
+// apps/renderer/src/shared/<domain>/api/use<Domain><Name>.ts (+ test) beside an api/keys.ts, `keys("<domain>")`,
+// created on the domain's first operation. The contract file and the runtime service are the same as without it,
+// and no manifest is edited, except for a job: its kind joins the `jobs` of the feature named by --owner (required
+// for a job, refused for a query or command, and refused without --shared).
 //
 // With --project, the input is `{ projectId }`, the operation lists `project.notOpen`, the handler requires the
 // project's scope (`scopes.require(projectId)`; JobService does it for a job) and a query's hook keys by
@@ -43,7 +50,7 @@ import {
 import * as t from "./templates/operation.mjs";
 
 const USAGE =
-	"usage: pnpm new:operation <feature> <name> --shape query|command|job [--desktop] [--project]";
+	"usage: pnpm new:operation <feature> <name> --shape query|command|job [--desktop] [--project] [--shared [--owner <feature>]]";
 const SHAPES = ["query", "command", "job"];
 /** Operation names that would clash with the service class's own members. */
 const RESERVED_OPERATIONS = new Set(["register", "constructor"]);
@@ -261,14 +268,36 @@ function checkFeatureModules(plan, featureName) {
 		);
 }
 
+/** Refuses a feature name that no manifest backs; `what` says how the name was given. */
+function checkFeatureExists(plan, name) {
+	const dir = `apps/renderer/src/features/${name}`;
+	if (!plan.exists(`${dir}/manifest.ts`))
+		throw new GeneratorError(
+			`there is no feature "${name}" (${dir}/manifest.ts): create it first with \`pnpm new:feature ${name}\``,
+		);
+	return dir;
+}
+
 export function planOperation(plan, featureName, operationName, options) {
 	checkName("feature", featureName);
 	const f = namesOf(featureName);
-	const featureDir = `apps/renderer/src/features/${featureName}`;
-	if (!plan.exists(`${featureDir}/manifest.ts`))
+	const shared = options.shared === true;
+	const owner = options.owner;
+	// The folder of the hooks: the feature's, or the shared domain's (which is no feature).
+	const featureDir = shared
+		? `apps/renderer/src/shared/${featureName}`
+		: `apps/renderer/src/features/${featureName}`;
+	if (owner !== undefined && !shared)
 		throw new GeneratorError(
-			`there is no feature "${featureName}" (${featureDir}/manifest.ts): create it first with \`pnpm new:feature ${featureName}\``,
+			"--owner needs --shared: without it the feature is the first argument and owns its own jobs",
 		);
+	if (shared) {
+		// The domain's folder is made by this generator (its api/ only); another module in the way is not ours.
+		if (plan.exists(featureDir) && !plan.exists(`${featureDir}/api/keys.ts`))
+			throw new GeneratorError(
+				`${featureDir} exists and is another shared module, not a domain's api: choose another domain name`,
+			);
+	} else checkFeatureExists(plan, featureName);
 	checkFeatureModules(plan, featureName);
 	checkName("operation", operationName);
 	if (RESERVED_OPERATIONS.has(operationName))
@@ -285,7 +314,19 @@ export function planOperation(plan, featureName, operationName, options) {
 		throw new GeneratorError(
 			"a job is never desktop-only: its runner lives in the feature's runtime service, which reaches Node through the ports in its constructor's deps (projectFs, watcher). Drop --desktop.",
 		);
-	if (shape === "query" && !plan.exists(`${featureDir}/api/keys.ts`))
+	if (owner !== undefined) {
+		checkName("owner", owner);
+		if (shape !== "job")
+			throw new GeneratorError(
+				`--owner is for a job: it names the feature whose manifest lists the job's kind; a ${shape} has no owner`,
+			);
+	}
+	if (shared && shape === "job" && owner === undefined)
+		throw new GeneratorError(
+			`a shared job needs --owner <feature>: the feature whose manifest lists ${featureName}.${o.camel} in its \`jobs\` (and so owns its background notices)`,
+		);
+	if (owner !== undefined) checkFeatureExists(plan, owner);
+	if (!shared && shape === "query" && !plan.exists(`${featureDir}/api/keys.ts`))
 		throw new GeneratorError(
 			`${featureDir}/api/keys.ts is missing: a query's hook takes its key from it`,
 		);
@@ -300,7 +341,7 @@ export function planOperation(plan, featureName, operationName, options) {
 		throw new GeneratorError(
 			`the contract already exports ${ident}: choose another operation name`,
 		);
-	const x = { f, o, op, shape, project: options.project === true };
+	const x = { f, o, op, shape, project: options.project === true, shared };
 	const hookName = `use${f.pascal}${o.pascal}`;
 
 	// The contract: the feature's file, the operations map and (first time) the index.
@@ -399,7 +440,14 @@ export function planOperation(plan, featureName, operationName, options) {
 
 	// A job kind is owned by its feature: the manifest's `jobs` lists it (its background job notices go there).
 	if (shape === "job")
-		plan.edit(`${featureDir}/manifest.ts`, (text) => addJobKind(text, op));
+		plan.edit(
+			`apps/renderer/src/features/${shared ? owner : featureName}/manifest.ts`,
+			(text) => addJobKind(text, op),
+		);
+
+	// A shared domain's keys, made with its first operation (a feature's come with `new:feature`).
+	if (shared && !plan.exists(`${featureDir}/api/keys.ts`))
+		plan.create(`${featureDir}/api/keys.ts`, t.sharedKeys(f));
 
 	// The hook and its test.
 	plan.create(`${featureDir}/api/${hookName}.ts`, t.hook(x));
@@ -439,7 +487,13 @@ export function addJobKind(text, op) {
 
 function main(argv) {
 	const cli = parseCli(argv, {
-		options: { shape: "string", desktop: "boolean", project: "boolean" },
+		options: {
+			shape: "string",
+			desktop: "boolean",
+			project: "boolean",
+			shared: "boolean",
+			owner: "string",
+		},
 		positionals: 2,
 		usage: USAGE,
 	});
@@ -453,10 +507,12 @@ function main(argv) {
 		shape: cli.values.shape,
 		desktop: cli.values.desktop === true,
 		project: cli.values.project === true,
+		shared: cli.values.shared === true,
+		owner: cli.values.owner,
 	});
 	const written = plan.write();
 	report(
-		`new:operation: added ${made.op} (${cli.values.shape}${cli.values.desktop ? ", desktop-only" : ""}${cli.values.project ? ", project-scoped" : ""})`,
+		`new:operation: added ${made.op} (${cli.values.shape}${cli.values.desktop ? ", desktop-only" : ""}${cli.values.project ? ", project-scoped" : ""}${cli.values.shared ? `, shared${cli.values.owner ? `, owned by ${cli.values.owner}` : ""}` : ""})`,
 		plan,
 		written,
 		`Next: give ${made.ident} its input and output, ${made.service} its handler, and ${made.hookName} its callers; update their tests with them.`,

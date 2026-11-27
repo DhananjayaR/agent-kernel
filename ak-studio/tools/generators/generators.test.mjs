@@ -168,8 +168,6 @@ const CREATED = [
 	`${FEATURE_DIR}/manifest.test.tsx`,
 	`${FEATURE_DIR}/strings.ts`,
 	`${FEATURE_DIR}/api/keys.ts`,
-	`${FEATURE_DIR}/model/store.ts`,
-	`${FEATURE_DIR}/model/store.test.ts`,
 	`${FEATURE_DIR}/screens/ReleaseNotesScreen.tsx`,
 	`${FEATURE_DIR}/screens/ReleaseNotesScreen.stories.tsx`,
 	`${FEATURE_DIR}/api/useReleaseNotesReadSummary.ts`,
@@ -201,9 +199,48 @@ const CREATED_FOLDERS = [
 	`${FEATURE_DIR}/`,
 	`${FEATURE_DIR}/api/`,
 	`${FEATURE_DIR}/components/`,
-	`${FEATURE_DIR}/model/`,
 	`${FEATURE_DIR}/screens/`,
 	"packages/runtime/src/release-notes/",
+];
+const SHARED = "metrics";
+/** The feature that owns the shared jobs: made with --store in the sample run. */
+const OWNER = "stored-notes";
+const SHARED_DIR = `apps/renderer/src/shared/${SHARED}`;
+const SHARED_HOOKS = [
+	"ReadTotals",
+	"ResetTotals",
+	"RebuildTotals",
+	"ReadProjectTotals",
+	"ResetProjectTotals",
+	"RebuildProjectTotals",
+	"ReadDiskTotals",
+	"ReadDiskProjectTotals",
+];
+/** What the shared run writes: the contract, both services, the keys and a hook with its test per operation. */
+const SHARED_CREATED = [
+	"packages/contract/src/metrics.ts",
+	"packages/runtime/src/metrics/MetricsService.ts",
+	"packages/runtime/src/metrics/MetricsService.test.ts",
+	"apps/desktop/src/main/services/MetricsService.ts",
+	"apps/desktop/src/main/services/MetricsService.test.ts",
+	`${SHARED_DIR}/api/keys.ts`,
+	...SHARED_HOOKS.flatMap((name) => [
+		`${SHARED_DIR}/api/useMetrics${name}.ts`,
+		`${SHARED_DIR}/api/useMetrics${name}.test.tsx`,
+	]),
+];
+const SHARED_FOLDERS = [
+	`${SHARED_DIR}/`,
+	`${SHARED_DIR}/api/`,
+	"packages/runtime/src/metrics/",
+];
+const SHARED_CHANGED = [
+	`apps/renderer/src/features/${OWNER}/manifest.ts`,
+	"packages/contract/src/index.ts",
+	"packages/contract/src/operations.ts",
+	"packages/runtime/src/features.ts",
+	"apps/desktop/src/main/services/registerServices.ts",
+	"apps/renderer/src/shared/bridge/desktopFixtures.ts",
 ];
 const CHANGED = [
 	"apps/renderer/src/app/features.ts",
@@ -342,6 +379,69 @@ describe("the generators, run in a copy of the workspace", () => {
 			"--shape",
 			"query",
 		);
+		// --shared and --owner: a shared job needs the feature that owns it, and only a shared job has an owner.
+		refused(
+			/--owner/,
+			"new-operation",
+			"metrics",
+			"rebuild",
+			"--shape",
+			"job",
+			"--shared",
+		);
+		refused(
+			/no feature "nope"/,
+			"new-operation",
+			"metrics",
+			"rebuild",
+			"--shape",
+			"job",
+			"--shared",
+			"--owner",
+			"nope",
+		);
+		refused(
+			/--owner is for a job/,
+			"new-operation",
+			"metrics",
+			"read",
+			"--shape",
+			"query",
+			"--shared",
+			"--owner",
+			"canvas",
+		);
+		refused(
+			/--owner needs --shared/,
+			"new-operation",
+			"canvas",
+			"build",
+			"--shape",
+			"job",
+			"--owner",
+			"canvas",
+		);
+		refused(
+			/never desktop-only/,
+			"new-operation",
+			"metrics",
+			"rebuild",
+			"--shape",
+			"job",
+			"--shared",
+			"--owner",
+			"canvas",
+			"--desktop",
+		);
+		refused(
+			/another shared module/,
+			"new-operation",
+			"jobs",
+			"read",
+			"--shape",
+			"query",
+			"--shared",
+		);
 		refused(/already exists/, "new-component", "tag");
 		refused(/is a path/, "new-component", "../tag");
 		refused(/not kebab-case/, "new-component", "StatusLine");
@@ -475,6 +575,149 @@ describe("the generators, run in a copy of the workspace", () => {
 		// A job's case moves the clock until the job ends (runUntil), so it still passes once the runner sleeps.
 		expect(serviceTest).toContain('await runUntil("succeeded")');
 		expect(serviceTest).toMatch(/clock\.sleeping\)\.toBeGreaterThan\(0\)/);
+	}, 120_000);
+
+	it("create a feature with a store only when --store is given, and the store's comment names no working copy", () => {
+		const before = snapshot(copy);
+		generated("new-feature", OWNER, "--store");
+		const dir = `apps/renderer/src/features/${OWNER}`;
+		const store = readFileSync(join(copy, dir, "model/store.ts"), "utf8");
+		expect(store).not.toMatch(/working copy/);
+		expect(existsSync(join(copy, dir, "model/store.test.ts"))).toBe(true);
+		expect(existsSync(join(copy, FEATURE_DIR, "model"))).toBe(false);
+		const created = [...snapshot(copy).keys()].filter(
+			(path) => !before.has(path),
+		);
+		expect(created.some((path) => path.includes("release-notes"))).toBe(false);
+	}, 60_000);
+
+	it("create shared operations: a query, a command, a job (owned by a feature), project-scoped and desktop-only ones", () => {
+		const before = snapshot(copy);
+		generated(
+			"new-operation",
+			SHARED,
+			"read-totals",
+			"--shape",
+			"query",
+			"--shared",
+		);
+		generated(
+			"new-operation",
+			SHARED,
+			"reset-totals",
+			"--shape",
+			"command",
+			"--shared",
+		);
+		generated(
+			"new-operation",
+			SHARED,
+			"rebuild-totals",
+			"--shape",
+			"job",
+			"--shared",
+			"--owner",
+			OWNER,
+		);
+		generated(
+			"new-operation",
+			SHARED,
+			"read-project-totals",
+			"--shape",
+			"query",
+			"--shared",
+			"--project",
+		);
+		generated(
+			"new-operation",
+			SHARED,
+			"reset-project-totals",
+			"--shape",
+			"command",
+			"--shared",
+			"--project",
+		);
+		generated(
+			"new-operation",
+			SHARED,
+			"rebuild-project-totals",
+			"--shape",
+			"job",
+			"--shared",
+			"--project",
+			"--owner",
+			OWNER,
+		);
+		generated(
+			"new-operation",
+			SHARED,
+			"read-disk-totals",
+			"--shape",
+			"query",
+			"--shared",
+			"--desktop",
+		);
+		generated(
+			"new-operation",
+			SHARED,
+			"read-disk-project-totals",
+			"--shape",
+			"query",
+			"--shared",
+			"--desktop",
+			"--project",
+		);
+		const after = snapshot(copy);
+		const created = [...after.keys()].filter((path) => !before.has(path));
+		const changed = [...after.keys()].filter(
+			(path) => before.has(path) && before.get(path) !== after.get(path),
+		);
+		expect(created.sort()).toEqual(
+			[...SHARED_CREATED, ...SHARED_FOLDERS].sort(),
+		);
+		expect(changed.sort()).toEqual([...SHARED_CHANGED].sort());
+		// The hook lives in shared/<domain>/api, keyed by that folder's keys.ts; no feature folder is made.
+		expect(
+			readFileSync(join(copy, SHARED_DIR, "api/keys.ts"), "utf8"),
+		).toContain('export const metricsKeys = keys("metrics");');
+		expect(
+			readFileSync(
+				join(copy, SHARED_DIR, "api/useMetricsReadTotals.ts"),
+				"utf8",
+			),
+		).toContain('metricsKeys.app("readTotals")');
+		expect(
+			readFileSync(
+				join(copy, SHARED_DIR, "api/useMetricsReadProjectTotals.ts"),
+				"utf8",
+			),
+		).toContain('metricsKeys.detail(projectId, "readProjectTotals")');
+		// A job's kind joins its owner's manifest, and the domain has no manifest of its own.
+		expect(
+			readFileSync(
+				join(copy, `apps/renderer/src/features/${OWNER}/manifest.ts`),
+				"utf8",
+			),
+		).toMatch(
+			/jobs: \[\s*"metrics\.rebuildTotals",\s*"metrics\.rebuildProjectTotals",?\s*\]/,
+		);
+		// A project-scoped handler reads the file system the project's scope holds.
+		expect(
+			readFileSync(
+				join(copy, "packages/runtime/src/metrics/MetricsService.ts"),
+				"utf8",
+			),
+		).toContain("this.#deps.scopes.require(projectId).fs");
+		// Nothing is made twice.
+		refused(
+			/already/,
+			"new-operation",
+			SHARED,
+			"read-totals",
+			"--shape",
+			"query",
+			"--shared",
+		);
 	}, 120_000);
 
 	it("refuse to make the same feature, operation or component twice, writing nothing", () => {
@@ -840,7 +1083,7 @@ describe("the generators, run in a copy of the workspace", () => {
 	}, 60_000);
 
 	it("write no placeholder copy", () => {
-		for (const path of CREATED)
+		for (const path of [...CREATED, ...SHARED_CREATED])
 			expect(readFileSync(join(copy, path), "utf8"), path).not.toMatch(
 				/TODO|FIXME|XXX|lorem|placeholder/i,
 			);
@@ -890,7 +1133,9 @@ describe("the generators, run in a copy of the workspace", () => {
 		}
 		expect(failed.join("\n\n")).toBe("");
 		// The generated tests ran, each with its cases.
-		for (const test of CREATED.filter((path) => /\.test\.tsx?$/.test(path)))
+		for (const test of [...CREATED, ...SHARED_CREATED].filter((path) =>
+			/\.test\.tsx?$/.test(path),
+		))
 			expect(output, test).toContain(test.split("/").at(-1));
 	}, 240_000);
 });

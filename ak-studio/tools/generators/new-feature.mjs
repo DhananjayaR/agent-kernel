@@ -7,7 +7,7 @@
 //     manifest.ts, manifest.test.tsx    id, route, commands, capabilities; the route mounts the screen
 //     strings.ts                        the feature's copy (its title)
 //     api/keys.ts                       the query-key factory, keys("<name>")
-//     model/store.ts, model/store.test.ts   the feature store (UI state)
+//     model/store.ts, model/store.test.ts   the feature store (UI state), only with --store
 //     components/                       empty: components used only by this feature
 //     screens/<Name>Screen.tsx, <Name>Screen.stories.tsx
 //
@@ -28,7 +28,8 @@ import {
 } from "./lib.mjs";
 import * as t from "./templates/feature.mjs";
 
-const USAGE = "usage: pnpm new:feature <name>   (kebab-case: release-notes)";
+const USAGE =
+	"usage: pnpm new:feature <name> [--store]   (kebab-case: release-notes; --store adds model/store.ts)";
 
 /**
  * Names a feature may not take: the shell's own manifest, the app's own operation domains (app.*, job.*, ...) and
@@ -77,7 +78,7 @@ export function checkNewFeature(plan, name) {
 		);
 }
 
-export function planFeature(plan, name) {
+export function planFeature(plan, name, options = {}) {
 	checkNewFeature(plan, name);
 	const n = namesOf(name);
 	const dir = `apps/renderer/src/features/${name}`;
@@ -85,8 +86,10 @@ export function planFeature(plan, name) {
 	plan.create(`${dir}/manifest.test.tsx`, t.manifestTest(n));
 	plan.create(`${dir}/strings.ts`, t.strings(n));
 	plan.create(`${dir}/api/keys.ts`, t.keys(n));
-	plan.create(`${dir}/model/store.ts`, t.store(n));
-	plan.create(`${dir}/model/store.test.ts`, t.storeTest(n));
+	if (options.store) {
+		plan.create(`${dir}/model/store.ts`, t.store(n));
+		plan.create(`${dir}/model/store.test.ts`, t.storeTest(n));
+	}
 	plan.mkdir(`${dir}/components`);
 	plan.create(`${dir}/screens/${n.pascal}Screen.tsx`, t.screen(n));
 	plan.create(
@@ -113,14 +116,18 @@ export function planFeature(plan, name) {
 }
 
 function main(argv) {
-	const cli = parseCli(argv, { options: {}, positionals: 1, usage: USAGE });
+	const cli = parseCli(argv, {
+		options: { store: "boolean" },
+		positionals: 1,
+		usage: USAGE,
+	});
 	if (cli.help) {
 		console.log(USAGE);
 		return;
 	}
 	const [name] = cli.positionals;
 	const plan = new Plan();
-	planFeature(plan, name);
+	planFeature(plan, name, { store: cli.values.store === true });
 	const written = plan.write();
 	report(
 		`new:feature: created the ${name} feature`,

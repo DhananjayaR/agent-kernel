@@ -61,7 +61,7 @@ export const ${n.camel}Keys = keys("${n.kebab}");
 
 export const store = (
 	n,
-) => `${comment(`The ${n.title} feature's store (architecture.md, "Where each kind of data lives"): its UI state, such as what is selected, and any working copy. Data from the main process stays in the query cache (api/), never here.`)}
+) => `${comment(`The ${n.title} feature's store (architecture.md, "Where each kind of data lives"): its UI state, such as what is selected. Data from the main process stays in the query cache (api/), never here.`)}
 import { create } from "zustand";
 
 export interface ${n.pascal}State {

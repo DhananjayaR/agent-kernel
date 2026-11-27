@@ -2,7 +2,7 @@
 name: ak-studio-new-feature
 description: >
   Add a feature to Open Agent Kernel Studio (OAK Studio, `ak-studio/`) end to end with the generators: `pnpm
-  new:feature`, `pnpm new:operation --shape query|command|job [--desktop] [--project]` and `pnpm new:component`;
+  new:feature [--store]`, `pnpm new:operation --shape query|command|job [--desktop] [--project] [--shared [--owner <feature>]]` and `pnpm new:component`;
   the manifest (tab, routes, app commands, job kinds, show, capabilities), the hooks, the screen built from the
   patterns, stories, unit tests and end-to-end tests, and what to run before committing. The About feature is the
   worked example. Also covers session kinds and app commands (written by hand) and how to recover when a generator
@@ -52,9 +52,11 @@ Creates `apps/renderer/src/features/word-count/` and lists `wordCountFeature` in
 | `manifest.ts`, `manifest.test.tsx`            | How the feature joins the app: id, title, a route at `/word-count`, no commands, no capabilities, no tab |
 | `strings.ts`                                  | The feature's copy (`wordCountStrings`, with its title)                                                  |
 | `api/keys.ts`                                 | `wordCountKeys = keys("word-count")`, the query-key factory                                              |
-| `model/store.ts`, `model/store.test.ts`       | The feature store (Zustand): UI state only, here a selection                                             |
 | `components/`                                 | Empty: components used only by this feature                                                              |
 | `screens/WordCountScreen.tsx`, `.stories.tsx` | The screen the route mounts (only the title so far) and its stories                                      |
+
+`pnpm new:feature word-count --store` also writes `model/store.ts` and `model/store.test.ts`, the feature store
+(Zustand): UI state only, here a selection. Leave `--store` off until the screen has UI state to keep.
 
 ## 2. Operations
 
@@ -89,6 +91,20 @@ Flags:
   `apps/desktop/src/main/services/registerServices.ts`, and the browser's mock answers it from a fixture added to
   `desktopFixtureHandlers` in `apps/renderer/src/shared/bridge/desktopFixtures.ts`. Keep the fixture's answer in
   step with the real one. A job is never `--desktop`: its runner reaches Node through the ports in `FeatureDeps`.
+
+- `--shared` (`pnpm new:operation <domain> <name> --shape ... --shared`): for a domain several renderer features
+  read (`project.*`, `kernel.*`, `toolchain.*`, `commands.*`), which is not a feature and need not exist under
+  `features/`. The contract file and the runtime service are the same; the hook and its test go to
+  `apps/renderer/src/shared/<domain>/api/use<Domain><Name>.ts`, and `shared/<domain>/api/keys.ts`
+  (`<domain>Keys = keys("<domain>")`) is created with the first shared operation. No manifest is edited, except
+  for a job (below). It combines with `--project` and `--desktop`.
+- `--owner <feature>`: with `--shared`, the existing feature whose manifest lists a job's kind in `jobs`. Required
+  for a shared job (the generator refuses and writes nothing without it); refused for a query or a command, and
+  without `--shared`.
+
+With `--project`, the handler (a job's runner too) reads the project's files through
+`this.#deps.scopes.require(projectId).fs`, the project's own `ProjectFs`; the generated line is `const _fs = ...`,
+so rename it when you use it.
 
 Then fill in what the generator left as `{}`:
 
