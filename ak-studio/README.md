@@ -315,7 +315,8 @@ shorthand for any variable but React Aria's `--trigger-width`, or an inline colo
 `style={{ ... }}` or a `CSSProperties` object, on `.style` or through `setProperty`, or a literal `fill`, `stroke`
 or `color` attribute other than `currentColor` or `none`) fails; only the token reference page
 (`tokens.stories.tsx`) may paint colours inline. `check-stories` needs a `<name>.stories.tsx` with at least one story beside each
-file under `packages/ui/src/components/` and in a feature's `components/` or `screens/`; `tools/story-requirements.json`
+file under `packages/ui/src/components/`, in a feature's `components/` or `screens/`, and under the renderer's
+`shared/patterns/` and `app/shell/`; `tools/story-requirements.json`
 lists the stories a pattern of components must have, components shown in another stories file (`coveredBy`: a story named after the component, or its meta's
 `component:`) and
 exemptions with their reason. Both are scripts with planted-file self-tests (`tools/check-*-fixture/`, ignored by

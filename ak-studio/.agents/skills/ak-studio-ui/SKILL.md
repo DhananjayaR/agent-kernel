@@ -233,7 +233,8 @@ do not run that; run the pinned command above instead. It holds no credentials.
 
 ### Stories
 
-- Every file in `src/components/` has a `<name>.stories.tsx` beside it with at least one story (`pnpm check-stories`).
+- Every file in `src/components/` has a `<name>.stories.tsx` beside it with at least one story (`pnpm check-stories`),
+  as does every component in a feature's `components/` or `screens/`, the renderer's `shared/patterns/` and `app/shell/`.
   A component shown only inside another's stories is listed under `coveredBy` in `tools/story-requirements.json`;
   an internal part with no stories under `exempt`, with the reason.
 - **Required story names.** A pattern's design-gate states are listed under `required` in

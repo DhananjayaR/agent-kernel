@@ -45,7 +45,7 @@ runtime services → `contract`; desktop → `runtime`, `contract`.
 
 | Layer                            | May import                                                                    | Must not import                                                           |
 | -------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `packages/ui`                    | React, React Aria, Tailwind, its own `lib/`                                   | `@ak-studio/contract`, anything under `apps/`, anything that fetches data |
+| `packages/ui`                    | React, React Aria, Tailwind, its own `lib/`                                   | `@ak-studio/contract`, `@ak-studio/runtime`, `@ak-studio/kernel-catalog`, anything under `apps/`, anything that fetches data |
 | `packages/contract`              | zod                                                                           | anything else (tests may also import vitest)                              |
 | `packages/runtime`               | `@ak-studio/contract`, zod, itself                                            | Node built-ins, `electron`, the renderer, `apps/desktop`                  |
 | `apps/renderer/src/shared`       | `contract`, `ui`; `runtime` only inside `shared/bridge/` (the mock transport) | `features/`, `app/`                                                       |
