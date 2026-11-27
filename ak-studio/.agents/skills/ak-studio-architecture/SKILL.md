@@ -2,13 +2,15 @@
 name: ak-studio-architecture
 description: >
   The architecture of Open Agent Kernel Studio (OAK Studio, `ak-studio/`, Electron and React): the layers and
-  the boundary rules, who owns each kind of data and the working-copy rule, the contract's four shapes (query,
-  command, job, session) and its events, jobs (states, the JobContext API, the quit rule, crash records) and
-  sessions, errors and their presentations, safe writes with revisions, capability gating, feature services
-  and FeatureDeps, and why the browser's mock transport serves what the app serves. Use this skill before
-  changing anything under `ak-studio/packages/contract`, `packages/runtime`, `apps/desktop` or the renderer's
-  `shared/`, before declaring an operation, and when a lint, boundary or contract test fails and you need to
-  know which rule it enforces.
+  the boundary rules (the child_process rule among them), who owns each kind of data and the working-copy rule,
+  one project per window (scopes, the per-project ProjectFs, read-only), the contract's four shapes (query,
+  command, job, session), shared domains and the events, processes (CommandRunner, ctx.run, recorded commands),
+  jobs (states, the JobContext API, commit, askBeforeStopping, the quit rule, crash records) and sessions, errors
+  and their presentations, safe writes with revisions, capability gating and the unknown version state, feature
+  services, FeatureDeps and createCore, and why the browser's mock transport serves what the app serves. Use this
+  skill before changing anything under `ak-studio/packages/contract`, `packages/runtime`, `apps/desktop` or the
+  renderer's `shared/`, before declaring an operation, and when a lint, boundary or contract test fails and you
+  need to know which rule it enforces.
 license: Apache-2.0
 metadata:
   author: yaalalabs
@@ -24,19 +26,20 @@ follow it.
 
 Paths below are relative to `ak-studio/` unless they start with `docs/`. Commands run from `ak-studio/`.
 
-Related skills: `ak-studio-new-feature` (adding a feature with the generators) and `ak-studio-ui` (ground
-rules, patterns and `packages/ui`).
+Related skills: `ak-studio-new-feature` (adding a feature with the generators), `ak-studio-ui` (ground rules,
+patterns and `packages/ui`), `ak-studio-kernel-capability` (the catalog and gating on it), `ak-studio-testing`
+(which suite proves what, the fakes, the mock, end to end) and `ak-studio-design-gate` (before a screen is built).
 
 ## The workspace
 
-| Member                    | What it is                                                                                                                                                                                                                                                                                                       |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/contract`       | Every operation and stream, its shape and schemas, the domain types and the error catalog. Imports only zod.                                                                                                                                                                                                     |
-| `packages/runtime`        | The browser-safe services core: `ServiceRegistry`, `ProjectScopes`, `SecretMasker`, `EventBus`, `StreamHub`, `JobService`, `SessionService`, the ports (`ProcessLauncher`, `ProjectFs`, `Watcher`, `JobRecordStore`, `Clock`) with in-memory fakes, the feature services (`packages/runtime/src/features.ts`) and `createCore` (`packages/runtime/src/core.ts`), the one factory the desktop and the mock build them with. |
-| `packages/kernel-catalog` | The capability catalog types (`Capability`, `CapabilityStatus`, `CapabilityCatalog`, `EMPTY_CATALOG`). Empty until P2.                                                                                                                                                                                           |
-| `packages/ui`             | The design system: presentational components only. See `ak-studio-ui`.                                                                                                                                                                                                                                           |
-| `apps/desktop`            | The Electron main process and preload: the IPC server, `AppService`, `WindowService`, the Node implementations of the ports (`NodeJobRecordStore`), desktop-only feature services, the quit rule.                                                                                                                |
-| `apps/renderer`           | The React app: `app/` (shell, router, feature registry), `shared/` (bridge, query, stores, patterns), `features/<name>/`.                                                                                                                                                                                        |
+| Member                    | What it is                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/contract`       | Every operation and stream, its shape and schemas, the domain types and the error catalog. Imports only zod.                                                                                                                                                                                                                                                                                                                       |
+| `packages/runtime`        | The browser-safe services core: `ServiceRegistry`, `ProjectScopes`, `SecretMasker`, `EventBus`, `StreamHub`, `CommandRunner`, `JobService`, `SessionService`, `CatalogCapabilityChecker`, the ports (`ProcessLauncher`, `ProjectFs`, `Watcher`, `RecentStore`, `JobRecordStore`, `Clock`) with in-memory fakes, the feature services (`packages/runtime/src/features.ts`) and `createCore` (`packages/runtime/src/core.ts`), the one factory the desktop and the mock build them with. |
+| `packages/kernel-catalog` | The capability catalog: the entries (`CAPABILITIES`, `FLOOR`, `KNOWN_UP_TO`, `UNRELEASED` in `entries.ts`), `KERNEL_CATALOG`, the version comparison (`parseVersion`, `compareVersions`, `lowerBound`), `supportOf`, `effectiveVersion`, `upgradeCommand` and the drift check (`drift.ts`). Pure: it imports nothing outside itself. See `ak-studio-kernel-capability`.                                                                  |
+| `packages/ui`             | The design system: presentational components only. See `ak-studio-ui`.                                                                                                                                                                                                                                                                                                                                                             |
+| `apps/desktop`            | The Electron main process and preload: the IPC server, `AppService`, `WindowService`, `LinkService` (`app.openExternal`), `ProjectDialogService` (`project.chooseFolder`), the Node implementations of the ports in `src/main/infra/` (`NodeProcessLauncher` with `killTree.ts`, `NodeProjectFs`, `ChokidarWatcher`, `NodeRecentStore`, `NodeJobRecordStore`, and `toolPath`), desktop-only feature services, the quit rule and `closeGate`. |
+| `apps/renderer`           | The React app: `app/` (`Root`, the shell, router, feature registry), `shared/` (bridge, query, stores, patterns, and the shared domains' hooks), `features/<name>/`.                                                                                                                                                                                                                                                              |
 
 ## Layers and boundaries
 
@@ -56,6 +59,10 @@ runtime services → `contract`; desktop → `runtime`, `contract`.
 - Electron's values are imported only in `apps/desktop/src/main/index.ts` and `apps/desktop/src/preload/index.ts`
   (a type-only import is allowed anywhere in desktop). Everything else in main (services, the quit rule, the menu)
   takes Electron's values as arguments, so it is tested without Electron.
+- **Processes start in one place.** `node:child_process` (either spelling) is imported only by
+  `apps/desktop/src/main/infra/NodeProcessLauncher.ts` and its tree kill, `killTree.ts`. Everything else runs a
+  process through `CommandRunner` ("Processes" below). Enforced twice: the dependency-cruiser rule
+  `child-process-only-in-launcher` and Biome's restricted imports.
 - Unit tests in the renderer may import `@ak-studio/runtime` (for its constants); nothing else in the renderer
   outside `shared/bridge/` may, stories included. So every renderer test and story imports `FakeClock` from
   `shared/bridge/mockTransport`, which re-exports the runtime's: one import that works in both, as
@@ -128,6 +135,10 @@ Rules:
   capability state are dropped. Tests that need a scope
   without the job still open one by hand
   (`scopes.open("support-triage", { root: "/projects/support-triage", fs: new FakeProjectFs("/projects/support-triage") })`).
+- The main process owns which project is open (`project.current`), so a reload comes back to the same place. The
+  renderer reads it with `useCurrentProject` (`apps/renderer/src/shared/project/currentProject.ts`); the app's
+  `Root` (`apps/renderer/src/app/Root.tsx`) shows Welcome (the bare layout) with none and the shell with one, and
+  `closeCurrentProject` (the shell's `shell.closeProject` command) sends `project.close`.
 
 ## The contract
 
@@ -137,25 +148,43 @@ Rules:
 | ------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------- |
 | query   | Reading state; no side effects                                            | `query({ name, input, output, errors?, capability? })`                                 | `useStudioQuery`                            |
 | command | One write that normally finishes in under a second                        | `command({ ... })`                                                                     | `useStudioMutation`                         |
-| job     | Finite work that is slow, cancellable or has steps; it ends with a result | `job({ name, input, result, title, cancellable, survivesQuit, errors?, capability? })` | `useStartJob`, then `useJob`                |
+| job     | Finite work that is slow, cancellable or has steps; it ends with a result | `job({ name, input, result, title, cancellable, survivesQuit, askBeforeStopping?, errors?, capability? })` | `useStartJob`, then `useJob`                |
 | session | Something long-lived that runs until stopped; it has no result            | `defineSessionKind({ kind, args, info, errors? })`                                     | `useSession`, `startSession`, `stopSession` |
 
-A feature's operations live in `packages/contract/src/<feature>.ts`. The worked example is
-`packages/contract/src/about.ts`:
+A feature's operations live in `packages/contract/src/<feature>.ts` (or `<domain>.ts` for a shared domain, below).
+The worked example for a query and a job is `packages/contract/src/toolchain.ts`:
 
 ```ts
 import "./zodConfig";
 import { z } from "zod";
-import { platformSchema, Revision } from "./domain";
-import { ERROR_CODES } from "./errors";
-import { command, defineSessionKind, job, query } from "./shapes";
+import { job, query } from "./shapes";
 
-export const aboutNote = query({
-	name: "about.note",
+export const toolchainStatus = query({
+	name: "toolchain.status",
 	input: z.strictObject({}),
-	output: z.object({ note: z.string(), revision: Revision }),
+	output: z.object({
+		tools: z.array(toolStateSchema).max(MAX_TOOLS),
+		/** Milliseconds since the epoch when the last check ended. */
+		checkedAt: z.number().int().nonnegative().optional(),
+	}),
 });
 
+export const toolchainDetect = job({
+	name: "toolchain.detect",
+	input: z.strictObject({}),
+	result: z.object({ tools: z.array(toolStateSchema).max(MAX_TOOLS) }),
+	title: "Check the toolchain",
+	cancellable: true,
+	survivesQuit: false,
+	// Read-only: quitting or closing the project stops it without asking.
+	askBeforeStopping: false,
+});
+```
+
+A command that writes on a revision has no P2 example yet (P4's config writes replace it); until then it is
+About's, in `packages/contract/src/about.ts`:
+
+```ts
 export const aboutSetNote = command({
 	name: "about.setNote",
 	input: z.strictObject({
@@ -190,6 +219,15 @@ Rules the tests hold you to:
 - Use `pnpm new:operation` to add a query, command or job (see `ak-studio-new-feature`). It writes the declaration,
   the map entry, the service method, the hook and their tests. Session kinds are written by hand.
 
+**Shared domains.** Operations are named by domain, not by screen. Data that several renderer features read
+(`project.*`, `kernel.*`, `toolchain.*`, `commands.*`) is a shared domain: its contract file
+(`packages/contract/src/project.ts`) and runtime service (`ProjectService` in `packages/runtime/src/project/`) look
+like a feature's, but its hooks live in `apps/renderer/src/shared/<domain>/api/` (`useProjectRecent`,
+`useToolchainStatus`, `useKernelVersion`), keyed by `shared/<domain>/api/keys.ts`, and the features that show it
+(`welcome`, `status`, `commands`) hold screens only. A shared job still has exactly one owning feature, which lists
+it in its manifest's `jobs` (Welcome owns `toolchain.detect` and `project.open`; Status owns `kernel.resolve`).
+`pnpm new:operation <domain> <name> --shared [--owner <feature>]` makes one.
+
 **Events.** The `events` stream carries one union, `StudioEvent` (`packages/contract/src/domain.ts`):
 `job.updated`, `session.updated`, `command.recorded` and `domain.changed { domain, projectId? }`. There is one
 domain event type with a `domain` field, not one type per domain. `stream.read` carries one stream's chunks,
@@ -204,29 +242,43 @@ A feature's operations are served by one class: `packages/runtime/src/<feature>/
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `app`                                                       | `{ version, platform }`: the app's identity (`"browser"` under the mock)                      |
 | `clock`                                                     | `Clock` (`now()`, `sleep(ms, signal?)`). Every wait goes through it, so tests use `FakeClock` |
-| `projectFs`, `watcher`, `recent`                            | The ports (`recent`: the recent-projects list, `RecentStore`). `projectFs` is a factory, `(root) => ProjectFs`: a handler reads `scopes.require(projectId).fs`. The mock passes fakes; the desktop's real ones come in P2 Task 5 (until then placeholders that fail on use). |
+| `projectFs`, `watcher`, `recent`                            | The ports (`recent`: the recent-projects list, `RecentStore`). `projectFs` is a factory, `(root) => ProjectFs`: a handler reads `scopes.require(projectId).fs`. The mock passes fakes (`FakeProjectFs`, `FakeWatcher`, `InMemoryRecentStore`); the desktop the real ones (`NodeProjectFs`, `ChokidarWatcher`, `NodeRecentStore`) |
 | `commandRunner`, `home`, `toolPath`                         | `CommandRunner` runs, records and streams every process (`run({ executable, args, cwd, env?, timeoutMs? })`); a job's runner uses `ctx.run`, which adds the job's signal and id. `home` is the `cwd` of a command run with no project; `toolPath()` the PATH commands get |
 | `jobs`, `sessions`, `streams`, `events`, `scopes`, `masker` | The core services                                                                             |
 | `capabilities`                                              | The registry's `CatalogCapabilityChecker`: KernelService writes each open project's `KernelVersionState` into it |
 | `log`                                                       | Where a service reports a failure it carries on from (masked by `createCore`)                 |
 | `confirmClose`                                              | The host's answer to "close this project while these jobs run?" (`ClosePrompt`: `"close"` or `"stay"`): the desktop's `closeGate`, the mock's scripted `closePrompt.answer` |
 
+`ToolchainService` (`packages/runtime/src/toolchain/ToolchainService.ts`) is the worked example:
+
 ```ts
-export class AboutService implements FeatureService {
+export class ToolchainService implements FeatureService {
 	readonly #deps: FeatureDeps;
 
 	constructor(deps: FeatureDeps) {
 		this.#deps = deps;
 	}
 
-	note(): HandlerResultOf<Operations["about.note"]> {
-		return { note: this.#note, revision: this.#revision };
+	status(): HandlerResultOf<Operations["toolchain.status"]> {
+		// ...
+	}
+
+	async detect(
+		_input: HandlerInputOf<Operations["toolchain.detect"]>,
+		ctx: JobContext,
+	): Promise<JobResultOf<"toolchain.detect">> {
+		// ...
 	}
 
 	register(registry: RequestRegistrar<Operations>): void {
-		registry.handle("about.note", () => this.note());
-		this.#deps.jobs.define("about.demoJob", (_input, ctx) => this.demoJob(ctx));
-		registry.handle("about.demoJob", this.#deps.jobs.handler("about.demoJob"));
+		registry.handle("toolchain.status", () => this.status());
+		this.#deps.jobs.define("toolchain.detect", (input, ctx) =>
+			this.detect(input, ctx),
+		);
+		registry.handle(
+			"toolchain.detect",
+			this.#deps.jobs.handler("toolchain.detect"),
+		);
 	}
 }
 ```
@@ -236,7 +288,8 @@ export class AboutService implements FeatureService {
 - For a query or command without `--project`, the generator writes a handler with no input,
   `x(): HandlerResultOf<...>`, wired as `registry.handle("x.y", () => this.x())`. Once the operation has input,
   the method takes it and the `register` line passes it on; a handler that awaits (a Web Crypto digest) is
-  `async` and answers a `Promise`. As `AboutService` does for `about.setNote`:
+  `async` and answers a `Promise`. As `ProjectService.close` does for `project.close`, and `AboutService` for
+  `about.setNote` (the revisioned write, kept until P4):
 
 ```ts
 import {
@@ -277,9 +330,12 @@ import {
 - Copy a service needs (error messages, step labels, output lines, a job's question) lives in
   `packages/runtime/src/<feature>/strings.ts`, exporting `<featureCamel>Strings` (`scratchPadStrings`). About does
   this: `packages/runtime/src/about/strings.ts` exports `aboutStrings`, the demo job's steps, its output line and
-  question, and the note's stale-write message. The renderer feature's own `strings.ts` takes the same name for the
-  copy its screen shows; the two never meet, since a renderer feature cannot import the runtime. Do not import
-  anything from `about/`: the About feature is a throwaway slice, deleted when P2 lands its first real feature.
+  question, and the note's stale-write message; `packages/runtime/src/project/strings.ts` exports `projectStrings`
+  (the open job's step labels). The renderer feature's own `strings.ts` takes the same name for the copy its screen
+  shows; the two never meet, since a renderer feature cannot import the runtime. Do not import anything from
+  `about/`: the About feature is a throwaway slice, kept through P2 for the session and the revisioned write it
+  alone shows (owner decision C) and deleted in P8. Its tab exists only in development and e2e builds
+  (`__STUDIO_DEV__`).
 - `ServiceRegistry.start()` fails when a declared operation has no handler, so a missing registration fails at
   start-up and in `apps/desktop/src/main/services/registerServices.test.ts`.
 
@@ -304,6 +360,35 @@ when a test needs something more, return it from `serve()` rather than writing a
   sleep, and then moves nothing.
 - A cancel: `await registry.request("job.cancel", { jobId })`.
 - A job's output: `await lines(jobs.list()[0]?.streamId)` answers the lines written so far.
+- A command the service runs: script `launcher` (a `FakeProcessLauncher`) before the call. Which fake to use for
+  what, the mock and end to end are in `ak-studio-testing`.
+
+## Processes
+
+Every process the Studio starts is run by `CommandRunner` (`packages/runtime/src/commands/CommandRunner.ts`),
+over the `ProcessLauncher` port (`NodeProcessLauncher` on the desktop, `FakeProcessLauncher` in tests and the
+mock), so recording, line assembly and masking are the same in both.
+
+- `run({ executable, args, cwd, env?, timeoutMs?, signal?, projectId?, jobId? })` answers
+  `{ commandId, exitCode, durationMs, stopped, notFound, stdout }`. The arguments go to the process as a list,
+  never through a shell. `cwd` is the project folder, or `FeatureDeps.home` with no project. The PATH comes from
+  `toolPath()` on every run (the app's own PATH plus `~/.local/bin` and `~/.cargo/bin` on the desktop). `stdout`
+  holds the first 64 KB for a caller that reads an answer (a version); it is not masked, so it never crosses the
+  bridge as it is.
+- In a job, use `ctx.run(request)`: it adds the job's signal, id and project, notes the command in the job's
+  `commandIds`, and stops it when the job is cancelled. Outside a job (ProjectService reading the git branch) call
+  `this.#deps.commandRunner.run(...)` with a signal of your own.
+- Each run is a recorded command (`CommandRecord`, `packages/contract/src/domain.ts`), announced as
+  `command.recorded` when it starts and ends and listed by `commands.list`: its program, arguments, folder, extra
+  variables by name (a value only when it cannot be a secret: `NAME=[hidden]` otherwise), `state` (`running`,
+  `ended`, `stopped`), `notFound` when the program was not found, and its output on its own stream (the last
+  `COMMAND_BACKLOG_LINES`, 10,000). At most `COMMAND_RECORDS_KEPT` (500) are kept; a project's are dropped when it
+  closes.
+- **"Stop" has one path.** `commands.stop` cancels the job that owns the command, so the job ends `cancelled`; a
+  command with no job is stopped on its own. A stopped process tree gets a terminate signal, then a kill three
+  seconds later.
+- Something that changes the project by running a command (P4's `uv add`) checks `scope.readOnly` first: the
+  read-only guard covers only writes through `scope.fs`.
 
 ## Jobs
 
@@ -325,6 +410,10 @@ A runner is `(input, ctx: JobContext) => Promise<result>`. `JobContext`:
 | `commit()`                                                                                      | The point of no return (`project.open` before it switches projects): from here `job.cancel` is refused (`job.notCancellable`, "finishing") and the job is announced not cancellable; on a job already cancelled it throws the cancel instead. Quitting and closing the project never cancel it: they wait for it (the plan's `finishing`) |
 | `run({ executable, args, cwd, env?, timeoutMs? })`                                               | Runs a process through `CommandRunner` with the job's signal and id: recorded, noted in `commandIds` as it starts, stopped when the job is cancelled. Answers `{ commandId, exitCode, durationMs, stopped, notFound, stdout }` |
 | `addCommand(commandId)`                                                                         | Notes a recorded command; `run` calls it for you. It is written to the crash record                                                                          |
+
+P2's runners show `ctx.run` (`ToolchainService.detect`: one command per tool, four at a time) and `ctx.commit()`
+(`ProjectService.open`: it commits before it closes the open project and switches). No P2 job asks the user, so the
+approval example is still About's demo job (P8 deletes it):
 
 ```ts
 async demoJob(ctx: JobContext): Promise<JobResultOf<"about.demoJob">> {
@@ -354,10 +443,14 @@ async demoJob(ctx: JobContext): Promise<JobResultOf<"about.demoJob">> {
 - **Quit rule** (`apps/desktop/src/main/quit.ts`, native dialogs from `index.ts`). Unsaved work is asked about
   first. Jobs with `survivesQuit: false` are cancelled after asking. A started job with `survivesQuit: true` blocks
   quit (Wait, or a warned "quit anyway"). A job that has committed is neither asked about nor cancelled: quit waits
-  for it. Set `survivesQuit: true` only where killing the process risks damage (`terraform apply`). Cancelling and
-  stopping get 5 seconds (`QUIT_WAIT_MS`, exported by the runtime). Closing a project follows the same rule for that
-  project's jobs: `closeGate` (`apps/desktop/src/main/closeGate.ts`) asks with the same questions (`askAboutJobs`,
-  shared with the quit rule), and `JobService.projectPlan(projectId)` splits them as `quitPlan()` does.
+  for it. A job whose kind says `askBeforeStopping: false` (a read-only detection the app starts by itself:
+  `toolchain.detect`, `kernel.resolve`) loses nothing when stopped, so it is cancelled without a question (the plan's
+  `cancelSilently`); the default is `true`. Set `survivesQuit: true` only where killing the process risks damage
+  (`terraform apply`). Cancelling and stopping get 5 seconds (`QUIT_WAIT_MS`, exported by the runtime). Closing a
+  project follows the same rule for that project's jobs: `closeGate` (`apps/desktop/src/main/closeGate.ts`) asks
+  with the same questions (`askAboutJobs`, shared with the quit rule), and `JobService.projectPlan(projectId)`
+  splits them as `quitPlan()` does. In the mock, the answer is scripted (`closeAnswer`, then
+  `backend.closePrompt.answer`).
 - **Crash records.** JobService writes a record when a job starts and removes it when it ends
   (`NodeJobRecordStore`, one file per job in `<userData>/jobs/`). A record left at the next launch is listed by
   `jobs.interrupted` and shown by the owning feature's screen with `<InterruptedJobs kinds={[...]} />`, which shows
@@ -486,7 +579,13 @@ export const EMPTY_PAD_REVISION: Revision =
   writes its own version check, and nothing is hidden.
 - A manifest lists the capabilities it uses in `capabilities`; an app command may name one in `capability` (the
   palette lists it with the gate's reason and `runCommand` refuses it). A test checks each id is in the catalog
-  (for operations, `packages/runtime/src/capabilities.test.ts`).
+  (for operations, `packages/runtime/src/capabilities.test.ts`; for manifests and commands,
+  `apps/renderer/src/app/registry.test.ts`).
+- **Below the floor** (`FLOOR`, OAK 0.10.0) a project opens read-only: KernelService sets `scope.readOnly`, every
+  write through `scope.fs` fails with `project.readOnly`, and the status feature shows the banner with the upgrade
+  command. A project newer than `KNOWN_UP_TO` gates as `KNOWN_UP_TO` and shows "Studio update available".
+- How to add, change or retire a catalog entry, gate an operation, a command or a view, and what belongs in the
+  catalog at all: `ak-studio-kernel-capability`.
 
 ## The mock transport
 
@@ -506,7 +605,8 @@ renderer loads this module only when there is no `window.studio` (`client.ts` im
   `MockApp` default to `"support-triage"`, so a shell screen sees a project: pass `project: null` for Welcome.
 - Tests and stories pass `clock: new FakeClock(...)` to run steps and ticks at once (`connectMock` in
   `apps/renderer/src/test/connectedMock.tsx`, `MockApp` in `apps/renderer/src/test/MockApp.tsx`), importing
-  `FakeClock` from `shared/bridge/mockTransport`.
+  `FakeClock` from `shared/bridge/mockTransport`. The other options (`launcherScript`, `recentProjects`,
+  `closeAnswer`, `handlers`) are in `ak-studio-testing`.
 
 ## What enforces what
 
@@ -514,11 +614,16 @@ renderer loads this module only when there is no `window.studio` (`client.ts` im
 | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | Layer boundaries; no feature imports another                                                               | `pnpm depcruise`, Biome (`pnpm lint`)                 |
 | Every operation has a handler                                                                              | `ServiceRegistry.start()`; `registerServices.test.ts` |
-| Inputs strict, outputs plain, no `key`/`apiKey`/`token` field, codes and capabilities exist                | `packages/contract/src/contract.test.ts`              |
+| Inputs strict, outputs plain, no `key`/`apiKey`/`token` field, codes exist                                 | `packages/contract/src/contract.test.ts`              |
+| Every capability an operation names is in the catalog                                                      | `packages/runtime/src/capabilities.test.ts`           |
+| A gated operation has `projectId` in its input, and the registry has a checker                             | `ServiceRegistry.start()`                             |
 | Every error code has a presentation                                                                        | the `ERROR_PRESENTATIONS` type and its test           |
-| Every job kind has one owning feature; command ids sit in their feature's namespace; shortcuts never clash | `apps/renderer/src/app/registry.test.ts`              |
+| Every job kind has one owning feature; command ids sit in their feature's namespace; shortcuts never clash; each slot has one feature; manifest capabilities are in the catalog | `apps/renderer/src/app/registry.test.ts`              |
+| Processes start only in `NodeProcessLauncher.ts` and `killTree.ts`                                         | `pnpm depcruise` (`child-process-only-in-launcher`), Biome |
+| The catalog names every framework, `AKConfig` section and deploy target in the tree                        | `packages/kernel-catalog/src/drift.test.ts`           |
 | Every component and screen has its stories                                                                 | `pnpm check-stories`                                  |
 | No arbitrary values or inline colours                                                                      | `pnpm check-classes`, `pnpm check-palette`            |
+| The skills name only paths and identifiers that exist                                                      | `pnpm check-skill-refs` (run by hand; not in lint)    |
 
 Before committing a change here, from `ak-studio/`: `pnpm format` (Biome writes its formatting and safe fixes into
 anything you edited by hand), then `pnpm lint`, `pnpm typecheck` and `pnpm test`. `pnpm lint` stops at the first
@@ -542,3 +647,10 @@ check that fails, so fix that one and run it again.
 - Waiting with `setTimeout` in a service instead of `this.#deps.clock.sleep(ms, ctx.signal)`.
 - A job runner that ignores `ctx.signal`: cancel and quit then wait for it.
 - Importing from `packages/runtime/src/about/` or `apps/renderer/src/features/about/`: About is throwaway.
+- Starting a process anywhere but `CommandRunner` (in a job, `ctx.run`), or reading a project's files through
+  anything but `scopes.require(projectId).fs`.
+- Changing a project by running a command without checking `scope.readOnly` first.
+- Naming a `capability` on an operation whose input has no `projectId`, or writing a version check in a feature
+  instead of `CapabilityGate` or `useCapability`.
+- Treating an unknown version as "no project": with a project open, an unknown version closes every gate.
+- Leaving a read-only detection job at the default `askBeforeStopping`, so quitting asks about it for nothing.

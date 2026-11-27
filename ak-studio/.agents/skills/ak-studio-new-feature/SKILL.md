@@ -3,11 +3,13 @@ name: ak-studio-new-feature
 description: >
   Add a feature to Open Agent Kernel Studio (OAK Studio, `ak-studio/`) end to end with the generators: `pnpm
   new:feature [--store]`, `pnpm new:operation --shape query|command|job [--desktop] [--project] [--shared [--owner <feature>]]` and `pnpm new:component`;
-  the manifest (tab, routes, app commands, job kinds, show, capabilities), the hooks, the screen built from the
-  patterns, stories, unit tests and end-to-end tests, and what to run before committing. The About feature is the
-  worked example. Also covers session kinds and app commands (written by hand) and how to recover when a generator
-  refuses an edit point. Use this skill when asked to add a feature, an operation, a screen or an app command to
-  the Studio, or when a `pnpm new:*` generator refuses.
+  shared domains and job owners; the manifest (tab, routes and bare routes, app commands, job kinds, show,
+  capabilities, slots), the hooks, the screen built from the patterns, stories, unit tests and end-to-end tests,
+  and what to run before committing. P2's Welcome, Commands and Status features and their shared domains are the
+  worked examples (About only for the session and the revisioned write). Also covers session kinds and app
+  commands (written by hand) and how to recover when a generator refuses an edit point. Use this skill when asked
+  to add a feature, an operation, a screen or an app command to the Studio, or when a `pnpm new:*` generator
+  refuses.
 license: Apache-2.0
 metadata:
   author: yaalalabs
@@ -21,13 +23,14 @@ contract, one service, its hooks and its screens. Build it as a vertical slice, 
 generators. Never hand-write a skeleton a generator makes.
 
 Paths are relative to `ak-studio/`; commands run from `ak-studio/`. Load `ak-studio-architecture` for the rules
-behind each step and `ak-studio-ui` for the screen.
+behind each step, `ak-studio-ui` for the screen, `ak-studio-design-gate` before a real screen is built,
+`ak-studio-testing` for the tests and `ak-studio-kernel-capability` when something needs a newer OAK.
 
 ## Before you start
 
 - A screen is built only after its design gate is signed off
   (`docs/specs/950-agent-kernel-studio-phase-1/implementation/design-process.md`; each phase document records its
-  sign-off). Contract, services and hooks do not wait for the gate. A sample task (throwaway practice, never
+  sign-off; `ak-studio-design-gate` runs it). Contract, services and hooks do not wait for the gate. A sample task (throwaway practice, never
   merged, like the skills' `sample-task.md` files) is exempt and builds the screen it describes; a real feature's
   screen is not.
 - Names are kebab-case, at most 40 characters, never a path: `release-notes`, `read-summary`. The generators refuse
@@ -57,6 +60,11 @@ Creates `apps/renderer/src/features/word-count/` and lists `wordCountFeature` in
 
 `pnpm new:feature word-count --store` also writes `model/store.ts` and `model/store.test.ts`, the feature store
 (Zustand): UI state only, here a selection. Leave `--store` off until the screen has UI state to keep.
+
+A feature whose name a contract or runtime module already has is refused: `commands` (beside the shared
+`commands.*` operations) was made by hand as the generator would, less what it does not need. A feature with no
+screen of its own (Commands and Status fill shell slots only) drops the route and the `screens/` folder; its
+components go in `components/` with their stories.
 
 ## 2. Operations
 
@@ -97,10 +105,12 @@ Flags:
   `features/`. The contract file and the runtime service are the same; the hook and its test go to
   `apps/renderer/src/shared/<domain>/api/use<Domain><Name>.ts`, and `shared/<domain>/api/keys.ts`
   (`<domain>Keys = keys("<domain>")`) is created with the first shared operation. No manifest is edited, except
-  for a job (below). It combines with `--project` and `--desktop`.
+  for a job (below). It combines with `--project` and `--desktop`. P2 made the `project.*`, `toolchain.*` and
+  `kernel.*` operations this way: `pnpm new:operation project close --shape command --shared --project` wrote
+  `shared/project/api/useProjectClose.ts`.
 - `--owner <feature>`: with `--shared`, the existing feature whose manifest lists a job's kind in `jobs`. Required
   for a shared job (the generator refuses and writes nothing without it); refused for a query or a command, and
-  without `--shared`.
+  without `--shared`. `toolchain.detect` and `project.open` are owned by `welcome`, `kernel.resolve` by `status`.
 
 With `--project`, the handler (a job's runner too) reads the project's files through
 `this.#deps.scopes.require(projectId).fs`, the project's own `ProjectFs`; the generated line is `const _fs = ...`,
@@ -111,8 +121,10 @@ Then fill in what the generator left as `{}`:
 1. The schemas: inputs `z.strictObject` with bounds, outputs plain `z.object`, the `errors` the handler can return
    (domain codes only). For a job, the `result` schema and a `title` that reads well.
 2. The handler or runner (see `ak-studio-architecture`: `StudioFailure` for errors, `domain.changed` after a write,
-   `ctx.step`, `ctx.stream.write`, `ctx.confirm` and `ctx.cancel()`, every wait through
-   `this.#deps.clock.sleep(ms, ctx.signal)`), and its copy in a strings module beside the service. Replace the
+   `ctx.step`, `ctx.stream.write`, `ctx.run` for a process, `ctx.commit()` before a change that must not be left
+   half done, `ctx.confirm` and `ctx.cancel()`, every wait through `this.#deps.clock.sleep(ms, ctx.signal)`), and
+   its copy in a strings module beside the service. A read-only job the app starts by itself also sets
+   `askBeforeStopping: false` in its declaration, so quitting does not ask about it. Replace the
    generated method whole, its doc comment too: the job's ("Runs one `x.y` job; its answer is the job's result.
    `ctx` reports steps, ...") describes the stub, so write one that says what the runner does.
 3. **Update the generated tests**: they assert `{}` in and out, and fail once the schemas change.
@@ -190,12 +202,12 @@ No generator makes these; copy the shapes from About.
 | `id`           | The folder name                                                                                                                                                                                                                 |
 | `title`        | From the strings module; the command palette shows it before each command ("About: Run the demo job")                                                                                                                           |
 | `tab`          | `{ label, path, order }`, optional. Tabs are business areas decided at the design gate: do not add one without it. A new tab also changes the tab list in `apps/renderer/src/app/registry.test.ts` and the shell's width checks |
-| `routes`       | `[{ path, component, layout? }]`, `/kebab-case` paths, unique across the app. `layout: "bare"` puts the route outside the shell, shown with no project open (Welcome); the default is the shell                                |
+| `routes`       | `[{ path, component, layout? }]`, `/kebab-case` paths, unique across the app. `layout: "bare"` puts the route outside the shell, shown only with no project open (Welcome's `/welcome`); `Root` sends any shell path there while no project is open, and a bare path to the first tab once one is. The default is the shell. A bare screen has no `CatalogProvider` above it, so it holds no `CapabilityGate` |
 | `commands`     | Its app commands, each id in the feature's namespace                                                                                                                                                                            |
 | `jobs`         | Every job kind the feature owns (the generator adds them). Every contract job kind has exactly one owner (a registry test)                                                                                                      |
-| `show`         | The id of one of its commands that brings the feature on screen: the background job notice's "Show"                                                                                                                             |
-| `capabilities` | Every catalog id the feature uses (none until P2)                                                                                                                                                                               |
-| `slots`        | `{ statusBar?, commandsPanel?, shellBanner? }`, each `() => ReactNode`: the shell's fixed places this feature fills. Each slot has exactly one feature (the registry refuses a second); an empty one keeps the shell's own   |
+| `show`         | The id of a command that brings the feature on screen: the background job notice's "Show". Usually its own; a feature with no screen may name the shell's (Commands: `shell.showCommands`)                                     |
+| `capabilities` | Every catalog id the feature uses (no P2 feature uses one; see `ak-studio-kernel-capability`). A test checks each is in the catalog                                                                                              |
+| `slots`        | `{ statusBar?, commandsPanel?, shellBanner? }`, each `() => ReactNode`: the shell's fixed places this feature fills, so a feature never edits the shell. Each slot has exactly one feature (the registry refuses a second); an empty one keeps the shell's own. Status fills `statusBar` and `shellBanner`, Commands `commandsPanel` |
 
 A job that can wait for the user needs a tab to carry its badge: a waiting job is never only a toast.
 
@@ -213,6 +225,8 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
 | Start a job and show it      | The generated job hook's `start`, then `<JobProgressList jobIds={useJobIdsToShow(kinds)} />` (below), and `StreamingList` for the newest job's output                                                                           |
 | A job left by an earlier run | `<InterruptedJobs kinds={[...the manifest's jobs]} />` at the top of the screen                                                                                                                                                 |
 | Something long-lived         | `SessionControl` and `StreamingList`                                                                                                                                                                                            |
+| Something a newer OAK adds   | `<CapabilityGate id="..." size="tab \| section \| control">` (see `ak-studio-kernel-capability`)                                                                                                                            |
+| The commands a job ran       | Nothing to build: `JobProgress` has "Show commands", which opens the Commands view filtered to the job                                                                                                                         |
 | Nothing yet                  | `StateMessage` or `EmptyState`: what the place is for and the first action                                                                                                                                                      |
 
 - **Head a screen** with a `div` holding an `h2` and one sentence, as `AboutScreen` does; never a `<header>`. A
@@ -224,7 +238,7 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
   newest whatever its state, oldest first, read from the job store, so a job started from the palette or
   reattached after a reload shows too. Never keep the id `start` answered. `DemoJobSection` in `AboutScreen.tsx`
   uses it.
-- **Input bounds stay in the contract.** In P1b a screen does not mirror the input schema's bounds (no `maxLength`
+- **Input bounds stay in the contract.** A screen does not mirror the input schema's bounds (no `maxLength`
   on a `Textarea`, though it accepts React Aria's): the contract and the kernel are the authority, and an input
   over a bound is refused with `bridge.invalidInput`, shown with `ErrorView`. A later phase may add field limits
   through its design gate.
@@ -241,10 +255,15 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
   depend on Storybook): each story renders the screen inside `MockApp` (`apps/renderer/src/test/MockApp.tsx`) with a
   `FakeClock` from a loader (`FakeClock` is imported from `shared/bridge/mockTransport` in a story), one story per
   state, and a `play` that reaches the state. Copy the structure of
-  `apps/renderer/src/features/about/screens/AboutScreen.stories.tsx`, with its `Loaded` and `Play` types: the
-  renderer has no Storybook types, so `Play` types by hand the parts of the play context a story uses
-  (`loaded.clock`, `canvas.findByRole`, `canvas.findByText`, `userEvent.click`, `userEvent.type`); add a member
-  there when a story needs another, and write `play: async ({ canvas }: Play) => ...`.
+  `apps/renderer/src/features/commands/components/CommandsPanel.stories.tsx`: its `Loaded` type
+  (`{ loaded: { clock: FakeClock } }`), a loader making `new FakeClock(STORY_START)`, and `StoryPlay` from
+  `apps/renderer/src/test/stories.ts` (with `STORY_START`, the time every story's clock starts at, and `waitUntil`
+  for what shows outside the canvas, a modal). The renderer has no Storybook types, so `StoryPlay` types by hand the
+  parts of the play context the stories use (`canvas.findByRole`, `canvas.findByText`, `userEvent.click`); add a
+  member there when a story needs another (`userEvent.type`), and write
+  `play: async ({ canvas, loaded }: StoryPlay & Loaded) => ...`. A screen that needs the app's own layout keeps its
+  stories where that layout is: Welcome's are `apps/renderer/src/app/Welcome.stories.tsx` (in the bare layout),
+  listed under `coveredBy` in `tools/story-requirements.json`.
 - **The generated stubs are replaced, not extended**: the screen's `Default` story (`export const Default = {}`)
   gives way to the stories of the screen's real states, and the generated manifest test (it renders the screen bare)
   is rewritten once the screen reads data: render it inside `MockApp`, as
@@ -260,8 +279,9 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
     `AboutScreen.test.tsx` does. Stories run in a real browser and can find the rows.
 - **Service tests**: every operation through a real registry, including each error code it lists.
 - **End-to-end** (when the screen ships): steps shared by `tests/e2e/browser.spec.ts` (the mock in Chromium) and
-  `tests/e2e/electron.spec.ts` (the built app), in a steps file like `tests/e2e/aboutSteps.ts`. The steps use the
-  app's words, not imports from the renderer.
+  `tests/e2e/electron.spec.ts` (the built app), in a steps file like `tests/e2e/projectSteps.ts`. A shell screen's
+  test opens a project first (`openFixtureProject`). The steps use the app's words, not imports from the renderer.
+  Which suite proves what, the stub tools and fixtures: `ak-studio-testing`.
 
 ## 6. Before committing
 
@@ -282,25 +302,31 @@ pnpm test:e2e                             # when a screen or app code changed
 `.logs/<worktree>-<suite>.log` (the folder is there already; git ignores the logs; a name unique to your run),
 ending with an exit line to wait on: `( pnpm test; echo "exit code $?" ) > .logs/<worktree>-test.log 2>&1 &`.
 `pnpm test` takes 45 seconds to 2 minutes on a quiet machine and 3 to 5 minutes while other runs share it. The
-wait loop, every suite's times (quiet and loaded) and the fewer-workers commands
-(`pnpm test:storybook --maxWorkers=2`) are in "Running the long suites" in `ak-studio-ui`. A single renderer test
-(the Shell tests most often) that times out under load: rerun it alone
-(`pnpm --filter @ak-studio/renderer exec vitest run <file>`) before concluding anything.
+wait loop, every suite's times (quiet and loaded), the fewer-workers commands (`pnpm test:storybook --maxWorkers=2`)
+and the known flakes are in "Running under load" in `ak-studio-testing`. A single renderer test (the Shell tests
+most often) that times out under load: rerun it alone (`pnpm --filter @ak-studio/renderer exec vitest run <file>`)
+before concluding anything.
 
 A PR is one slice: one operation, one component or one screen state, with its stories and tests.
 
-## The worked example: About
+## The worked examples
 
-About (`apps/renderer/src/features/about/`, `packages/runtime/src/about/`, `packages/contract/src/about.ts`) was made
-with these generators and has one of each shape. It is throwaway: read it, do not import from it.
+P2's first real features were made with these generators, and their shared domains hold one of most shapes. Read
+them; import nothing from another feature. About (`apps/renderer/src/features/about/`, `packages/runtime/src/about/`,
+`packages/contract/src/about.ts`) is throwaway: it stays only for the two shapes P2 has no real example of, each
+until the phase that replaces it, and is deleted in P8.
 
-| Shape                   | Contract                                               | Service                                                          | Hook                           | On screen                                                               |
-| ----------------------- | ------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------- |
-| query                   | `about.info`, `about.note`                             | `info()`, `note()`                                               | `useAboutInfo`, `useAboutNote` | `InfoSection`: data, `Skeleton`, `ErrorView`                            |
-| command with a revision | `about.setNote` (`baseRevision`, `file.changedOnDisk`) | `setNote()`: Web Crypto digest, compare, write, `domain.changed` | `useAboutSetNote`              | `NoteSection`: `useWorkingCopy`, `ChangedOnDisk`, `UnsavedChangesGuard` |
-| job                     | `about.demoJob`                                        | `demoJob(ctx)`: steps, output, `ctx.confirm`, `ctx.cancel()`     | `useAboutDemoJob`              | `DemoJobSection`: `JobProgressList`, `StreamingList`                    |
-| session                 | `about.ticker` (`sessionKinds`)                        | `startTicker(args, ctx)`                                         | `useAboutTicker` (by hand)     | `TickerSection`: `SessionControl`, `StreamingList`                      |
-| app commands            |                                                        |                                                                  |                                | `about.show`, `about.runDemoJob` in `manifest.ts`                       |
+| Shape                   | Contract                                                 | Service                                                                                                   | Hook                                                                                       | On screen                                                                                     | Until        |
+| ----------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------ |
+| query                   | `project.recent`, `toolchain.status`                     | `ProjectService.recent()`, `ToolchainService.status()`                                                    | `useProjectRecent`, `useToolchainStatus` (in `shared/project/api/`, `shared/toolchain/api/`) | `RecentList` and `ToolchainSection` on Welcome: data, pending, `ErrorView`                    | kept         |
+| command                 | `project.close`, `commands.stop`                         | `ProjectService.close()` (asks `confirmClose` first), `CommandsService.stop()` (cancels the owning job)    | `useProjectClose`; `commands.stop` has none: `CommandsPanel` sends it with `requestStudio`  | `shell.closeProject` (`closeCurrentProject`); "Stop" in `CommandsPanel`                       | kept         |
+| job                     | `toolchain.detect`, `project.open`                       | `ToolchainService.detect(input, ctx)`: `ctx.run`, `askBeforeStopping: false`; `ProjectService.open(input, ctx)`: steps, `ctx.commit()` | `useToolchainDetect`, `useProjectOpen` (Welcome starts both with `startJob`)               | `ToolchainSection` and `WelcomeScreen`: `JobProgress` inline                                  | kept         |
+| shared domain           | `packages/contract/src/project.ts` (`project.*`)         | `ProjectService` (`packages/runtime/src/project/`)                                                        | `apps/renderer/src/shared/project/api/`, `projectKeys`                                     | read by Welcome, the status bar and `Root`; jobs owned with `--owner welcome`                 | kept         |
+| command with a revision | `about.setNote` (`baseRevision`, `file.changedOnDisk`)   | `setNote()`: Web Crypto digest, compare, write, `domain.changed`                                          | `useAboutSetNote`                                                                          | `NoteSection`: `useWorkingCopy`, `ChangedOnDisk`, `UnsavedChangesGuard`                        | P4 replaces  |
+| session                 | `about.ticker` (`sessionKinds`)                          | `startTicker(args, ctx)`                                                                                  | `useAboutTicker` (by hand)                                                                 | `TickerSection`: `SessionControl`, `StreamingList`                                            | P8 replaces  |
+| a job that asks         | `about.demoJob`                                          | `demoJob(ctx)`: `ctx.confirm`, `ctx.cancel()`                                                             | `useAboutDemoJob`                                                                          | `DemoJobSection`: `JobProgressList`, `StreamingList`                                          | P8 replaces  |
+| app commands            |                                                          |                                                                                                           |                                                                                            | `shell.closeProject`, `shell.showCommands` in `apps/renderer/src/app/shell/manifest.ts`        | kept         |
+| bare route, slots       |                                                          |                                                                                                           |                                                                                            | `welcomeFeature` (`/welcome`, `layout: "bare"`); `statusFeature` and `commandsFeature` (slots) | kept         |
 
 ## When a generator refuses
 
@@ -346,6 +372,9 @@ Other refusals:
 - Reading `job.input` (there is none): check the result.
 - Extending the generated `Default` story or bare manifest test instead of replacing them.
 - Importing another feature, or anything from `about/`.
+- Putting a hook for data several features read in one feature's `api/` instead of a shared domain (`--shared`).
+- Editing the shell for a feature's place instead of filling a slot, or putting a `CapabilityGate` on a bare
+  (no-project) screen.
 - Adding a tab without the design gate.
 - Forgetting `show` for a feature that owns jobs, or `InterruptedJobs` on its screen.
 - Rendering a screen that reads data in a test or story without `MockApp`.

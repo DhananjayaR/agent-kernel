@@ -86,7 +86,8 @@ Then route from the PR's changed file paths to the specialized skills. Take the 
 | `pipeline/transport/`: queue transports, transport factory | `ak-dev-new-queue-transport` |
 | `docs/`, `README.md`, `ak-py/README.md`, deployment/example READMEs (repo root) | `ak-dev-sync-docs-from-branch`: use its docs-surface map to check the right surfaces were updated, including the React landing and features pages (the landing page's inventories live under `docs/src/components/HomeSections/` (`integrations.data.tsx`, `index.tsx`, `Deployment.tsx`, `Announcement.tsx`) and in `ArchitectureOverview/data.tsx`; the features page's inventories live in `docs/src/pages/features.tsx`) when the change alters the inventory of frameworks, integrations, providers, transports, deployment targets, or headline capabilities |
 | `.agents/skills/` or `ak-py/src/agentkernel/skills/` (user skills) | `ak-dev-sync-skills-from-branch` — use its conventions to judge skill content and placement |
-| `ak-studio/**` (OAK Studio, the Electron app) | `ak-studio-architecture`, `ak-studio-ui` and `ak-studio-new-feature`: read `ak-studio/.agents/skills/<name>/SKILL.md` directly (a session started at the repository root does not register them as skills), then dimension 7 below. For a Studio-only PR they replace `ak-dev-architecture` and `ak-dev-testing-conventions` as the rubric (those cover the Python core); keep `ak-dev-code-quality` for commits and PR conventions only |
+| `ak-studio/**` (OAK Studio, the Electron app) | `ak-studio-architecture`, `ak-studio-ui` and `ak-studio-new-feature`, plus `ak-studio-testing` for tests, `ak-studio-kernel-capability` for the catalog or a gate and `ak-studio-design-gate` for a screen: read `ak-studio/.agents/skills/<name>/SKILL.md` directly (a session started at the repository root does not register them as skills), then dimension 7 below. For a Studio-only PR they replace `ak-dev-architecture` and `ak-dev-testing-conventions` as the rubric (those cover the Python core); keep `ak-dev-code-quality` for commits and PR conventions only |
+| `ak-py/src/agentkernel/framework/`, `ak-py/src/agentkernel/core/config.py` (`AKConfig`), `ak-deployment/` | Also `ak-studio-kernel-capability`: a new framework folder, top-level `AKConfig` section or deploy target needs its catalog entry in the same PR (dimension 7) |
 
 A PR can match several rows — load every matching skill. If the PR touches one of these areas only incidentally (e.g. a mechanical rename brushing `trace/`), a skim of the skill's checklist is enough; when the PR *adds or substantially modifies* that kind of component, walk the guide's checklist step by step and flag every step the PR skipped (missing factory registration, missing config section, missing optional-dependency extra, missing exports, missing tests, missing example).
 
@@ -188,7 +189,7 @@ Walk the requirements checklist extracted in Step 3 — from the spec documents 
 
 ### 7. Studio (`ak-studio/`)
 
-When the PR touches `ak-studio/`, review it against the three Studio skills (loaded in Step 2). The skills are the
+When the PR touches `ak-studio/`, review it against the Studio skills (loaded in Step 2). The skills are the
 maintained source; `architecture.md` and sections 1 and 2 of `conventions-and-skills.md` under
 `docs/specs/950-agent-kernel-studio-phase-1/implementation/` are frozen records. Check:
 
@@ -233,6 +234,15 @@ maintained source; `architecture.md` and sections 1 and 2 of `conventions-and-sk
   once, renderer to main, and is never logged; nothing reads or stores Claude Code's credentials.
 - **Pinned dependencies.** Every new package is pinned exactly and recorded in the P0 decision record
   (`P0-technology-selection.md`).
+- **The kernel catalog.** A PR that adds a framework folder under `ak-py/src/agentkernel/framework/`, a top-level
+  `AKConfig` section in `ak-py/src/agentkernel/core/config.py` or a deploy target under `ak-deployment/` adds its
+  entry to `ak-studio/packages/kernel-catalog/src/entries.ts` in the same PR, even when it touches nothing else in
+  `ak-studio/`: the drift test (`drift.test.ts`) fails otherwise. Its `since` cites `CHANGELOG.md` or a release tag;
+  an unreleased one is a stopgap listed in `UNRELEASED`. A removal sets `until` (and `replacedBy` where there is a
+  replacement) and keeps the entry. A version bump of ak-py updates `KNOWN_UP_TO`. See `ak-studio-kernel-capability`.
+- **Processes and versions.** A process is started only through `CommandRunner` (`node:child_process` only in the
+  desktop's launcher); a version check is a `capability` on the operation or a `CapabilityGate`, never written in a
+  feature.
 
 ## Step 5: Verify Findings
 

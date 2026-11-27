@@ -3,11 +3,12 @@ name: ak-studio-ui
 description: >
   The user interface rules of Open Agent Kernel Studio (OAK Studio, `ak-studio/`): the ground rules (one component
   per meaning, visual, copy and behaviour rules), the UX pattern catalogue with the Storybook file that shows each
-  built pattern and the connected wrapper a feature uses, and how to add or change a component in
-  `ak-studio/packages/ui` (the shadcn CLI and MCP server, role tokens, stories with their required names, axe in
-  both themes, visual baselines, the check-classes rules, `mono-literal`). Use this skill before building or
-  changing any screen, component or copy in `ak-studio/`, and when check-stories, check-classes, check-palette, a
-  Storybook play function, axe or a visual comparison fails.
+  built pattern and the connected wrapper a feature uses (P2 added the version gate's control size and unknown
+  state, the Commands view, the toolchain and recent-project rows, the version item and the text link), and how to
+  add or change a component in `ak-studio/packages/ui` (the shadcn CLI and MCP server, role tokens, stories with
+  their required names, axe in both themes, visual baselines, the check-classes rules, `mono-literal`). Use this
+  skill before building or changing any screen, component or copy in `ak-studio/`, and when check-stories,
+  check-classes, check-palette, a Storybook play function, axe or a visual comparison fails.
 license: Apache-2.0
 metadata:
   author: yaalalabs
@@ -23,7 +24,9 @@ the code that follows it. A screen that needs a pattern not listed here adds it 
 (`docs/specs/950-agent-kernel-studio-phase-1/implementation/design-process.md`) first.
 
 Paths are relative to `ak-studio/`; commands run from `ak-studio/`. Related skills: `ak-studio-architecture`
-(where data comes from) and `ak-studio-new-feature` (building a feature's screen).
+(where data comes from), `ak-studio-new-feature` (building a feature's screen), `ak-studio-design-gate` (a screen's
+gate, before it is built), `ak-studio-testing` (running the suites, under load) and `ak-studio-kernel-capability`
+(gating on the project's OAK version).
 
 ## 1. Ground rules
 
@@ -37,6 +40,9 @@ Paths are relative to `ak-studio/`; commands run from `ak-studio/`. Related skil
 | A command the app ran                                                 | `CommandRow`                                                              | A code block                           | Yes                                   |
 | Something made or offered by the coding agent                         | The AI style: Button's `ai` variant, `BuildWithAIButton`; `AIBadge`       | The AI colour on anything else         | Button variant yes; `AIBadge` no (P6) |
 | A feature the project's version lacks                                 | `CapabilityGate` (`apps/renderer/src/shared/patterns/CapabilityGate.tsx`) | A disabled control with no reason      | Yes                                   |
+| A tool on this computer, and whether it is found                      | `ToolchainRow` in a `ToolchainCard`                                       | A list of names with coloured words    | Yes                                   |
+| A project in the recent list                                          | `RecentProjectRow`                                                        | A plain link or a table row            | Yes                                   |
+| A link that opens a page outside the app                              | `TextLink` (link semantics, external-link icon; the app opens the page)   | A button styled as a link, an `href`   | Yes                                   |
 | Anything that needs an explicit yes                                   | The approval pattern (`ctx.confirm` in the job, shown by `JobProgress`)   | A plain confirm dialog                 | Yes                                   |
 | A long operation                                                      | The job pattern (`JobProgress`)                                           | A spinner with no label                | Yes                                   |
 
@@ -129,7 +135,9 @@ An unbuilt component is added through the design gate in the phase that first ne
   app shows `ChangedOnDisk`.
 - **Motion:** 150 ms for hover and focus, 250 ms for panels, nothing ambient except progress; honour reduced motion
   (`motion-reduce:`).
-- **Layout** holds at 1100 px wide; nothing scrolls the page sideways.
+- **Layout** holds at 1100 px wide and still works at the window's minimum, 1000 px (`MIN_SIZE` in
+  `apps/desktop/src/main/window.ts`); nothing scrolls the page sideways. A shell-sized story is checked at 1440,
+  1100 and 1000 px (the status bar drops items in a fixed order as it narrows: `status-bar.stories.tsx`).
 
 ## 2. The pattern catalogue
 
@@ -150,21 +158,31 @@ Every screen is assembled from these. A feature uses the **connected wrapper** i
 | Background job notice | A job finishes or needs an answer while the user is elsewhere: a tab badge and a toast with "Show"      | Bound by the shell (`useBackgroundJobNotice`); a feature lists its kinds in the manifest's `jobs` and names `show` | `background-job-notice.stories.tsx`                                                      | Yes                       |
 | Streaming list        | Logs, command output, agent events: follows the end, "Jump to latest", bounded, copy and clear          | `StreamingList`                                                                                                    | `streaming-list.stories.tsx`                                                             | Yes                       |
 | Command row           | A command the app ran                                                                                   | `CommandRow` (from `@ak-studio/ui`)                                                                                | `command-row.stories.tsx`                                                                | Yes                       |
-| Commands view         | Every command the app ran: master and detail, one output, "Stop" for the owning job, a job filter chip  | The commands feature's connected view (P2 Task 14); `Modal size="xl"` on Welcome                                   | `commands-view.stories.tsx`, `CommandsPanel.stories.tsx` (connected)                     | Yes                       |
+| Commands view         | Every command the app ran: master and detail, one output, "Stop" for the owning job, a job filter chip  | `CommandsPanel` (the commands feature), through the shell's `commandsPanel` slot: the bottom panel's Commands tab, and on Welcome a `Modal size="xl"`. A feature opens it with `runCommand("shell.showCommands", { jobId })` (`JobProgress`'s "Show commands" does) | `commands-view.stories.tsx`, `CommandsPanel.stories.tsx` (connected)                     | Yes                       |
+| Toolchain check       | The tools a person needs, in three tiers; red only for a missing required tool; an install link only where action is needed | Welcome's `ToolchainSection` (over `toolchain.status` and `toolchain.detect`)                                       | `toolchain-row.stories.tsx`                                                              | Yes                       |
+| Recent projects       | A project opened before: name, OAK version as text, last opened, path, frameworks; "Folder not found" in place | Welcome's `RecentList`                                                                                              | `recent-project-row.stories.tsx`                                                         | Yes                       |
+| Version item          | The project's OAK version in the status bar, pressable, with its popover; off states with an icon and a word | The status feature's `StatusBarSlot` (the `statusBar` slot)                                                         | `version-item.stories.tsx`, `StatusBarSlot.stories.tsx`                                  | Yes                       |
+| Shell banner          | Something true of the whole project, under the top bar (below the floor: read-only, the upgrade command) | `InlineBanner`, in the `shellBanner` slot (the status feature's `BelowFloorBanner`)                                 | `BelowFloorBanner.stories.tsx`                                                           | Yes                       |
 | Changed on disk       | A file the view shows changed outside the app: a non-blocking banner; Keep mine, Take theirs, Compare   | `ChangedOnDisk`                                                                                                    | `changed-on-disk-banner.stories.tsx`                                                     | Yes                       |
 | Unsaved changes guard | Leaving, closing or quitting with a working copy: names what is unsaved; save, discard or stay          | `UnsavedChangesGuard` (one dialog for every unsaved view)                                                          | `unsaved-changes-dialog.stories.tsx`                                                     | Yes                       |
 | Undo and redo         | Edits on the canvas and in forms                                                                        |                                                                                                                    |                                                                                          | No (P5)                   |
-| Version gate          | A feature the project's version lacks: the version that adds it and the upgrade command                 | `CapabilityGate`                                                                                                   | `version-notice.stories.tsx`                                                             | Yes                       |
+| Version gate          | A feature the project's version lacks, or a project whose version is not known: the version that adds it and the upgrade command, shown and never run | `CapabilityGate` at `size="tab"` (the tab's content), `"section"` (a banner, the fields read-only) or `"control"` (the control keeps its place and label with a "Needs {since}" tag; pressing it opens a popover with the words, the command and the docs link, and does nothing else); `CapabilityTag` for a section list | `version-notice.stories.tsx` (each size, removed and unknown), `CapabilityGate.stories.tsx` | Yes                       |
 | Empty state           | A view with nothing in it yet: what it is for, plus the first action                                    | `StateMessage`, `EmptyState` (from `@ak-studio/ui`)                                                                | `state-message.stories.tsx` (`Empty`), `empty-state.stories.tsx`                         | Yes                       |
 | Cannot read           | A file cannot be parsed: names the file and line, shows partial results                                 | `ErrorView` with an error that has `file` and `line`                                                               | `state-message.stories.tsx` (`CannotRead`, `CannotReadPartial`)                          | Yes                       |
 | Error                 | Any `StudioError`, placed by its code                                                                   | `ErrorView` (`apps/renderer/src/shared/patterns/ErrorView.tsx`)                                                    | `state-message.stories.tsx` (`ErrorState`, `ErrorPartial`), `toast.stories.tsx`          | Yes                       |
-| Interrupted job       | A job an earlier run left unfinished                                                                    | `InterruptedJobs` with the feature's job kinds                                                                     |                                                                                          | Yes (no story of its own) |
+| Interrupted job       | A job an earlier run left unfinished                                                                    | `InterruptedJobs` with the feature's job kinds                                                                     | `apps/renderer/src/shared/patterns/InterruptedJobs.stories.tsx`                          | Yes                       |
 | Pending change review | Changes made by the coding agent: a diff per file, accept or revert per turn                            |                                                                                                                    |                                                                                          | No (P6)                   |
 | Feedback placement    | Reporting a result: inline for a field, a banner for a view, a toast only for background work           | `ErrorView`'s `placement`; `InlineBanner`                                                                          | `inline-banner.stories.tsx`, `toast.stories.tsx`                                         | Yes                       |
 
-The About screen (`apps/renderer/src/features/about/screens/AboutScreen.tsx`, stories in
-`AboutScreen.stories.tsx`) uses most of these together: read it to see the wrappers wired to real hooks. It is
-throwaway: read it, do not import from it.
+The connected wrappers have stories of their own beside them in `apps/renderer/src/shared/patterns/`
+(`JobProgress.stories.tsx`, `StreamingList.stories.tsx`, `ErrorView.stories.tsx`, ...), on the mock. To see them
+wired to real hooks: Welcome (`apps/renderer/src/features/welcome/`, stories in `apps/renderer/src/app/Welcome.stories.tsx`),
+the status bar (`apps/renderer/src/features/status/`) and the Commands panel (`apps/renderer/src/features/commands/`).
+The About screen (`apps/renderer/src/features/about/screens/AboutScreen.tsx`) still shows the session, the working
+copy and the approval together; it is throwaway (deleted in P8): read it, do not import from it.
+
+**Dialog sizes.** `Modal` is M (480 px) by default, or `size="xl"` (1080 px) for a master and detail view (the
+Commands view on Welcome); every size stays inside the window less the scrim's margin.
 
 ## 3. Adding or changing a component in `packages/ui`
 
@@ -271,40 +289,14 @@ do not run that; run the pinned command above instead. It holds no credentials.
 - A new story has no baseline: run `pnpm test:visual --update-snapshots=missing`, look at each new image, and
   commit them. After an intended change to an existing story: `pnpm test:visual --update-snapshots`, then review
   every changed image before committing. Never commit a baseline you have not looked at.
-- **Running the long suites.** Run them in the background with output to `.logs/` (committed empty: git ignores
-  everything in it but its `.gitkeep`), named for your run so parallel runs never share a file. End the command
-  with an exit line and wait for that line: `pnpm test` runs several vitest runs, each with its own `Test Files`
-  summary, so the first summary is not the end, and a run that crashes prints none.
-
-  ```bash
-  ( pnpm test:storybook; echo "exit code $?" ) > .logs/<worktree>-storybook.log 2>&1 &
-  until grep -q '^exit code ' .logs/<worktree>-storybook.log; do sleep 15; done
-  tail -n 25 .logs/<worktree>-storybook.log
-  ```
-
-  Then read the summary: vitest's `Test Files  1 failed | 105 passed (106)` and `Tests  ...` (the last pair is the
-  last run's), Playwright's `120 passed (5.2m)` with any `failed` count above it, and `exit code 0`.
-
-  | Command                          | Quiet (12 cores, nothing else running) | Loaded (other runs share the machine) |
-  | -------------------------------- | -------------------------------------- | ------------------------------------- |
-  | `pnpm lint`, `pnpm typecheck`    | 5 to 30 seconds each                   | up to 1.5 minutes each                |
-  | `pnpm test`                      | 45 seconds to 2 minutes                | 3 to 5 minutes                        |
-  | `pnpm test:storybook`            | 1 to 2 minutes (`--maxWorkers=2` too)  | 3 to 5 minutes                        |
-  | `pnpm build-storybook`           | under 10 seconds                       | under 30 seconds                      |
-  | `pnpm test:visual:run`           | 5 to 6 minutes                         | 10 to 15 minutes                      |
-
-  The loaded times are about two to three times the quiet ones; `pnpm test` has taken over 3 minutes.
-
-  `pnpm test:visual` rebuilds Storybook and then runs `pnpm test:visual:run`, which reuses the last build: after
+- **Running the long suites** (in the background with output to `.logs/`, waiting for the exit line, how long each
+  takes quiet and loaded, fewer workers, a single story or test alone, and telling a flake from a failure): "Running
+  under load" in `ak-studio-testing`.
+- `pnpm test:visual` rebuilds Storybook and then runs `pnpm test:visual:run`, which reuses the last build: after
   changing only a story's code, rebuild (`pnpm build-storybook`) before `test:visual:run`. A subset runs with
-  `-g`: `pnpm test:visual:run -g "screens-about|patterns-command-row"`.
-- **When many tests time out at once**, the machine is usually overloaded: check `uptime` (a load average
-  well above the core count, `nproc`) and rerun with fewer workers. From `ak-studio/`, arguments after a script
-  name reach vitest or Playwright (no `--`): `pnpm test:storybook --maxWorkers=2`, `pnpm test:visual --workers=2`
-  or `pnpm test:visual:run --workers=2`. A single story file: `pnpm test:storybook src/components/<name>.stories.tsx`
-  (the path from `packages/ui`). A single story, screenshot or renderer test (the Shell tests most often) that
-  times out or fails once: rerun it alone (`pnpm test:visual:run -g <story id>`, for example
-  `-g patterns-streaming-list--following`) before concluding anything.
+  `-g`: `pnpm test:visual:run -g "screens-about|patterns-command-row"`; a single screenshot,
+  `-g patterns-streaming-list--following`. A single story file in Storybook:
+  `pnpm test:storybook src/components/<name>.stories.tsx` (the path from `packages/ui`).
 - **"No other baseline changed"** is checked with `git status`: after a run with `--update-snapshots`, the only
   modified or new files under `tests/visual/__screenshots__/` are the stories you meant to change.
 

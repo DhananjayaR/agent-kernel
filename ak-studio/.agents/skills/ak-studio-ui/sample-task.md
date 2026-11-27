@@ -1,7 +1,7 @@
 # Sample task: a small presentational component with its stories
 
-Start from branch `feature/950-agent-kernel-studio-phase-1` (fast-forward your worktree to it if it was made from
-another branch).
+Start from the phase branch you were given (fast-forward your worktree to it first, if it was made from another
+branch).
 
 This task tests the `ak-studio-ui` skill. Run it in a scratch branch or worktree, from `ak-studio/`, using only the
 skill. No network is needed: the component is made with the generator, not from shadcn.

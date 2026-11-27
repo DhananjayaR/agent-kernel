@@ -1,0 +1,189 @@
+---
+name: ak-studio-testing
+description: >
+  How Open Agent Kernel Studio (OAK Studio, `ak-studio/`) is tested: which suite proves what (unit tests per
+  member, Storybook with axe, visual baselines, end to end in the browser and in Electron, and the scripts outside
+  them), service tests through a real registry with `serve()` and the fakes (FakeProcessLauncher, FakeWatcher,
+  FakeClock, FakeProjectFs, InMemoryRecentStore), hook and screen tests on the mock transport (connectMock, MockApp,
+  the mock's `project`, `launcherScript`, `recentProjects` and `closeAnswer` options), end-to-end tests with the
+  fixture projects, stub tools and stub interpreters under an isolated PATH and HOME, and running the long suites
+  under load (logs in `.logs/`, fewer workers, the known flakes, and how to tell a flake from a failure). Use this
+  skill when writing or fixing any Studio test, choosing where a test belongs, or when a suite fails or times out.
+license: Apache-2.0
+metadata:
+  author: yaalalabs
+  category: developer
+---
+
+# Testing OAK Studio
+
+Paths are relative to `ak-studio/`; commands run from `ak-studio/`. Related skills: `ak-studio-architecture`
+("Testing a service": the generated `serve()` and moving its clock), `ak-studio-new-feature` (the generated tests to
+update, and the stories and screen tests a feature ships with), `ak-studio-ui` (stories, axe and visual baselines in
+detail) and `ak-studio-kernel-capability` (testing a gated operation and a gated view).
+
+## Which suite proves what
+
+| Command               | What it runs                                                                                                                                                                     | It proves                                                                                                |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `pnpm lint`           | Biome, check-classes, check-palette, check-stories, compile-schemas, depcruise and their self-tests                                                                              | The static rules: boundaries, the child_process rule, tokens, every component has its stories             |
+| `pnpm typecheck`      | `tsc -b` over every member                                                                                                                                                       | Types, including the contract's handler and hook types and the error presentation map                     |
+| `pnpm test`           | Each member's vitest run (`packages/contract`, `packages/runtime`, `packages/kernel-catalog`, `packages/ui`'s unit project, `apps/renderer`, `apps/desktop`), the tools' tests and the generator test | Contract rules; every service through a real registry on the fakes; the catalog and the drift test; hooks and screens on the mock (happy-dom); the main process (quit rule, close gate, the Node ports on real temporary folders and real processes) |
+| `pnpm test:storybook` | Every story in headless Chromium, dark and light, with axe and the icon-size check                                                                                               | Each state renders, its `play` reaches it, and it is accessible as far as axe can tell                    |
+| `pnpm test:visual`    | Builds Storybook, then photographs every story against `tests/visual/__screenshots__/linux/`                                                                                     | Nothing changed that nobody meant to change                                                               |
+| `pnpm test:e2e`       | `build:e2e`, then Playwright's two projects: `browser` (the renderer on the mock in Chromium, `tests/e2e/browser.spec.ts`) and `electron` (the built app, `tests/e2e/electron.spec.ts`) | The app as a person uses it: real main process, IPC, native dialogs (stubbed), processes (stub tools), quit and close |
+
+Outside these: `pnpm check-kernel-probe` runs the real version probe against `ak-py/.venv` when it exists (the stub
+interpreters' check; not in lint); `pnpm test:packaged` starts the packaged app (after `pnpm package`);
+`pnpm check-skill-refs` checks that the skills name only real paths and identifiers.
+
+**Where a test goes.** Logic in a service: a service test. What a hook sends and how a screen shows each state: a
+hook or screen test on the mock, and a story per state. A real file system, process or timer: the desktop's tests of
+its Node port (`apps/desktop/src/main/infra/`). A path through the app that crosses main and the renderer, or needs a
+real process tree or a native dialog: end to end, in Electron. A behaviour both sides share is proved on both:
+`apps/desktop/src/main/infra/projectFsContract.test.ts` runs the same cases against `FakeProjectFs` and
+`NodeProjectFs`, so a service tested on the fake behaves the same on a real folder.
+
+## Service tests
+
+The generated `<Feature>Service.test.ts` has a `serve()` helper: a started `ServiceRegistry` serving the feature's
+operations and the shared job, session and stream operations, over real core services. How to call an operation,
+spy on a domain event, run a job with `runUntil` and `stepOnce`, cancel it and read its output is in "Testing a
+service" in `ak-studio-architecture`. Extend `serve()` (return what a test needs) rather than writing a second
+helper. The fakes (`packages/runtime/src/ports/fakes.ts`, exported by `@ak-studio/runtime`):
+
+| Fake                    | Use                                                                                                                                                                                                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FakeProcessLauncher`   | Starts nothing. Built with a script, `(request) => FakeLaunchScript`: `{ output: [["stdout", "uv 0.8.4"]], exitCode, executablePath }`, `{ notFound: true }` for a missing program, `{ hang: true }` for one that runs until stopped. Every request is kept in `launcher.calls`. It honours the signal as a real process does. `ToolchainService.test.ts` scripts a whole machine with a table (`world`) |
+| `FakeClock`             | Moves only on `advance(ms)`; `sleeping` counts the sleeps waiting. Every wait in a service goes through `clock.sleep(ms, signal)`. Do not combine it with `vi.useFakeTimers()` (`advance` waits on a real `setTimeout(0)`)                                               |
+| `FakeWatcher`           | Reports only what a test announces: `watcher.change(root, ["pyproject.toml"])`; `watching(root)` says whether a project's watch is on                                                                                                                                  |
+| `FakeProjectFs`         | A folder in memory: `new FakeProjectFs(root, files)`, then `setFile`, `deleteFile`, `setUnreadable(path)`, `setMissing()` and `snapshot()`. Its revisions are not SHA-256: take them from its own `read`                                                                |
+| `InMemoryRecentStore`   | The recent list; pass one store's `data` to a new one to model a restart                                                                                                                                                                                              |
+| `InMemoryJobRecordStore`| Crash records in memory                                                                                                                                                                                                                                               |
+
+- A job's commands: script the launcher before starting the job; assert on `launcher.calls` (program, arguments,
+  folder) and on the recorded commands (`commandRunner.list()`), not on how the service built them.
+- A project: open its scope by hand (`scopes.open(id, { root, fs: new FakeProjectFs(root, files) })`) unless the
+  test is about opening; `ProjectService.test.ts` drives `project.open` itself with a version resolver it supplies.
+- Every error code an operation lists: one test each, matching the whole answer (`toEqual({ ok: false, error: ... })`).
+- Runtime tests never touch the disk or start a process: that is what the fakes are for, and the boundary rules
+  refuse a Node import in `packages/runtime`.
+
+## Hook and screen tests on the mock
+
+The renderer's tests run on the mock transport: the same `createCore` registry the app runs, over the fakes, so a
+hook or screen test goes through the real services.
+
+- `connectMock(options)` (`apps/renderer/src/test/connectedMock.tsx`) answers `{ backend, wrapper, dispose }`:
+  render a hook with `{ wrapper }`; dispose it in `afterEach`. `MockApp` (`apps/renderer/src/test/MockApp.tsx`) is the
+  same for a screen, inside a router, with the patterns' clock set to the mock's.
+- Both start with `support-triage` open (`TEST_START_PROJECT`), opened by the real `project.open` job before the first
+  answer, so a shell screen sees a project. `project: null` starts at Welcome; `"older-minor"` (OAK 0.9.3, below the
+  floor) and `"no-environment"` (a constraint only) stage the other version states.
+- The other options (`MockTransportOptions` in `apps/renderer/src/shared/bridge/mockTransport.ts`):
+
+  | Option           | Use                                                                                                                                                   |
+  | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `clock`          | A `FakeClock` (import it from `shared/bridge/mockTransport`): steps and ticks run only when the test moves it                                          |
+  | `launcherScript` | What the mock's processes do; wrap `defaultMockLauncherScript` to change one tool or the probe and keep the rest (`features/status/testing/scripts.ts`) |
+  | `recentProjects` | The recent list the mock starts with                                                                                                                  |
+  | `closeAnswer`    | The scripted answer to "close this project while jobs run?" (`"close"` by default); change it later with `backend.closePrompt.answer`                 |
+  | `handlers`       | Replace one operation's answer (a refusal, a slow answer) when the real service cannot stage it                                                       |
+  | `latencyMs`      | A delay before every answer, for pending states                                                                                                       |
+
+- The backend holds the fakes to drive: `backend.launcher`, `backend.projectFs(root)` (the same `FakeProjectFs` each
+  time for a root: `setFile` then `backend.watcher.change(root, paths)` to stage an outside edit), `backend.recent`,
+  `backend.openedLinks` (what `app.openExternal` was asked to open) and `backend.closePrompt.asked`.
+- A file a test changes in the fixture: `backend.projectFs(MOCK_PROJECT_ROOT)`, then announce it on the watcher, as
+  the status bar's tests do for `pyproject.toml`.
+- Two patterns need care in happy-dom: `JobProgress` writes its step line twice (visibly and for screen readers), so
+  read the job's region by name; `StreamingList` is virtualised and renders no rows without layout, so assert output
+  through the stream store. Both are in "Stories and tests" in `ak-studio-new-feature`.
+- Before each `clock.advance(ms)`, wait until something sleeps (`clock.sleeping` above 0, or the step on screen).
+
+## End to end
+
+- Steps both projects share live in a steps file (`tests/e2e/projectSteps.ts`, `tests/e2e/aboutSteps.ts`), written
+  in the app's words (labels and roles, never imports from the renderer). A shell screen's test opens a project
+  first: `openFixtureProject(page, "support-triage")` (presses "Open folder") or `openRecentProject`.
+- **The browser project** runs the renderer on the mock: its folder dialog always answers `support-triage`, and it
+  covers only what the default mock can stage. Anything else is proved in Electron.
+- **The Electron project** runs the built app (`pnpm build:e2e`, which keeps main's test hooks) with:
+  - **an isolated PATH and HOME** (P2 ruling 21): `PATH` is `tests/e2e/stubs/bin` only and `HOME` a temporary
+    folder, so no real tool, no `~/.local/bin` and no real `uv python find` can answer. A test that needs a tool
+    missing launches with it left out.
+  - **stub tools** (`tests/e2e/stubs/bin`: `python3.12`, `uv`, `git`), shell scripts that answer their version
+    check (and `git` the branch, as "main") with the same versions as the mock, and refuse anything else;
+  - **fixture copies**: each test opens a temporary copy of a fixture in `fixtures/` (`support-triage`,
+    `older-minor`, `no-environment`, `not-oak`), answered through the stubbed folder dialog (`chooseFixtureFolder`).
+    No fixture holds a `.venv`;
+  - **stub interpreters** (`tests/e2e/stubs/interpreters`): put at `.venv/bin/python` in the copy. `python` answers
+    the version probe with OAK 0.10.2; `python-hang` never answers (Stop); `python-burst` writes 10,000 lines (the
+    frame-time check);
+  - **stubbed native dialogs**: every message box is answered from a queue (`answerDialogs`), and a dialog no test
+    queued fails the test;
+  - **test-only job kinds** (`apps/desktop/src/main/testJobs.ts`), started through main's test hooks, for what no
+    P2 job can stage (a job that survives quit, a project job that asks before stopping). Never in a production or
+    packaged build.
+- Run one project or one test: `pnpm test:e2e --project electron -g "older-minor"`. After a build, rerun without
+  building: `node tools/e2e.mjs --project browser`. On Linux with no display it runs under `xvfb-run -a` by itself.
+
+## Running under load
+
+Run the long suites in the background with output to `.logs/` (committed empty: git ignores everything in it but
+its `.gitkeep`), named for your run so parallel runs never share a file. End the command with an exit line and wait
+for that line: `pnpm test` runs several vitest runs, each with its own `Test Files` summary, so the first summary is
+not the end, and a run that crashes prints none.
+
+```bash
+( pnpm test:storybook; echo "exit code $?" ) > .logs/<worktree>-storybook.log 2>&1 &
+until grep -q '^exit code ' .logs/<worktree>-storybook.log; do sleep 15; done
+tail -n 25 .logs/<worktree>-storybook.log
+```
+
+Then read the summary: vitest's `Test Files  1 failed | 105 passed (106)` and `Tests  ...` (the last pair is the last
+run's), Playwright's `120 passed (5.2m)` with any `failed` count above it, and `exit code 0`.
+
+| Command                       | Quiet (12 cores, nothing else running) | Loaded (other runs share the machine) |
+| ----------------------------- | -------------------------------------- | ------------------------------------- |
+| `pnpm lint`, `pnpm typecheck` | 5 to 30 seconds each                   | up to 1.5 minutes each                |
+| `pnpm test`                   | 45 seconds to 2 minutes                | 3 to 5 minutes                        |
+| `pnpm test:storybook`         | 1 to 2 minutes (`--maxWorkers=2` too)  | 3 to 5 minutes                        |
+| `pnpm build-storybook`        | under 10 seconds                       | under 30 seconds                      |
+| `pnpm test:visual:run`        | 5 to 6 minutes                         | 10 to 15 minutes                      |
+| `pnpm test:e2e`               | about 75 seconds with `--workers=2`, after the build | two to three times that      |
+
+**When many tests time out at once**, the machine is overloaded: check `uptime` (a load average well above the core
+count, `nproc`) and rerun with fewer workers. From `ak-studio/`, arguments after a script name reach vitest or
+Playwright (no `--`): `pnpm test:storybook --maxWorkers=2`, `pnpm test:visual --workers=2`,
+`pnpm test:e2e --workers=2`. A background run left over from earlier work (a forgotten Storybook or e2e run) is a
+common cause: look for it before blaming the tests.
+
+**A flake or a failure.** A test that fails once is rerun alone before anything is concluded: a renderer test with
+`pnpm --filter @ak-studio/renderer exec vitest run <file>`, a story with `pnpm test:storybook <file>` (the path from
+`packages/ui`), a screenshot with `pnpm test:visual:run -g <story id>`, an e2e test with `-g "<title>"`. It is a
+flake when it passes alone and again in a full run, and its failure says nothing about what you changed (a
+timeout, a pixel difference of a percent or so in a story you did not touch). It is a failure when it fails again
+alone, or names what you changed. Never retry until green, and never raise a timeout to make a flake pass. The flakes
+seen so far, each passing alone:
+
+| Where                         | What                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------- |
+| Renderer unit tests           | The Shell tests time out under load                                               |
+| `pnpm test:storybook`         | `unsaved-changes-dialog--saving` (a visibility check), once                       |
+| `pnpm test:visual`            | `patterns-streaming-list--following` in the light theme, about 1% of pixels, under load |
+| `pnpm test:e2e` (Electron)    | A quit test, once; a launch that crashed with "X connection error" under xvfb, once |
+
+Report a flake you see (where, how often, that it passed alone) rather than leaving it out; a new one goes in this
+table.
+
+## Common mistakes
+
+- A test helper beside `serve()` instead of returning more from it.
+- A runtime test that starts a real process or reads the disk.
+- A `FakeClock` moved before the code under test sleeps, or combined with `vi.useFakeTimers()`.
+- A screen test that waits for `StreamingList` rows, or `getByText` on a job's step line.
+- Scripting the mock's launcher from scratch instead of wrapping `defaultMockLauncherScript`.
+- An e2e test that depends on a real tool, the real home folder or a real dialog.
+- Waiting for the first `Test Files` line of `pnpm test` instead of the exit line.
+- Calling a failure a flake without rerunning it alone, or rerunning a whole suite until it passes.

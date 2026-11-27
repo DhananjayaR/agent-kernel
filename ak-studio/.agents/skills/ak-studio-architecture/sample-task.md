@@ -1,11 +1,12 @@
 # Sample task: a query and a command with a revision
 
-Start from branch `feature/950-agent-kernel-studio-phase-1` (fast-forward your worktree to it if it was made from
-another branch).
+Start from the phase branch you were given (fast-forward your worktree to it first, if it was made from another
+branch).
 
 This task tests the `ak-studio-architecture` skill (with `ak-studio-new-feature` for the generator commands). Run it
-in a scratch branch or worktree, from `ak-studio/`, using only the skills. The skills point to the About feature as
-the worked example: read it, but import nothing from it (About is throwaway).
+in a scratch branch or worktree, from `ak-studio/`, using only the skills. The skills point to P2's services for the
+query, command and job shapes and to the About feature for the revisioned write this task copies: read it, but import
+nothing from it (About is throwaway).
 
 ## The task
 

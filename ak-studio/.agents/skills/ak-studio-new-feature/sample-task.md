@@ -1,7 +1,7 @@
 # Sample task: a sample feature with a job
 
-Start from branch `feature/950-agent-kernel-studio-phase-1` (fast-forward your worktree to it if it was made from
-another branch).
+Start from the phase branch you were given (fast-forward your worktree to it first, if it was made from another
+branch).
 
 This task tests the `ak-studio-new-feature` skill (with `ak-studio-architecture` and `ak-studio-ui` where it points
 to them). Run it in a scratch branch or worktree, from `ak-studio/`, using only the skills. Read the About feature
