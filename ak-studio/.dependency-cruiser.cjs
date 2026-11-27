@@ -169,6 +169,18 @@ module.exports = {
 			to: { path: ["^packages/runtime/", "^@ak-studio/runtime($|/)"] },
 		},
 		{
+			name: "child-process-only-in-launcher",
+			comment:
+				"Processes start in one place (P2-plan ruling 5): node:child_process is imported only by the desktop's NodeProcessLauncher.ts and its tree kill, killTree.ts. Everything else runs a command through CommandRunner.",
+			severity: "error",
+			from: {
+				pathNot:
+					"^apps/desktop/src/main/infra/(NodeProcessLauncher|killTree)\\.ts$",
+			},
+			// Both spellings: node:child_process and the bare child_process.
+			to: { path: "^(node:)?child_process$" },
+		},
+		{
 			name: "desktop-is-private",
 			comment: "Nothing imports apps/desktop except apps/desktop itself.",
 			severity: "error",

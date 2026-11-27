@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { cruise } from "../cruise-lib.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const EXPECTED_MODULES = 50;
+const EXPECTED_MODULES = 53;
 const expected = [
 	["renderer-ui-no-electron", "apps/renderer/src/violation.ts"], // resolves via fixture node_modules
 	["renderer-ui-no-electron", "apps/renderer/src/required.ts"], // require()
@@ -50,6 +50,7 @@ const expected = [
 		"renderer-runtime-only-in-bridge",
 		"apps/renderer/src/shared/streams/store.ts",
 	],
+	["child-process-only-in-launcher", "apps/desktop/src/main/infra/spawns.ts"], // node:child_process
 ];
 // Must NOT be reported: a contract test importing vitest, zod and contract files is allowed, and the
 // test-only rule (not contract-only-zod) is the one that judges contract tests.
@@ -67,6 +68,7 @@ const unexpected = [
 	["*", "apps/desktop/src/main/window.ts"], // a type-only Electron import
 	["*", "apps/renderer/src/shared/bridge/mock.ts"], // the mock transport runs the runtime
 	["*", "apps/renderer/src/shared/streams/store.test.ts"], // a test reads runtime constants
+	["*", "apps/desktop/src/main/infra/killTree.ts"], // the tree kill may import child_process
 ];
 
 const { summary, parserMissing, stderr } = cruise({

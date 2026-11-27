@@ -25,9 +25,15 @@ const expected = [
 	["lint/style/noRestrictedImports", "packages/runtime/src/electron.ts"],
 	["lint/style/noRestrictedGlobals", "packages/runtime/src/globals.ts"], // window
 	["lint/style/noRestrictedGlobals", "packages/runtime/src/globals.ts"], // document
+	["lint/style/noRestrictedImports", "apps/desktop/src/main/infra/spawns.ts"], // node:child_process
 ];
 // Must not be reported by these rules: the main process may import electron and Node built-ins.
-const clean = ["apps/desktop/src/main/index.ts", "apps/renderer/src/clean.ts"];
+// So may the process launcher import node:child_process.
+const clean = [
+	"apps/desktop/src/main/index.ts",
+	"apps/desktop/src/main/infra/NodeProcessLauncher.ts",
+	"apps/renderer/src/clean.ts",
+];
 
 function fail(message, output = "") {
 	console.error(`biome self-test FAILED: ${message}`);

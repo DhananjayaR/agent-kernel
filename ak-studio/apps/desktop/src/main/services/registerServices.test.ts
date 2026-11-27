@@ -204,6 +204,29 @@ describe("registerServices", () => {
 		expect(services.scopes).toBeInstanceOf(ProjectScopes);
 	});
 
+	it.skipIf(process.platform !== "linux")(
+		"runs commands on the real launcher with the tool PATH, and answers notFound for a missing tool (real process: Linux only)",
+		async () => {
+			const services = registerServices(deps);
+			const ran = await services.commands.run({
+				executable: "sh",
+				args: ["-c", 'printf "%s" "$PATH"; exit 2'],
+				cwd: root,
+			});
+			expect(ran).toMatchObject({ exitCode: 2, notFound: false });
+			// The app's own PATH comes first in the tool PATH (ruling 14).
+			const firstEntry = (process.env.PATH ?? "").split(":").find((e) => e);
+			expect(ran.stdout.split(":")[0]).toBe(firstEntry);
+			await expect(
+				services.commands.run({
+					executable: "ak-studio-no-such-tool",
+					args: [],
+					cwd: root,
+				}),
+			).resolves.toMatchObject({ exitCode: null, notFound: true });
+		},
+	);
+
 	it("logs a corrupt job record through the app's log, masked with the registry's masker", async () => {
 		mkdirSync(deps.jobRecordsDir, { recursive: true });
 		writeFileSync(join(deps.jobRecordsDir, "job-tok-123456.json"), "{ nope");

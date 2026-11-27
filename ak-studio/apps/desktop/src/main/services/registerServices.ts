@@ -6,6 +6,7 @@
 // function, so a service dropped here fails the test and not only the app's start-up. No Electron import: index.ts
 // passes Electron's values in.
 
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import type { JobKindMap } from "@ak-studio/contract";
 import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
@@ -23,13 +24,11 @@ import {
 	type StreamHub,
 	systemClock,
 } from "@ak-studio/runtime";
+import { ChokidarWatcher } from "../infra/ChokidarWatcher";
 import { NodeJobRecordStore } from "../infra/NodeJobRecordStore";
-import {
-	placeholderToolPath,
-	unavailableLauncher,
-	unavailableProjectFs,
-	unavailableWatcher,
-} from "../infra/unavailablePorts";
+import { NodeProcessLauncher } from "../infra/NodeProcessLauncher";
+import { NodeProjectFs } from "../infra/NodeProjectFs";
+import { toolPath } from "../infra/toolPath";
 import { AppService, type AppServiceOptions } from "./AppService";
 import { type ControlledWindow, WindowService } from "./WindowService";
 
@@ -80,16 +79,29 @@ export function registerServices(deps: ServiceDeps): Services {
 	});
 	const app = new AppService(deps.app);
 	const { version, platform } = app.info();
+	const home = homedir();
 	const core = createCore({
 		app: { version, platform },
 		clock: systemClock,
 		log,
 		records,
-		launcher: unavailableLauncher,
-		toolPath: placeholderToolPath,
-		home: homedir(),
-		projectFs: unavailableProjectFs,
-		watcher: unavailableWatcher,
+		// The real ports (P2 Task 5): processes, the project folder and its changes, on Node.
+		launcher: new NodeProcessLauncher(),
+		toolPath: () =>
+			toolPath({
+				path: process.env.PATH,
+				home,
+				platform: process.platform,
+				isDirectory,
+			}),
+		home,
+		projectFs: (root) => new NodeProjectFs(root),
+		watcher: new ChokidarWatcher({
+			onError: (error) => {
+				const message = `file watching failed: ${error instanceof Error ? error.message : String(error)}`;
+				log(masker ? masker.mask(message) : message);
+			},
+		}),
 		catalog: KERNEL_CATALOG,
 		...(deps.jobKinds === undefined ? {} : { jobKinds: deps.jobKinds }),
 	});
@@ -113,4 +125,12 @@ export function registerServices(deps: ServiceDeps): Services {
 		jobs: core.jobs,
 		sessions: core.sessions,
 	};
+}
+
+function isDirectory(dir: string): boolean {
+	try {
+		return statSync(dir).isDirectory();
+	} catch {
+		return false;
+	}
 }

@@ -65,6 +65,29 @@
 			}
 		},
 		{
+			"includes": [
+				"apps/desktop/**",
+				"!apps/desktop/src/main/infra/NodeProcessLauncher.ts",
+				"!apps/desktop/src/main/infra/killTree.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"lucide-react": "Interface icons are Tabler outline icons: import them from @tabler/icons-react (branding/README.md).",
+									"node:child_process": "Processes start in one place (P2-plan ruling 5): only NodeProcessLauncher.ts and killTree.ts import child_process. Run a command through CommandRunner.",
+									"child_process": "Processes start in one place (P2-plan ruling 5): only NodeProcessLauncher.ts and killTree.ts import child_process. Run a command through CommandRunner."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": ["packages/runtime/src/**"],
 			"linter": {
 				"rules": {
