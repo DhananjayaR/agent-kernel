@@ -427,6 +427,92 @@ describe("KernelService", () => {
 			expect(scope.readOnly).toBe(false);
 		});
 
+		describe("from an installed 0.9.3 (read-only), only a final answer lowers readOnly (fix round 1)", () => {
+			/** A project whose environment answered 0.9.3; `next` is what the interpreter does from then on. */
+			const belowFloor = async (files: Record<string, string>) => {
+				let next: (
+					request: LaunchRequest,
+				) => FakeLaunchScript | Promise<FakeLaunchScript> = () =>
+					PROBE({ version: "0.9.3", python: "3.12.8", frameworks: [] });
+				const served = serve({ probe: (request) => next(request) });
+				const { scope, fs } = served.open(files);
+				await served.kernel.resolve(PID);
+				expect(scope.readOnly).toBe(true);
+				return {
+					...served,
+					scope,
+					fs,
+					// Not `then`: an object with a `then` method is awaited as a promise.
+					probeNext: (script: typeof next) => {
+						next = script;
+					},
+				};
+			};
+
+			it("keeps it while the probe runs, though the lock's fast answer is 0.10.2, and lowers it on a final 0.10.2", async () => {
+				const s = await belowFloor({
+					"pyproject.toml": PYPROJECT(),
+					"uv.lock": LOCK("0.10.2"),
+				});
+				let release: () => void = () => {};
+				const held = new Promise<void>((resolve) => {
+					release = resolve;
+				});
+				s.probeNext(async () => {
+					await held;
+					return ENV;
+				});
+				const emit = vi.spyOn(s.events, "emit");
+				const resolving = s.kernel.resolve(PID);
+				await vi.waitFor(() => expect(emit).toHaveBeenCalled());
+				expect(s.kernel.version({ projectId: PID }).version).toMatchObject({
+					source: "lock",
+					version: "0.10.2",
+				});
+				expect(s.scope.readOnly).toBe(true);
+				release();
+				await resolving;
+				expect(s.scope.readOnly).toBe(false);
+			});
+
+			it("keeps it when the resolve is cancelled mid-probe", async () => {
+				const s = await belowFloor({
+					"pyproject.toml": PYPROJECT(),
+					"uv.lock": LOCK("0.10.2"),
+				});
+				s.probeNext(() => ({ hang: true }));
+				const calls = s.launcher.calls.length;
+				await s.registry.request("kernel.resolve", { projectId: PID });
+				await vi.waitFor(() => expect(s.launcher.calls.length).toBe(calls + 1));
+				await s.registry.request("job.cancel", {
+					jobId: s.jobs.list()[0]?.id,
+				});
+				await s.runUntil("cancelled");
+				expect(s.scope.readOnly).toBe(true);
+			});
+
+			it("keeps it when pyproject.toml cannot be parsed (unknown)", async () => {
+				const s = await belowFloor({
+					"pyproject.toml": PYPROJECT(),
+					"uv.lock": LOCK("0.10.2"),
+				});
+				s.fs.setFile("pyproject.toml", "[project\nname = ");
+				const reading = await s.kernel.resolve(PID);
+				expect(reading.version.state).toBe("unknown");
+				expect(s.scope.readOnly).toBe(true);
+			});
+
+			it("lowers it when the final answer falls back to a supported lock (no interpreter now)", async () => {
+				const s = await belowFloor({
+					"pyproject.toml": PYPROJECT(),
+					"uv.lock": LOCK("0.10.2"),
+				});
+				s.probeNext(() => ({ notFound: true }));
+				await s.kernel.resolve(PID);
+				expect(s.scope.readOnly).toBe(false);
+			});
+		});
+
 		it("0.12.0 is newer, and gates as KNOWN_UP_TO while showing its own version", async () => {
 			const { kernel, open, capabilities } = serve();
 			open({ "pyproject.toml": PYPROJECT(), "uv.lock": LOCK("0.12.0") });

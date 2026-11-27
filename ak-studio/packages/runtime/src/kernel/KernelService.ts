@@ -13,8 +13,10 @@
 // the environment said last is kept.
 //
 // Each answer is published three ways: into the capability checker (gates compare `gateVersion`), into the scope's
-// `readOnly` flag (set below the floor, cleared otherwise: ruling 11), and as `domain.changed` for `kernel` with the
-// project's id. `kernel.version` answers the last one (`resolving` before the first). When the project's scope is
+// `readOnly` flag (ruling 11), and as `domain.changed` for `kernel` with the project's id. Any answer below the floor
+// raises `readOnly`; only a final answer (the interpreter was asked and answered, or gave none and the lock or
+// constraint stands) lowers it. The fast answer, an `unknown` one and a resolve cancelled mid-probe never do, so an
+// installed version below the floor is never left writable by a lock that says otherwise. `kernel.version` answers the last one (`resolving` before the first). When the project's scope is
 // disposed its answer is forgotten and the checker cleared.
 import type {
 	HandlerInputOf,
@@ -142,7 +144,7 @@ export class KernelService implements FeatureService {
 					kernelStrings.reasons.unreadable("pyproject.toml"),
 				),
 			};
-			this.#publish(scope, reading);
+			this.#publish(scope, reading, "raiseOnly");
 			return copyOf(reading);
 		}
 		const base = {
@@ -151,11 +153,15 @@ export class KernelService implements FeatureService {
 			knownUpTo: KNOWN_UP_TO,
 			floor: FLOOR,
 		};
-		this.#publish(scope, {
-			...previous,
-			...base,
-			version: versionFrom(files, undefined),
-		});
+		this.#publish(
+			scope,
+			{
+				...previous,
+				...base,
+				version: versionFrom(files, undefined),
+			},
+			"raiseOnly",
+		);
 
 		const probe = await this.#probe(scope, ctx);
 		if (ctx?.signal.aborted) ctx.cancel();
@@ -168,7 +174,7 @@ export class KernelService implements FeatureService {
 				? {}
 				: { pythonVersion: probe.answer.python }),
 		};
-		this.#publish(scope, reading);
+		this.#publish(scope, reading, "final");
 		return copyOf(reading);
 	}
 
@@ -207,16 +213,25 @@ export class KernelService implements FeatureService {
 			: { environment: "ready", answer };
 	}
 
-	/** Records a reading and announces it: the checker, the read-only flag, `domain.changed`. */
-	#publish(scope: ProjectScope, reading: KernelReading): void {
+	/**
+	 * Records a reading and announces it: the checker, the read-only flag, `domain.changed`. A `final` reading sets
+	 * `readOnly` either way; a `raiseOnly` one (the fast answer, an unknown one) may set it but never clear it.
+	 */
+	#publish(
+		scope: ProjectScope,
+		reading: KernelReading,
+		kind: "final" | "raiseOnly",
+	): void {
 		// A scope closed meanwhile (a cancelled open) keeps nothing.
 		if (scope.disposed) return;
 		const { projectId } = scope;
 		this.#readings.set(projectId, reading);
 		this.#deps.capabilities.set(projectId, reading.version);
-		scope.readOnly =
+		const belowFloor =
 			reading.version.state === "resolved" &&
 			reading.version.support === "belowFloor";
+		scope.readOnly =
+			kind === "final" ? belowFloor : scope.readOnly || belowFloor;
 		this.#deps.events.emit({
 			type: "domain.changed",
 			domain: "kernel",
