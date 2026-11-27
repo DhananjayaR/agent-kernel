@@ -18,11 +18,14 @@ import {
 	useBackgroundJobNotice,
 } from "./BackgroundJobNotice";
 
-/** Deploy owns these kinds (as its manifest would declare); nothing owns `orphan.run`. */
+/** Deploy owns these kinds and Status (no tab) one (as their manifests would declare); nothing owns `orphan.run`. */
 const OWNERS: Record<string, string> = {
 	"deploy.apply": "deploy",
 	"deploy.destroy": "deploy",
 	"deploy.backend.create": "deploy",
+	// Owned by a feature with no tab (as the status feature owns it in the app); last, so the per-tab ordering tests
+	// below take Deploy's three kinds.
+	"kernel.resolve": "status",
 };
 
 const running: Job = {
@@ -182,6 +185,38 @@ describe("useBackgroundJobNotice", () => {
 		expect(toast?.content.action).toBeUndefined();
 		expect(toast?.timeout).toBeUndefined();
 		expect(result.current.deploy).toBeUndefined();
+	});
+
+	it("a finished or failed job of a feature with no tab raises no toast and no icon: its owner's own surface shows it", () => {
+		const resolve: Job = {
+			...running,
+			id: "job-r",
+			kind: "kernel.resolve",
+			title: "Find the OAK version",
+		};
+		const failing: Job = { ...resolve, id: "job-r2" };
+		act(() => applyJobs([resolve, failing]));
+		const { result } = setup();
+		update(resolve, "succeeded");
+		update(failing, "failed", { error: failure });
+		expect(titles()).toEqual([]);
+		expect(result.current.status).toBeUndefined();
+		// A tabbed feature's finished job still raises its toast.
+		becomes("succeeded");
+		expect(titles()).toEqual(["Apply finished"]);
+	});
+
+	it("a job of a feature with no tab that waits for the person still notifies", () => {
+		const resolve: Job = {
+			...running,
+			id: "job-r",
+			kind: "kernel.resolve",
+			title: "Find the OAK version",
+		};
+		act(() => applyJobs([resolve]));
+		setup();
+		update(resolve, "waiting-for-user", { request: ask });
+		expect(titles()).toEqual(["Find the OAK version is waiting for you"]);
 	});
 
 	it("a job no manifest owns still gets its toast, with no Show and no icon (owners are declared, not guessed)", () => {

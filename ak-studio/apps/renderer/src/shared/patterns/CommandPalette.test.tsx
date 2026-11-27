@@ -7,7 +7,7 @@ import type { CapabilityCatalog } from "@ak-studio/kernel-catalog";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useCapabilityScope } from "../capability/capability";
+import { CatalogProvider, useCapabilityScope } from "../capability/capability";
 import { defineCommand } from "../commands/command";
 import {
 	CommandUnavailableError,
@@ -135,6 +135,47 @@ describe("paletteItems", () => {
 				(item) => item.id === "deploy.toAzure",
 			)?.unavailable,
 		).toBeUndefined();
+	});
+});
+
+describe("a command while the project's OAK version is unknown", () => {
+	const reason =
+		"pyproject.toml has no lower bound for agentkernel. Add a lower bound (such as agentkernel>=0.10.2), or install the project with uv sync.";
+
+	it("lists the row with the version state's reason, and runCommand refuses it with that reason", async () => {
+		const { commands, deploy } = fixture();
+		render(
+			<CatalogProvider
+				catalog={catalog}
+				version={undefined}
+				versionKnown={false}
+				unknownReason={reason}
+			/>,
+		);
+		const row = paletteItems(commands, "other").find(
+			(item) => item.id === "deploy.toAzure",
+		);
+		expect(row?.unavailable).toBe(`OAK version unknown. ${reason}`);
+		const refusal = runCommand("deploy.toAzure");
+		await expect(refusal).rejects.toBeInstanceOf(CommandUnavailableError);
+		await expect(refusal).rejects.toThrow(`OAK version unknown. ${reason}`);
+		expect(deploy).not.toHaveBeenCalled();
+	});
+
+	it("says only that it is unknown while it is still being read", () => {
+		const { commands } = fixture();
+		render(
+			<CatalogProvider
+				catalog={catalog}
+				version={undefined}
+				versionKnown={false}
+			/>,
+		);
+		expect(
+			paletteItems(commands, "other").find(
+				(item) => item.id === "deploy.toAzure",
+			)?.unavailable,
+		).toBe("OAK version unknown");
 	});
 });
 

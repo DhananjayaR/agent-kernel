@@ -12,4 +12,6 @@ export const capabilityStrings = {
 	removedUnknown: "Not in this OAK version",
 	/** A project is open and its OAK version is not known yet, or cannot be read: every gated command waits. */
 	versionUnknown: "OAK version unknown",
+	/** The same, when the version state says why (`{reason}`, the runtime's words, which say what to do). */
+	versionUnknownBecause: "OAK version unknown. {reason}",
 } as const;

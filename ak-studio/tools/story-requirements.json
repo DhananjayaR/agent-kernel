@@ -56,7 +56,7 @@
 		},
 		{
 			"pattern": "packages/ui/src/components/desktop-shell.tsx",
-			"stories": ["At1220WithBadges", "BadgesComeAndGo"]
+			"stories": ["At1220WithBadges", "BadgesComeAndGo", "WithBanner"]
 		},
 		{
 			"pattern": "packages/ui/src/components/session-control.tsx",

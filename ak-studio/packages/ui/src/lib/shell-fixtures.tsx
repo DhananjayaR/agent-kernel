@@ -196,6 +196,8 @@ export type FixtureShellProps = {
 	tabBadges?: Partial<Record<AppTabId, ReactNode>>;
 	/** Replaces the selected tab's empty state. */
 	content?: ReactNode;
+	/** A full-width banner under the top bar, on every tab (DesktopShell's `banner`). */
+	banner?: ReactNode;
 	/** Replaces the Problems view's empty state. */
 	problems?: ReactNode;
 	onLayoutChange?: (layout: BottomPanelLayout) => void;
@@ -230,6 +232,7 @@ export function FixtureShell({
 	problemCount,
 	tabBadges,
 	content,
+	banner,
 	problems,
 	onLayoutChange,
 	onOpenSettings,
@@ -264,6 +267,7 @@ export function FixtureShell({
 			selectedTab={selected}
 			onTabChange={setSelected}
 			tabBadges={tabBadges}
+			banner={banner}
 			leadingInset={leadingInset}
 			windowControls={
 				windowControls ? (

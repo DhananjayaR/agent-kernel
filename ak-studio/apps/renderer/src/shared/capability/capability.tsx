@@ -304,7 +304,14 @@ export function capabilityGate(
 		return {
 			available: false,
 			status,
-			reason: capabilityStrings.versionUnknown,
+			// With the version state's reason when there is one (what to do), as the React gates say it.
+			reason:
+				scope.unknownReason === undefined
+					? capabilityStrings.versionUnknown
+					: capabilityStrings.versionUnknownBecause.replace(
+							"{reason}",
+							scope.unknownReason,
+						),
 		};
 	const entry = catalog.get(id);
 	const reason =

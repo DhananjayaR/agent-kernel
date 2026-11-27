@@ -8,7 +8,11 @@
 //   read from the store, so it survives a reload, and stays until the job is answered (even on its own tab). A
 //   failed or finished notice is kept for a job that ended while its feature was not on screen; a failure is never
 //   replaced by a later success, and either goes when the person opens that feature or presses "Show". Only
-//   features with a tab get one; others get the toast only.
+//   features with a tab get one.
+// - A job whose owning feature has no tab (Welcome's opening, Status's `kernel.resolve` after an outside edit to
+//   pyproject.toml) raises no toast when it finishes or fails: its owner's own surface (the status bar, Welcome) shows
+//   the result, and a toast is only for work that finished out of sight on another tab (P2 Task 12, fix round 1). A
+//   job of such an owner that waits for the person still always notifies.
 // - The toast, one template ("{Job} finished", "{Job} failed", "{Job} is waiting for you"), for a change the
 //   window saw happen while the owner was not on screen: jobs first seen already ended or waiting (a reload's
 //   `jobs.list`) raise none. A failure's line says what happened (the error catalogue's title). The waiting toast
@@ -82,8 +86,8 @@ export function useBackgroundJobNotice({
 			return rest;
 		});
 	}, []);
-	const latest = useRef({ onScreen, ownerOf, showCommand, toasts });
-	latest.current = { onScreen, ownerOf, showCommand, toasts };
+	const latest = useRef({ onScreen, ownerOf, showCommand, toasts, tabs });
+	latest.current = { onScreen, ownerOf, showCommand, toasts, tabs };
 
 	useEffect(() => {
 		const {
@@ -91,6 +95,7 @@ export function useBackgroundJobNotice({
 			ownerOf: owns,
 			showCommand: show,
 			toasts: queue,
+			tabs: tabbed,
 		} = latest.current;
 		const ended: Record<string, Ended> = {};
 		for (const job of Object.values(jobs)) {
@@ -105,6 +110,9 @@ export function useBackgroundJobNotice({
 			const event = EVENT_OF[job.state];
 			const owner = owns(job.kind);
 			if (!event || (owner !== undefined && owner === current)) continue;
+			// An owner with no tab shows its own result; only a question still reaches the person from here.
+			if (event !== "waiting" && owner !== undefined && !tabbed.includes(owner))
+				continue;
 			const showOwner = owner === undefined ? undefined : show(owner);
 			const key = notifyBackgroundResult(
 				queue,

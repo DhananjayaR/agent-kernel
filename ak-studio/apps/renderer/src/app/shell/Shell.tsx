@@ -4,7 +4,7 @@
 // Studio's version (status bar), the theme preference (settings) and the remembered panel layout (an app
 // preference, stored by main through `app.setLayout`). Features reach the shell's fixed places through the
 // registry's slots (P2 Task 12): `statusBar` replaces the shell's own status bar, `commandsPanel` the Commands view's
-// empty state, and `shellBanner` shows over the tab's content; an empty slot keeps the shell's not-yet state. The
+// empty state, and `shellBanner` shows full width under the top bar on every tab (DesktopShell's `banner`); an empty slot keeps the shell's not-yet state. The
 // rest shows its not-yet state: the run control "No project to run" (no start control), the deploy status "Not
 // deployed", the coding agent "not set up" (P6), and each tab and panel view the empty state that names the phase
 // that fills it. Its tabs come from the feature manifests (the registry), and it
@@ -281,6 +281,7 @@ function LoadedShell({
 						keyShortcuts={panelShortcut.aria}
 					/>
 				}
+				banner={BannerSlot ? <BannerSlot /> : undefined}
 				bottomPanelLayout={layout.bottomPanel}
 				onBottomPanelLayoutChange={rememberPanel}
 				statusBar={
@@ -301,7 +302,6 @@ function LoadedShell({
 						</InlineBanner>
 					</div>
 				) : null}
-				{BannerSlot ? <BannerSlot /> : null}
 				<Outlet />
 			</DesktopShell>
 			<SettingsModal

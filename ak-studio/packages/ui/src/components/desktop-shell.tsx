@@ -1,7 +1,7 @@
 // DesktopShell: the frame around every screen inside a project (the "shell and tabs" pattern; no left
 // navigation). From top to bottom: the TopBar (the OAK mark, the project switcher, the five app tabs, then the run
 // control, deploy status, Build with AI and settings), the selected tab's content, the collapsible BottomPanel (Problems, Run log,
-// Commands) and the StatusBar. Presentational: everything it shows comes in through props and slots; the renderer
+// Commands) and the StatusBar, with an optional full-width `banner` between the top bar and the tab content (P2). Presentational: everything it shows comes in through props and slots; the renderer
 // owns the data, the route and the stored layout.
 //
 // Layout: one 48 px top bar row. The project name shrinks first (down to 96 px, with an ellipsis; the full name and
@@ -385,6 +385,12 @@ export type DesktopShellProps<T extends string = AppTabId> = {
 	onBottomPanelLayoutChange?: (layout: BottomPanelLayout) => void;
 	/** The StatusBar. */
 	statusBar?: ReactNode;
+	/**
+	 * A full-width banner under the top bar, on every tab (P2: the below-floor warning). Rendered between the top bar
+	 * and the tab content, outside the tab panel: it does not scroll with the tab and is not rebuilt when the tab
+	 * changes.
+	 */
+	banner?: ReactNode;
 	/** The selected tab's content. */
 	children: ReactNode;
 	/** Overrides of the default copy (strings.ts). */
@@ -406,6 +412,7 @@ export function DesktopShell<T extends string = AppTabId>({
 	bottomPanelLayout = { open: true, height: 240 },
 	onBottomPanelLayoutChange,
 	statusBar,
+	banner,
 	children,
 	strings,
 	bottomPanelStrings,
@@ -459,6 +466,11 @@ export function DesktopShell<T extends string = AppTabId>({
 					windowControls={windowControls}
 					leadingInset={leadingInset}
 				/>
+				{banner ? (
+					<div data-slot="desktop-shell-banner" className="w-full shrink-0">
+						{banner}
+					</div>
+				) : null}
 				<InWindow className="min-h-0 flex-1">
 					{bottomPanel ? (
 						<ShellPanels

@@ -24,6 +24,7 @@ import {
 } from "../lib/story-checks";
 import { JobTabIcon } from "./background-job-notice";
 import { type AppTabId, AppTabList, isAppTabId, TopBar } from "./desktop-shell";
+import { InlineBanner } from "./inline-banner";
 import { ProjectSwitcher } from "./project-switcher";
 import { StatusBar } from "./status-bar";
 import { TabPanel, Tabs } from "./tabs";
@@ -465,6 +466,51 @@ export const EachTab: Story = {
 			).toBeVisible();
 			await expect(panel).toHaveTextContent(phase);
 		}
+	},
+};
+
+/**
+ * A full-width banner under the top bar (`banner`; P2's below-floor banner fills it): between the top bar and the tab
+ * content, outside the tab panel, the shell's whole width, and the same element on every tab (it neither scrolls with
+ * the tab nor is rebuilt when the tab changes).
+ */
+export const WithBanner: Story = {
+	args: {
+		banner: (
+			<InlineBanner
+				tone="warning"
+				title="This project's OAK version is older than the Studio supports"
+			>
+				The project is open read-only.
+			</InlineBanner>
+		),
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const banner = canvasElement.querySelector(
+			'[data-slot="desktop-shell-banner"]',
+		) as HTMLElement;
+		await expect(banner).toBeVisible();
+		await expect(banner.closest('[role="tabpanel"]')).toBeNull();
+		const main = canvas.getByRole("main");
+		await expect(
+			topBar(canvasElement).compareDocumentPosition(banner) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		await expect(
+			banner.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		await expect(banner.getBoundingClientRect().width).toBe(
+			shell(canvasElement).getBoundingClientRect().width,
+		);
+		await userEvent.click(canvas.getByRole("tab", { name: "Deploy" }));
+		await expect(
+			canvas.getByRole("tab", { name: "Deploy", selected: true }),
+		).toBeVisible();
+		await expect(
+			canvasElement.querySelector('[data-slot="desktop-shell-banner"]'),
+		).toBe(banner);
+		await expectNoOverflow(shell(canvasElement));
 	},
 };
 
