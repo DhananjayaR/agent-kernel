@@ -50,7 +50,8 @@ pnpm test:visual          # build Storybook, then screenshot every story, dark a
 pnpm test:visual:run      # the same against the Storybook already built (CI builds it once)
 pnpm depcruise   # boundary rules (dependency-cruiser, swc parser)
 pnpm depcruise:selftest  # proves the rules can fail and the parser finds modules
-pnpm build       # check-palette, then electron-vite (production): main, preload and renderer into apps/desktop/out/
+pnpm build       # check-palette, then electron-vite (production): main, preload and renderer into apps/desktop/out/,
+                 # then check-renderer-bundle (the renderer holds no About screen)
 pnpm build:e2e   # the same, but main keeps its development and test-hook code (electron-vite --mode e2e)
 pnpm dev         # Electron against the electron-vite dev server
 pnpm --filter @ak-studio/desktop start   # run the last build (on headless Linux: xvfb-run -a ...)
@@ -85,7 +86,10 @@ theme has no white flash, and keeps it in step when the theme changes.
 Development code is compiled out of the production build. `electron.vite.config.ts` sets `__STUDIO_DEV__` at
 build time: true for `pnpm dev` and `pnpm build:e2e`, false for `pnpm build` and `pnpm package`. Main's
 dev-server and test-hook branches test it first, so the production bundle holds neither (`pnpm test:packaged`
-checks `app.asar` for `AK_STUDIO_TEST_HOOKS` and `ELECTRON_RENDERER_URL`). `app.isPackaged` is checked as well,
+checks `app.asar` for `AK_STUDIO_TEST_HOOKS`, `ELECTRON_RENDERER_URL` and the test job kind's name). The renderer
+has it too: the About feature (P2 ruling 3) is loaded by a dynamic import under it (`apps/renderer/src/app/features.ts`),
+so a production build has no About tab. `pnpm build` ends with `tools/check-renderer-bundle.mjs`, which fails if the
+built renderer holds any of About's phrases, and `pnpm test:packaged` checks `app.asar` for them too. `app.isPackaged` is checked as well,
 at run time. Development and e2e builds, run unpackaged with `AK_STUDIO_TEST_HOOKS=1`, expose
 `globalThis.__akStudioTestHooks` in the main process (`cancelledRequestCount()`, `cancelledRequestUrls()`, the
 newest 100) for the Electron smoke test. The count covers Chromium's network stack only, not Node networking in

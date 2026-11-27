@@ -3,7 +3,7 @@
 // `about.runDemoJob` starts the demo job from the command palette; it has no shortcut. `about.show` opens the About
 // screen: it is the manifest's `show`, which the background job notice's "Show" runs for an About job.
 // About has a temporary tab, the last one, so its waiting job shows the tab icon ("a waiting job is never only a
-// toast"); the tab goes with the About feature when P2 lands its first real feature.
+// toast"); the tab goes with the About feature in P8 (P2 ruling 3), and a production build has none.
 import { defineCommand } from "../../shared/commands/command";
 import { defineFeature } from "../../shared/commands/feature";
 import { canNavigate, navigateTo } from "../../shared/commands/navigation";

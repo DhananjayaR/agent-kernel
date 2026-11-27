@@ -1,7 +1,7 @@
 // Each tab's screen, mounted the way the router mounts it (from the registry's routes): in P1b every tab still shows
 // its empty state, titled with the tab's label and naming the phase that fills it (P4-P12.md, P3.md), in final
 // copy. About's temporary tab is not one of them: its screen is the patterns' demonstration, tested in
-// features/about/, and the tab goes with the About feature when P2 lands.
+// features/about/, and the tab goes with the About feature in P8 (P2 ruling 3).
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { registry } from "./registry";

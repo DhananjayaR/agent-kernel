@@ -8,8 +8,9 @@
 //    "could not load", an early exit or the time limit; then closes the app and expects exit code 0;
 // 2. refusal: --remote-debugging-port=<free port> and --remote-debugging-pipe must exit non-zero with the refusal
 //    line, and the port must never accept a connection while the process runs;
-// 3. contents (unpacked directories): app.asar holds no development or test-hook code, and the font notices
-//    file ships next to it.
+// 3. contents (unpacked directories): app.asar holds no development or test-hook code (the test job kind's name
+//    among it) and no About screen (its phrases, as check-renderer-bundle.mjs reads them; P2 ruling 3), and the
+//    font notices file ships next to it.
 //
 // Linux needs an X server: in CI run it under `xvfb-run -a`. Windows and macOS paths are written but not yet
 // run (deferred in P1a).
@@ -24,6 +25,7 @@ import {
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { aboutPhrases } from "./check-renderer-bundle.mjs";
 
 const desktopDir = join(import.meta.dirname, "../apps/desktop");
 const releaseDir = join(desktopDir, "release");
@@ -369,6 +371,16 @@ function checkContents(target) {
 		fail(target, `app.asar holds development code: ${found.join(", ")}`);
 	} else {
 		pass(`app.asar holds none of ${DEV_ONLY_STRINGS.join(", ")}`);
+	}
+	// About's tab and screen are left out of a production build (apps/renderer/src/app/features.ts).
+	const phrases = aboutPhrases();
+	const about = phrases.filter((s) => asar.includes(s));
+	if (about.length > 0) {
+		fail(target, `app.asar holds About's screen: ${about.join(" | ")}`);
+	} else {
+		pass(
+			`app.asar holds none of About's ${phrases.length} phrases (no About tab)`,
+		);
 	}
 	if (existsSync(join(target.resources, NOTICES_FILE))) {
 		pass(`${NOTICES_FILE} ships in resources`);

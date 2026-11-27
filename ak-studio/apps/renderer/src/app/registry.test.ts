@@ -62,7 +62,7 @@ function unknownCommandIds(
 }
 
 describe("the registry's tabs", () => {
-	// The five product tabs, then About's temporary tab (it goes with the About feature when P2 lands).
+	// The five product tabs, then About's temporary tab (development and e2e builds only; it goes with the About feature in P8).
 	it("are the five product tabs, in order, then About's, with their labels and paths", () => {
 		expect(
 			registry.tabs.map(({ id, label, path }) => ({ id, label, path })),

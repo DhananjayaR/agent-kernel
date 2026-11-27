@@ -2,7 +2,7 @@
 // so it is reviewed and later translated together.
 export const aboutStrings = {
 	title: "About",
-	/** Its tab: temporary, removed with the About feature when P2 lands its first real feature. */
+	/** Its tab: temporary, removed with the About feature in P8 (P2 ruling 3). */
 	tab: "About",
 	intro:
 		"A demonstration of the Studio's building blocks: a read, a save that checks for changes made elsewhere, a job that asks before its last step, and a stream of lines. It is here for developers until the first project features land.",
