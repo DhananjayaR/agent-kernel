@@ -1,7 +1,7 @@
 // @ak-studio/kernel-catalog: the capability catalog, which answers one question for the whole app: does this
 // project's OAK version support capability F? (P2-project-and-kernel-version.md, 2.5; architecture.md, OAK
-// versions in the code). The shapes are fixed here in P1b; the catalog is empty until P2 adds the entries and
-// the version comparison (pre-flight ruling 10). Pure data and types: it imports nothing.
+// versions in the code). The shapes were fixed in P1b; P2 adds the entries, the version comparison and the
+// catalog itself (pre-flight ruling 10). Pure data and functions: it imports nothing outside this package.
 
 /** One capability: what it is, the first OAK version that has it, and (once retired) the first that does not. */
 export interface Capability {
@@ -41,3 +41,18 @@ export const EMPTY_CATALOG: CapabilityCatalog = Object.freeze({
 		throw new Error(`the capability catalog has no entry for ${id}`);
 	},
 });
+
+// The catalog (P2). The re-exports sit after the shapes above, which the modules import as types only.
+export {
+	createCatalog,
+	effectiveVersion,
+	KERNEL_CATALOG,
+	supportOf,
+} from "./catalog";
+export { CAPABILITIES, FLOOR, KNOWN_UP_TO } from "./entries";
+export {
+	compareVersions,
+	lowerBound,
+	parseVersion,
+	type Version,
+} from "./version";
