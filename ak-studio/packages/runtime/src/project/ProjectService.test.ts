@@ -267,6 +267,7 @@ function serve(options: ServeOptions = {}) {
 		watcher,
 		capabilities,
 		confirmClose,
+		masker,
 		/** Answers `project.status` for `projectId`, typed (throws on a failure). */
 		statusOf: async (projectId: string) => {
 			const answer = await registry.request("project.status", { projectId });
@@ -963,6 +964,58 @@ describe("ProjectService: watching the open project (P2 Task 10)", () => {
 		);
 		expect(changed(emit, "project", id)).toBeGreaterThan(0);
 		expect(launcher.calls).toHaveLength(2);
+	});
+
+	it("announces no status change for a batch with nothing to read", async () => {
+		const { openTo, watcher, events } = serve({ folders: { [ALPHA]: OAK } });
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const emit = vi.spyOn(events, "emit");
+		watcher.change(ALPHA, ["agents/triage.py"]);
+		await tick();
+		expect(changed(emit, "files", id)).toBe(1);
+		expect(changed(emit, "project", id)).toBe(0);
+	});
+
+	it("reads the branch again when .git/HEAD changes during the first read, and the newer read wins", async () => {
+		const answers: Array<(branch: string) => void> = [];
+		const { openTo, statusOf, watcher, launcher } = serve({
+			folders: { [ALPHA]: { ...OAK, ".git/HEAD": "ref: refs/heads/main\n" } },
+			git: "/usr/bin/git",
+			launch: () =>
+				new Promise<FakeLaunchScript>((resolve) => {
+					answers.push((branch) =>
+						resolve({ output: [["stdout", `${branch}\n`]] }),
+					);
+				}),
+		});
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const first = statusOf(id);
+		await vi.waitFor(() => expect(launcher.calls).toHaveLength(1));
+		watcher.change(ALPHA, [".git/HEAD"]);
+		await vi.waitFor(() => expect(launcher.calls).toHaveLength(2));
+		answers[1]?.("feature/new");
+		answers[0]?.("main");
+		await first;
+		await vi.waitFor(async () =>
+			expect((await statusOf(id)).gitBranch).toBe("feature/new"),
+		);
+	});
+
+	it("masks the branch name before it crosses the bridge", async () => {
+		const secret = "sk-live-0123456789";
+		const { openTo, statusOf, masker } = serve({
+			folders: { [ALPHA]: { ...OAK, ".git/HEAD": "ref: refs/heads/x\n" } },
+			git: "/usr/bin/git",
+			launch: () => ({ output: [["stdout", `fix/${secret}\n`]] }),
+		});
+		masker.add(secret);
+		const id = await projectIdOf(ALPHA);
+		await openTo(ALPHA);
+		const branch = (await statusOf(id)).gitBranch;
+		expect(branch).toMatch(/^fix\//);
+		expect(branch).not.toContain(secret);
 	});
 
 	it("ignores a batch that lands after the project closed", async () => {

@@ -30,7 +30,7 @@
 // unless one is already waiting to start (one more after a running one, never a parallel one); one naming
 // `.git/HEAD` reads the branch again. `project.status` reports the folder (`displayRoot` with the home folder as
 // `~`), the git branch (`git rev-parse --abbrev-ref HEAD` through CommandRunner, only when the toolchain found git
-// and the folder has `.git`; read on the first status, cached, and read again on a `.git/HEAD` batch) and whether
+// and the folder has `.git`; masked; read on the first status, cached, and read again on a `.git/HEAD` batch) and whether
 // the Studio is in step with the files: `reading` while a batch is handled or a resolve it started runs, then
 // `inSync`, or `unreadable` (with the file) when the last version reading found `pyproject.toml` unreadable. Each
 // change of the status is announced as `domain.changed` for `project` with the project's id.
@@ -428,13 +428,18 @@ export class ProjectService implements FeatureService {
 			domain: "files",
 			projectId,
 		});
+		const version = names.has(PYPROJECT) || names.has("uv.lock");
+		// A re-read also when the first read is still running: the newer read wins (#readBranch's counter).
+		const branch =
+			names.has(".git/HEAD") &&
+			(tracked.branchKnown || tracked.branchRead !== undefined);
+		// Only a batch with something to read shows as reading.
+		if (!version && !branch) return;
 		tracked.batches += 1;
 		this.#announce(projectId, tracked);
 		try {
-			if (names.has(PYPROJECT) || names.has("uv.lock"))
-				await this.#startResolve(projectId, tracked);
-			if (names.has(".git/HEAD") && tracked.branchKnown)
-				await this.#readBranch(scope, tracked);
+			if (version) await this.#startResolve(projectId, tracked);
+			if (branch) await this.#readBranch(scope, tracked);
 		} catch (err) {
 			this.#deps.log(
 				`handling a change in project ${projectId} failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -500,8 +505,11 @@ export class ProjectService implements FeatureService {
 		});
 		if (result.notFound || result.stopped || result.exitCode !== 0)
 			return undefined;
-		const line = (result.stdout.split(/\r?\n/)[0] ?? "").trim();
-		return line === "" ? undefined : line.slice(0, MAX_BRANCH_LENGTH);
+		// Text a process printed crosses the bridge only masked (a branch can be named like anything).
+		const line = this.#deps.masker
+			.mask((result.stdout.split(/\r?\n/)[0] ?? "").trim())
+			.slice(0, MAX_BRANCH_LENGTH);
+		return line === "" ? undefined : line;
 	}
 
 	/** Announces the project's status when it has changed since last announced. */
