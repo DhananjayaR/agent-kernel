@@ -4,9 +4,10 @@
 //
 //   node tools/check-stories.mjs [studio-root]   (default: ak-studio/; requirements from <root>/tools/story-requirements.json)
 //
-// Component files (COMPONENT_GLOBS): every .tsx under packages/ui/src/components, and under a feature's components/
-// or screens/ folder; stories and tests are not components. Each needs `<name>.stories.tsx` beside it, with at least
-// one named story export (an empty stories file fails). Both top folders must exist, so a rename cannot shrink the
+// Component files (COMPONENT_GLOBS): every .tsx under packages/ui/src/components, under a feature's components/
+// or screens/ folder, under the renderer's shared/patterns/ (the connected patterns) and under app/shell/ (P1b final
+// review, minor 4b); stories and tests are not components. Each needs `<name>.stories.tsx` beside it, with at least
+// one named story export (an empty stories file fails). Every top folder must exist, so a rename cannot shrink the
 // check silently.
 // story-requirements.json may also say:
 // - `required`: for a glob of component files, the story export names (CSF: `export const Empty`) each one's
@@ -29,6 +30,8 @@ export const COMPONENT_GLOBS = [
 	"packages/ui/src/components/**/*.tsx",
 	"apps/renderer/src/features/*/components/**/*.tsx",
 	"apps/renderer/src/features/*/screens/**/*.tsx",
+	"apps/renderer/src/shared/patterns/**/*.tsx",
+	"apps/renderer/src/app/shell/**/*.tsx",
 ];
 const NOT_COMPONENTS = /\.(?:stories|test)\.tsx$/;
 const SKIP_DIRS = new Set(["node_modules", "dist", "out", "storybook-static"]);
@@ -93,6 +96,8 @@ function* walk(dir, base) {
 export const COMPONENT_FOLDERS = [
 	"packages/ui/src/components",
 	"apps/renderer/src/features",
+	"apps/renderer/src/shared/patterns",
+	"apps/renderer/src/app/shell",
 ];
 
 /** True when the stories file `text` shows component `name`: a story named after it, or its meta's `component`. */

@@ -35,9 +35,12 @@ describe("check-stories", () => {
 			"apps/renderer/src/features/demo/strings.tsx",
 		);
 		expect(problems.map(({ file, problem }) => `${file}: ${problem}`)).toEqual([
-			// A component file, a feature screen and a feature component (nested) with no stories file.
+			// A component file, a feature screen and a feature component (nested) with no stories file; a part of
+			// the app shell and a connected pattern in shared/patterns are components too.
+			"apps/renderer/src/app/shell/Bar.tsx: has no stories file (Bar.stories.tsx)",
 			"apps/renderer/src/features/demo/components/table/Table.tsx: has no stories file (Table.stories.tsx)",
 			"apps/renderer/src/features/demo/screens/DemoScreen.tsx: has no stories file (DemoScreen.stories.tsx)",
+			"apps/renderer/src/shared/patterns/Gate.tsx: has no stories file (Gate.stories.tsx)",
 			// A ui component in a subfolder is checked too.
 			"packages/ui/src/components/forms/slider.tsx: has no stories file (slider.stories.tsx)",
 			// A stories file with a meta and no story.
@@ -82,7 +85,7 @@ describe("check-stories", () => {
 	it("passes the good tree: own stories with the required names, coveredBy (story prefix or meta component), exempt and `export { A as B }`", () => {
 		const root = fixture("good");
 		const { components, problems } = checkStories(root, requirementsOf(root));
-		expect(components).toHaveLength(5);
+		expect(components).toHaveLength(7);
 		expect(problems).toEqual([]);
 		expect(run(root).status).toBe(0);
 	});

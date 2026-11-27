@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { cruise } from "../cruise-lib.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const EXPECTED_MODULES = 45;
+const EXPECTED_MODULES = 48;
 const expected = [
 	["renderer-ui-no-electron", "apps/renderer/src/violation.ts"], // resolves via fixture node_modules
 	["renderer-ui-no-electron", "apps/renderer/src/required.ts"], // require()
@@ -21,6 +21,8 @@ const expected = [
 	["contract-tests-only-zod-vitest", "packages/contract/src/violation.test.ts"], // node:fs in a test
 	["ui-no-apps-or-contract", "packages/ui/src/index.ts"],
 	["ui-no-apps-or-contract", "packages/ui/.storybook/preview.ts"], // outside src
+	["ui-no-apps-or-contract", "packages/ui/src/usesRuntime.ts"], // @ak-studio/runtime
+	["ui-no-apps-or-contract", "packages/ui/src/usesCatalog.ts"], // @ak-studio/kernel-catalog
 	["desktop-is-private", "apps/renderer/src/violation.ts"],
 	["runtime-only-contract-zod", "packages/runtime/src/index.ts"], // bare fs
 	["runtime-only-contract-zod", "packages/runtime/src/electron.ts"],

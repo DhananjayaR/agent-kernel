@@ -75,14 +75,14 @@ module.exports = {
 		{
 			name: "ui-no-apps-or-contract",
 			comment:
-				"packages/ui (the whole member: src, .storybook, config files) imports neither apps/* nor @ak-studio/contract.",
+				"packages/ui (the whole member: src, .storybook, config files) is presentational: it imports neither apps/*, @ak-studio/contract, @ak-studio/runtime nor @ak-studio/kernel-catalog.",
 			severity: "error",
 			from: { path: "^packages/ui/", pathNot: NOT_INSTALLED_OR_BUILT },
 			to: {
 				path: [
 					"^apps/",
-					"^packages/contract/",
-					"^@ak-studio/(contract|renderer|desktop)($|/)",
+					"^packages/(contract|runtime|kernel-catalog)/",
+					"^@ak-studio/(contract|runtime|kernel-catalog|renderer|desktop)($|/)",
 				],
 			},
 		},

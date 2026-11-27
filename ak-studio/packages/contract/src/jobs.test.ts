@@ -40,7 +40,7 @@ describe("job operations", () => {
 		]);
 	});
 
-	it("job.respond takes jobId, requestId and a strict answer", () => {
+	it("job.respond takes jobId, requestId and a strict answer, each bounded", () => {
 		const input = { jobId: "j1", requestId: "r1", answer: { optionId: "yes" } };
 		expect(jobRespond.input.parse(input)).toEqual(input);
 		expect(
@@ -51,6 +51,10 @@ describe("job operations", () => {
 			{ ...input, answer: { optionId: "yes", extra: 1 } },
 			{ ...input, jobId: "" },
 			{ jobId: "j1", answer: {} },
+			// Bounded (P1b final review, minor 7).
+			{ ...input, requestId: "r".repeat(101) },
+			{ ...input, answer: { name: "n".repeat(257) } },
+			{ ...input, answer: { optionId: "o".repeat(101) } },
 		]) {
 			expect(jobRespond.input.safeParse(bad).success).toBe(false);
 		}

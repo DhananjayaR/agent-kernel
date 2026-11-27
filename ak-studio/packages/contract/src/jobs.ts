@@ -12,10 +12,11 @@ export const jobRespond = command({
 	name: "job.respond",
 	input: z.strictObject({
 		jobId: JobId,
-		requestId: z.string().min(1),
+		// JobService's ids are `request-<n>`; option ids are short words; a name typed to confirm is a resource's name.
+		requestId: z.string().min(1).max(100),
 		answer: z.strictObject({
-			optionId: z.string().optional(),
-			name: z.string().optional(),
+			optionId: z.string().max(100).optional(),
+			name: z.string().max(256).optional(),
 		}),
 	}),
 	output: z.object({}),

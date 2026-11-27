@@ -116,7 +116,10 @@ export const appSetLayout = command({
  */
 export const appSetUnsaved = command({
 	name: "app.setUnsaved",
-	input: z.strictObject({ items: z.array(z.string().min(1)) }),
+	// A label names one view ("Config: session section"); a window has a few views at most.
+	input: z.strictObject({
+		items: z.array(z.string().min(1).max(200)).max(100),
+	}),
 	output: z.object({}),
 });
 

@@ -131,7 +131,7 @@ describe("the operations map", () => {
 		expect(appSetTheme.input.safeParse({}).success).toBe(false);
 	});
 
-	it("declares app.setUnsaved over labels only, strict, answering nothing", () => {
+	it("declares app.setUnsaved over bounded labels only, strict, answering nothing", () => {
 		expect(appSetUnsaved.shape).toBe("command");
 		expect(
 			appSetUnsaved.input.parse({ items: ["Config: session section"] }),
@@ -143,6 +143,9 @@ describe("the operations map", () => {
 			{ items: [""] },
 			{ items: [1] },
 			{ items: [], extra: true },
+			// Bounded (P1b final review, minor 7): 100 labels, 200 characters each.
+			{ items: Array.from({ length: 101 }, (_, i) => `View ${i}`) },
+			{ items: ["x".repeat(201)] },
 		]) {
 			expect(
 				appSetUnsaved.input.safeParse(bad).success,

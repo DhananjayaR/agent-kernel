@@ -3,6 +3,7 @@
 // notice), and the kernel capabilities it uses; app/features.ts lists the manifests and
 // app/registry.ts builds the shell's tabs, the router's routes, the command list and the shortcut map from them.
 // Adding a feature never edits the shell. A manifest is checked when it is defined.
+import type { JobKindName } from "@ak-studio/contract";
 import type { ReactNode } from "react";
 import type { AppCommand } from "./command";
 
@@ -33,10 +34,11 @@ export interface FeatureManifest {
 	routes?: readonly FeatureRoute[];
 	commands: readonly AppCommand[];
 	/**
-	 * The job kinds (job operation names, `about.demoJob`) the feature owns: their background job notices go on its
-	 * tab, and "Show" focuses it. Each contract job kind is owned by exactly one feature (a registry test).
+	 * The job kinds (job operation names, `about.demoJob`; a name that is not one fails the typecheck) the feature
+	 * owns: their background job notices go on its tab, and "Show" focuses it. Each contract job kind is owned by
+	 * exactly one feature (a registry test).
 	 */
-	jobs?: readonly string[];
+	jobs?: readonly JobKindName[];
 	/** The id of one of its commands that brings the feature on screen (the background job notice's "Show"). */
 	show?: string;
 	/** Every kernel capability (catalog id) the feature uses; a test checks each is in the catalog. */
