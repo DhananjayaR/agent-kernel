@@ -1,7 +1,10 @@
 // The renderer's one entry point to the bridge. It picks the IPC transport when the preload exposed
 // `window.studio` (the Electron app), and the mock transport in a plain browser. Served from `app:` without
 // `window.studio` (the preload failed), it never falls back to fixtures: every call fails with
-// `bridge.unavailable`, so the app shows an error instead of fake data.
+// `bridge.unavailable`, so the app shows an error instead of fake data. The mock (a whole ServiceRegistry, the
+// runtime's services and the fixture project) is loaded with `import()` only in the browser's branch, so the app's
+// production renderer never loads it (P1b final review, minor 3); `getTransport` stays synchronous, answering a
+// transport that defers to the mock until it has loaded.
 import {
 	ERROR_CODES,
 	type StudioBridge,
@@ -10,7 +13,6 @@ import {
 	type Transport,
 } from "@ak-studio/contract";
 import { createIpcTransport, logStreamError } from "./ipcTransport";
-import { createMockTransport } from "./mockTransport";
 
 export type { StudioError, Transport } from "@ak-studio/contract";
 export { isStudioFailure, StudioFailure } from "@ak-studio/contract";
@@ -33,6 +35,54 @@ export function createUnavailableTransport(error: StudioError): Transport {
 			logStreamError(name, error);
 			onError?.(error);
 			return () => {};
+		},
+	};
+}
+
+/** The error every call gets when the mock transport could not be loaded (`detail`: why). */
+function mockLoadError(err: unknown): StudioError {
+	return {
+		code: ERROR_CODES.unavailable,
+		message: "The app's bridge is not available.",
+		detail: `the mock transport did not load: ${err instanceof Error ? err.message : String(err)}`,
+	};
+}
+
+/**
+ * A transport that loads another with `load` (once, at once) and forwards to it: requests after the load, in the
+ * order they were made; a subscription opens once loaded, and its unsubscribe, called before that, means it never
+ * opens. If the load fails, every request rejects and every subscription fails with `bridge.unavailable`.
+ */
+export function createDeferredTransport(
+	load: () => Promise<Transport>,
+): Transport {
+	const ready = load().then(
+		(transport) => ({ ok: true as const, transport }),
+		(err: unknown) => ({ ok: false as const, error: mockLoadError(err) }),
+	);
+	return {
+		request: (name, input) =>
+			ready.then((loaded) =>
+				loaded.ok
+					? loaded.transport.request(name, input)
+					: Promise.reject(new StudioFailure(loaded.error)),
+			),
+		subscribe: (name, input, onEvent, onError) => {
+			let stopped = false;
+			let stop: (() => void) | undefined;
+			void ready.then((loaded) => {
+				if (stopped) return;
+				if (loaded.ok) {
+					stop = loaded.transport.subscribe(name, input, onEvent, onError);
+				} else {
+					logStreamError(name, loaded.error);
+					onError?.(loaded.error);
+				}
+			});
+			return () => {
+				stopped = true;
+				stop?.();
+			};
 		},
 	};
 }
@@ -72,7 +122,12 @@ export function selectTransport(
 			transport: createUnavailableTransport(BRIDGE_MISSING_ERROR),
 		};
 	}
-	return { kind: "mock", transport: createMockTransport() };
+	return {
+		kind: "mock",
+		transport: createDeferredTransport(() =>
+			import("./mockTransport").then((mock) => mock.createMockTransport()),
+		),
+	};
 }
 
 let current: { kind: TransportKind; transport: Transport } | undefined;
