@@ -2,7 +2,7 @@
 // state frame with the version needed and the upgrade command to copy), the same without a command yet, a removed
 // feature, a form section (the "Needs {since}" tag in the section list; opened, a banner over read-only fields), one
 // control (it keeps its place with the tag; pressing it opens a popover with the version, the command and the docs
-// link), a removed control, the keyboard, and a project whose OAK version is not known (P2-plan ruling 10) at each
+// link), a removed control, the keyboard, a project known only by its constraint ("asks for", P2 Task 15), and a project whose OAK version is not known (P2-plan ruling 10) at each
 // size: "OAK version unknown" with what to do, and no upgrade command.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
@@ -63,6 +63,21 @@ export const Tab: Story = {
 			within(el).getByRole("button", { name: "Open the docs" }),
 		);
 		await expect(args.onOpenDocs).toHaveBeenCalledOnce();
+	},
+};
+
+/**
+ * A project known only by its constraint (">=0.10", nothing installed or locked; P2 Task 15): the notice says the
+ * project asks for that version, never that it uses it.
+ */
+export const TabConstraintOnly: Story = {
+	args: { version: ">=0.10", versionIsConstraint: true },
+	play: async ({ canvasElement }) => {
+		const el = notice(canvasElement);
+		await expect(el).toHaveTextContent(
+			"This project asks for OAK >=0.10 and it is not installed yet. Upgrade OAK in this project to use it.",
+		);
+		await expect(el).not.toHaveTextContent("uses OAK");
 	},
 };
 

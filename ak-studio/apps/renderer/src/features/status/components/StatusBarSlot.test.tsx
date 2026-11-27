@@ -3,15 +3,8 @@
 // only), a probe scripted to answer a newer OAK or nothing usable, a pyproject.toml made unreadable and the watch
 // told, a resolve held open, and a failed `kernel.resolve` announced as a job. Each item's words are the app's;
 // the banner comes and goes with the version.
-import type { Job } from "@ak-studio/contract";
-import {
-	act,
-	configure,
-	render,
-	screen,
-	waitFor,
-	within,
-} from "@testing-library/react";
+import { type Job, StudioFailure, studioError } from "@ak-studio/contract";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -19,6 +12,7 @@ import type {
 	MockTransportOptions,
 } from "../../../shared/bridge/mockTransport";
 import { RELEASE_NOTES_URL } from "../../../shared/kernel/upgrade";
+import { bindFailureNotice } from "../../../shared/patterns/failureNotice";
 import { MockApp } from "../../../test/MockApp";
 import {
 	GIT_HEAD,
@@ -33,10 +27,6 @@ import { BelowFloorBanner } from "./BelowFloorBanner";
 import { StatusBarSlot } from "./StatusBarSlot";
 
 let backend: MockBackend | undefined;
-
-// The mock opens its start project through the real `project.open` job (the folder read, the probe) before it answers
-// anything, which takes over a second in happy-dom: each wait gets five.
-configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
 	backend = undefined;
@@ -258,6 +248,85 @@ describe("the status bar", () => {
 		expect(popover.textContent).toContain(
 			"The project's interpreter stopped the version check.",
 		);
+	});
+
+	it("drops a failed resolve's unknown once the project's version is read again by reopening it", async () => {
+		renderStatus();
+		await versionItem("OAK 0.10.2");
+		const id = await openProjectId();
+		act(() =>
+			backend?.events.emit({
+				type: "job.updated",
+				job: {
+					id: "job-failed-resolve",
+					kind: "kernel.resolve",
+					title: "Find the OAK version",
+					state: "failed",
+					commandIds: [],
+					cancellable: true,
+					survivesQuit: false,
+					projectId: id,
+					error: { code: "internal.unexpected", message: "It failed." },
+					seq: 1,
+				} as Job,
+			}),
+		);
+		await versionItem("OAK version unknown");
+		// Opening the same folder again reads its version again (project.open's own step, no kernel.resolve job).
+		await act(async () => {
+			await backend?.transport.request("project.open", { path: PROJECT_ROOT });
+		});
+		await versionItem("OAK 0.10.2");
+	});
+
+	it("shows the folder as people read it and copies its full path", async () => {
+		const user = userEvent.setup();
+		const writeText = vi.fn(async (_text: string) => {});
+		Object.defineProperty(navigator, "clipboard", {
+			value: { writeText },
+			configurable: true,
+		});
+		renderStatus({
+			handlers: {
+				"project.status": () => ({
+					root: "/home/studio/code/support-triage",
+					displayRoot: "~/code/support-triage",
+					fileSync: "inSync",
+				}),
+			},
+		});
+		await waitFor(() =>
+			expect(bar().textContent).toContain("~/code/support-triage"),
+		);
+		await user.click(within(bar()).getByRole("button", { name: "Copy path" }));
+		expect(writeText).toHaveBeenCalledWith("/home/studio/code/support-triage");
+	});
+
+	it("reports a release notes link the app refuses, rather than failing silently", async () => {
+		const notices: string[] = [];
+		const unbind = bindFailureNotice((notice) => notices.push(notice.title));
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const user = userEvent.setup();
+		renderStatus({
+			project: "older-minor",
+			handlers: {
+				"app.openExternal": () => {
+					throw new StudioFailure(
+						studioError("app.linkNotAllowed", "That address is not allowed."),
+					);
+				},
+			},
+		});
+		await waitFor(() => expect(banner()).not.toBeNull());
+		await user.click(
+			within(banner() as HTMLElement).getByRole("button", {
+				name: "Release notes",
+			}),
+		);
+		await waitFor(() =>
+			expect(notices).toEqual(["The release notes could not be opened"]),
+		);
+		unbind();
 	});
 
 	it("is resolving before the version's first answer", async () => {
