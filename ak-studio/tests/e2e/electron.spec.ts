@@ -11,7 +11,15 @@
 // temporary folder the test owns and removes). The app is launched with PATH set to a folder of stub tools only
 // (tests/e2e/stubs/bin) and HOME to a temporary folder, so no real tool, no ~/.local/bin and no real `uv python find`
 // can answer.
+//
+// P2 Task 16 adds the P2 cases: Welcome and the toolchain check, each fixture's version state, the not-an-OAK-project
+// modals, a missing required tool (launched with a stub left off PATH), the recent list after a relaunch, and what
+// only the real main process has: the version item following a change to pyproject.toml on disk, Stop on a hanging
+// command, a 10,000-line burst in the Commands panel, and closing a project with a job running. Projects with an
+// environment get a stub interpreter (tests/e2e/stubs/interpreters, shell scripts) at `.venv/bin/python` in their
+// copy; the hang and the burst are stub interpreters too, run by a re-read of the version.
 import {
+	copyFileSync,
 	cpSync,
 	existsSync,
 	mkdirSync,
@@ -28,6 +36,7 @@ import {
 	type ElectronApplication,
 	_electron as electron,
 	expect,
+	type Locator,
 	type Page,
 	test,
 } from "@playwright/test";
@@ -45,9 +54,20 @@ import {
 	section,
 } from "./aboutSteps";
 import {
+	checkInstalledVersion,
+	checkOpeningCommands,
+	checkWelcomeToolchain,
+	commandOption,
+	definition,
 	type FixtureName,
+	OPEN_TIMEOUT,
 	openFixtureProject,
 	openRecentProject,
+	PROBE_COMMAND,
+	shellTabs,
+	statusBar,
+	toolRow,
+	versionItem,
 } from "./projectSteps";
 
 /** Main's test hooks (apps/desktop/src/main/index.ts, StudioTestHooks). */
@@ -67,8 +87,32 @@ interface Studio {
 /** The e2e folder (tests/e2e), where the stub tools are. */
 const e2eDir = () => test.info().project.testDir;
 
-/** Launches the built app with test hooks on, on `userDataDir`; the caller closes it (or kills it). */
-async function launchStudio(userDataDir: string): Promise<Studio> {
+/** The stub tools (tests/e2e/stubs/bin): python3.12, uv and git. */
+type StubTool = "python3.12" | "uv" | "git";
+
+/**
+ * The PATH the app is launched with: the stub tools' folder, or (when `leaveOut` names some) a folder of the others
+ * made in the data folder, so a required tool can be missing.
+ */
+function stubPath(userDataDir: string, leaveOut: readonly StubTool[]): string {
+	const stubs = join(e2eDir(), "stubs/bin");
+	if (leaveOut.length === 0) return stubs;
+	const bin = join(userDataDir, "stub-bin");
+	mkdirSync(bin, { recursive: true });
+	for (const tool of readdirSync(stubs))
+		if (!leaveOut.includes(tool as StubTool))
+			copyFileSync(join(stubs, tool), join(bin, tool));
+	return bin;
+}
+
+/**
+ * Launches the built app with test hooks on, on `userDataDir`; the caller closes it (or kills it). `leaveOut` names
+ * stub tools left off its PATH.
+ */
+async function launchStudio(
+	userDataDir: string,
+	leaveOut: readonly StubTool[] = [],
+): Promise<Studio> {
 	const desktopDir = resolve(test.info().project.testDir, "../../apps/desktop");
 	const mainEntry = join(desktopDir, "out/main/index.js");
 	if (!existsSync(mainEntry)) {
@@ -88,7 +132,7 @@ async function launchStudio(userDataDir: string): Promise<Studio> {
 	env.AK_STUDIO_TEST_HOOKS = "1";
 	// Ruling 21's launch environment: only the stub tools on PATH, and a home folder of the test's own (inside the
 	// data folder, so it goes with it).
-	env.PATH = join(e2eDir(), "stubs/bin");
+	env.PATH = stubPath(userDataDir, leaveOut);
 	env.HOME = join(userDataDir, "home");
 	mkdirSync(env.HOME, { recursive: true });
 	const app = await electron.launch({
@@ -116,17 +160,20 @@ async function launchStudio(userDataDir: string): Promise<Studio> {
  * launch, the body or `app.close()` throws; removal retries, since on Windows the app's child processes can hold
  * files for a moment after close. A caller that passes `userDataDir` (a restart test) owns the folder; so does one
  * that passes `projectsDir`, the folder the fixture copies are made in (a restart test that reopens the same copy).
+ * `environment` adds a stub interpreter to the copy (addInterpreter); `leaveOut` launches without some stub tools.
  * Main's native dialogs are stubbed (stubDialogs). After the body, while the app still runs, no dialog may have come
  * that the test did not queue an answer for, and no queued answer may be left unused (a test that expected a dialog
  * that never came): either fails the test. Teardown's own quit questions (a test that leaves a job running or a note
  * unsaved) come after that check, and the stub lets that quit go on.
  */
 async function withStudio(
-	body: (studio: Studio) => Promise<void>,
+	body: (studio: Studio & { projectsDir: string }) => Promise<void>,
 	options: {
 		userDataDir?: string;
 		projectsDir?: string;
 		open?: FixtureName | false;
+		environment?: Interpreter;
+		leaveOut?: readonly StubTool[];
 	} = {},
 ) {
 	const ownFolder = options.userDataDir === undefined;
@@ -137,10 +184,11 @@ async function withStudio(
 	try {
 		userDataDir ??= mkdtempSync(join(tmpdir(), "ak-studio-e2e-"));
 		projectsDir ??= mkdtempSync(join(tmpdir(), "ak-studio-e2e-projects-"));
-		studio = await launchStudio(userDataDir);
+		studio = await launchStudio(userDataDir, options.leaveOut);
 		const open = options.open ?? "support-triage";
-		if (open !== false) await openProject(studio, open, projectsDir);
-		await body(studio);
+		if (open !== false)
+			await openProject(studio, open, projectsDir, options.environment);
+		await body({ ...studio, projectsDir });
 		if (studio.app.process().exitCode === null)
 			await expectOnlyQueuedDialogs(studio.app);
 	} finally {
@@ -155,20 +203,46 @@ async function withStudio(
 
 /**
  * Opens fixture `name` from Welcome: a copy of ak-studio/fixtures/<name> in `projectsDir` (made once, so a relaunch
- * reopens the same folder), answered by the stubbed folder dialog, then "Open folder" (projectSteps.ts).
+ * reopens the same folder), answered by the stubbed folder dialog, then "Open folder" (projectSteps.ts). With
+ * `environment`, the copy gets that stub interpreter first.
  */
 async function openProject(
 	studio: Studio,
 	name: FixtureName,
 	projectsDir: string,
+	environment?: Interpreter,
 ): Promise<void> {
+	const copy = fixtureCopy(projectsDir, name);
+	if (environment !== undefined) addInterpreter(copy, environment);
+	await chooseFixtureFolder(studio.app, copy);
+	await openFixtureProject(studio.page, name);
+}
+
+/** A copy of ak-studio/fixtures/<name> in `projectsDir`, made the first time it is asked for. */
+function fixtureCopy(projectsDir: string, name: string): string {
 	const copy = join(projectsDir, name);
 	if (!existsSync(copy))
 		cpSync(resolve(e2eDir(), "../../fixtures", name), copy, {
 			recursive: true,
 		});
-	await chooseFixtureFolder(studio.app, copy);
-	await openFixtureProject(studio.page, name);
+	return copy;
+}
+
+/**
+ * The stub project interpreters (tests/e2e/stubs/interpreters, shell scripts): `python` answers the version probe
+ * (agentkernel 0.10.2 installed), `python-hang` waits until stopped, `python-burst` writes 10,000 lines and then
+ * answers.
+ */
+type Interpreter = "python" | "python-hang" | "python-burst";
+
+/** Puts stub interpreter `which` at `<project>/.venv/bin/python` (replacing one already there). */
+function addInterpreter(project: string, which: Interpreter): void {
+	const bin = join(project, ".venv/bin");
+	mkdirSync(bin, { recursive: true });
+	copyFileSync(
+		join(e2eDir(), "stubs/interpreters", which),
+		join(bin, "python"),
+	);
 }
 
 /** A native message box main showed, as the stub recorded it. */
@@ -411,7 +485,7 @@ test("each tab opens its empty state, naming the phase that fills it", async () 
 			["Test & trace", "test-trace", /P8.*P9/],
 			["Deploy", "deploy", /P10/],
 		] as const;
-		// The five product tabs, then About's temporary one (it goes with the About feature when P2 lands).
+		// The five product tabs, then About's temporary one (development and e2e builds only; it goes with the About feature in P8).
 		await expect(
 			page.getByRole("tablist", { name: "Project views" }).getByRole("tab"),
 		).toHaveText([...tabs.map(([name]) => name), "About"]);
@@ -1068,4 +1142,405 @@ test("a 10,000-line burst on the ticker keeps the window responsive, and the lis
 		await ticker.getByRole("button", { name: "Stop" }).click();
 		await expect(ticker.getByRole("button", { name: "Start" })).toBeVisible();
 	});
+});
+
+// ---- P2: a project and its OAK version (Task 16) ----
+
+/** older-minor's upgrade command: its own dependency line (`agentkernel[openai]==0.9.3`) raised to the floor. */
+const UPGRADE_COMMAND = /^uv add "agentkernel\[openai\]>=0\.10(\.0)?"$/;
+
+/** Writes `file` in project folder `root` again with the same text, so the watcher reports a change. */
+function touch(root: string, file: string): void {
+	const path = join(root, file);
+	writeFileSync(path, readFileSync(path));
+}
+
+/** Runs an app command from the command palette by its title, as the palette lists it ("Shell: Close project"). */
+async function runFromPalette(page: Page, title: string): Promise<void> {
+	await page.keyboard.press("Control+k");
+	const palette = page.getByRole("dialog", { name: "Command palette" });
+	await expect(palette).toBeVisible();
+	await page.keyboard.type(title);
+	await expect(palette.getByRole("option").first()).toContainText(title);
+	await page.keyboard.press("Enter");
+	await expect(palette).toBeHidden();
+}
+
+/** Opens the bottom panel's Commands view and answers its list. */
+async function openCommandsPanel(page: Page): Promise<Locator> {
+	await page
+		.getByRole("region", { name: "Panel" })
+		.getByRole("tab", { name: "Commands" })
+		.click();
+	return page
+		.getByRole("tabpanel", { name: "Commands" })
+		.getByRole("listbox", { name: "Commands" });
+}
+
+/**
+ * Swaps the open project's interpreter for stub `which`, then writes uv.lock again: the watcher's change starts a
+ * re-read of the version (`kernel.resolve`), whose probe runs the new stub. Answers the Commands list, open, once
+ * that probe's command is listed as running.
+ */
+async function rereadWith(
+	page: Page,
+	project: string,
+	which: Interpreter,
+): Promise<{ list: Locator; probe: Locator }> {
+	const list = await openCommandsPanel(page);
+	// The opening's probe, ended, so the re-read's is the second.
+	await expect(commandOption(list, PROBE_COMMAND)).toHaveCount(1);
+	addInterpreter(project, which);
+	touch(project, "uv.lock");
+	const probe = commandOption(list, PROBE_COMMAND).nth(1);
+	await expect(probe).toContainText("Running", { timeout: OPEN_TIMEOUT });
+	return { list, probe };
+}
+
+/**
+ * Samples the page's frame times (requestAnimationFrame gaps) while `during` runs, then half a second more, and
+ * answers them (the first gap, from before sampling, left out). The About burst test above samples the same way;
+ * it is kept as it was since P1b.
+ */
+async function sampleFrames(
+	page: Page,
+	during: () => Promise<void>,
+): Promise<number[]> {
+	await page.evaluate(() => {
+		const w = window as unknown as { __frames: number[]; __sampling: boolean };
+		w.__frames = [];
+		w.__sampling = true;
+		let last = performance.now();
+		const sample = (now: number) => {
+			w.__frames.push(now - last);
+			last = now;
+			if (w.__sampling) requestAnimationFrame(sample);
+		};
+		requestAnimationFrame(sample);
+	});
+	await during();
+	await page.waitForTimeout(500);
+	return page.evaluate(() => {
+		const w = window as unknown as { __frames: number[]; __sampling: boolean };
+		w.__sampling = false;
+		return w.__frames.slice(1);
+	});
+}
+
+/**
+ * P1b's frame-time limits: more than 30 frames sampled (so a stalled requestAnimationFrame cannot pass), the longest
+ * gap under 200 ms and the median under 50 ms. Logs and annotates the numbers.
+ */
+function expectResponsive(frames: readonly number[]): void {
+	const sorted = [...frames].sort((a, b) => a - b);
+	const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+	const longest = sorted[sorted.length - 1] ?? 0;
+	const measured = `${frames.length} frames, median ${median.toFixed(1)} ms, longest ${longest.toFixed(1)} ms`;
+	console.log(`[commands burst] ${measured}`);
+	test
+		.info()
+		.annotations.push({ type: "burst frame times", description: measured });
+	expect(frames.length).toBeGreaterThan(30);
+	expect(longest).toBeLessThan(200);
+	expect(median).toBeLessThan(50);
+}
+
+test("launch with no recent project: Welcome, the toolchain check, and its commands in the Commands dialog", async () => {
+	await withStudio(
+		async ({ page }) => {
+			await expect(page).toHaveURL(/#\/welcome$/);
+			await checkWelcomeToolchain(page);
+			// No stub answers for the tools only some features need: they read "Not installed", and the banner (which
+			// names only missing required tools) does not show.
+			const main = page.getByRole("main");
+			await expect(toolRow(page, "Terraform")).toContainText("Not installed");
+			await expect(main.getByText(/to create or run a project\.$/)).toHaveCount(
+				0,
+			);
+		},
+		{ open: false },
+	);
+});
+
+test("opens support-triage with a stub environment: the shell, OAK 0.10.2 installed in .venv, and the detection and opening commands", async () => {
+	await withStudio(
+		async ({ page }) => {
+			await expect(shellTabs(page)).toBeVisible();
+			await checkInstalledVersion(page);
+			await checkOpeningCommands(page);
+		},
+		{ environment: "python" },
+	);
+});
+
+test("opens support-triage with no environment: the version from uv.lock, and No Python environment", async () => {
+	await withStudio(async ({ page }) => {
+		await expect(statusBar(page)).toContainText("No Python environment", {
+			timeout: OPEN_TIMEOUT,
+		});
+		// Locked, not installed: the lock's version, with its note.
+		await expect(versionItem(page)).toHaveAccessibleName(
+			"OAK 0.10.2 · not installed",
+		);
+		await versionItem(page).click();
+		const popover = page.getByRole("dialog", { name: /^OAK 0\.10\.2/ });
+		await expect(definition(popover, "Source")).toHaveText("From uv.lock");
+		await expect(definition(popover, "Python")).toHaveText(
+			"No Python environment",
+		);
+		await page.keyboard.press("Escape");
+		await expect(popover).toBeHidden();
+	});
+});
+
+test("older-minor opens read-only: the banner under the top bar with the upgrade command", async () => {
+	await withStudio(
+		async ({ page }) => {
+			const banner = page.locator('[data-slot="below-floor-banner"]');
+			await expect(banner).toContainText(
+				"This project uses OAK 0.9.3. OAK Studio supports 0.10 and later, so it opens read-only.",
+				{ timeout: OPEN_TIMEOUT },
+			);
+			await expect(banner).toContainText(
+				"To change it here, upgrade OAK in this project:",
+			);
+			await expect(banner.locator("code")).toHaveText(UPGRADE_COMMAND);
+			await expect(
+				banner.getByRole("button", { name: "Release notes" }),
+			).toBeVisible();
+			await expect(versionItem(page)).toHaveAccessibleName(/^OAK 0\.9\.3/);
+			await expect(versionItem(page)).toContainText("read-only");
+		},
+		{ open: "older-minor" },
+	);
+});
+
+test("no-environment: the version item says its constraint is not installed", async () => {
+	await withStudio(
+		async ({ page }) => {
+			await expect(versionItem(page)).toContainText("not installed", {
+				timeout: OPEN_TIMEOUT,
+			});
+			await expect(versionItem(page)).toHaveAccessibleName(/^OAK >=0\.10\b/);
+			await versionItem(page).click();
+			const popover = page.getByRole("dialog", { name: /^OAK >=0\.10/ });
+			await expect(definition(popover, "Source")).toHaveText(
+				"From pyproject.toml, not installed yet",
+			);
+			await page.keyboard.press("Escape");
+			await expect(popover).toBeHidden();
+			await expect(
+				page.locator('[data-slot="below-floor-banner"]'),
+			).toHaveCount(0);
+		},
+		{ open: "no-environment" },
+	);
+});
+
+test("not-oak and an empty folder each show their modal, and Choose another folder opens a project", async () => {
+	for (const [folder, title] of [
+		["not-oak", "not-oak is a Python project without OAK"],
+		["empty-folder", "empty-folder is empty"],
+	] as const) {
+		await withStudio(
+			async ({ app, page, projectsDir }) => {
+				const chosen =
+					folder === "not-oak"
+						? fixtureCopy(projectsDir, folder)
+						: join(projectsDir, folder);
+				mkdirSync(chosen, { recursive: true });
+				await chooseFixtureFolder(app, chosen);
+				await page.getByRole("button", { name: "Open folder" }).click();
+				const modal = page.getByRole("dialog", { name: title });
+				await expect(modal).toBeVisible({ timeout: OPEN_TIMEOUT });
+				// Choose another folder asks the folder dialog again: this time it answers support-triage.
+				await chooseFixtureFolder(
+					app,
+					fixtureCopy(projectsDir, "support-triage"),
+				);
+				await modal
+					.getByRole("button", { name: "Choose another folder" })
+					.click();
+				await expect(shellTabs(page)).toBeVisible({ timeout: OPEN_TIMEOUT });
+				await expect(modal).toBeHidden();
+				await expect(
+					page
+						.getByRole("banner")
+						.getByRole("button", { name: "support-triage", exact: true }),
+				).toBeVisible();
+			},
+			{ open: false },
+		);
+	}
+});
+
+test("a required tool missing: Welcome's banner names it, and Open folder still opens a project", async () => {
+	await withStudio(
+		async ({ app, page, projectsDir }) => {
+			const main = page.getByRole("main");
+			await expect(
+				main.getByText("Install uv to create or run a project."),
+			).toBeVisible({ timeout: OPEN_TIMEOUT });
+			await expect(toolRow(page, "uv")).toContainText("Missing");
+			await expect(
+				main.getByRole("link", { name: "How to install uv" }).first(),
+			).toBeVisible();
+			await chooseFixtureFolder(
+				app,
+				fixtureCopy(projectsDir, "support-triage"),
+			);
+			await openFixtureProject(page, "support-triage");
+			await expect(versionItem(page)).toHaveAccessibleName(
+				"OAK 0.10.2 · not installed",
+			);
+		},
+		{ open: false, leaveOut: ["uv"] },
+	);
+});
+
+test("after quit and relaunch the project is in the recent list with its version, and opens from there", async () => {
+	await withDataFolder(async (dir, projectsDir) => {
+		await withStudio(
+			async ({ page }) => {
+				await expect(versionItem(page)).toHaveAccessibleName("OAK 0.10.2");
+			},
+			{ userDataDir: dir, projectsDir, environment: "python" },
+		);
+		await withStudio(
+			async ({ page }) => {
+				const row = page
+					.getByRole("main")
+					.getByRole("listitem")
+					.filter({
+						has: page.getByRole("button", {
+							name: "Open support-triage",
+							exact: true,
+						}),
+					});
+				await expect(row).toContainText("OAK 0.10.2");
+				await expect(
+					page.getByRole("heading", { name: "No projects yet" }),
+				).toHaveCount(0);
+				await openRecentProject(page, "support-triage");
+				await checkInstalledVersion(page);
+			},
+			{ userDataDir: dir, projectsDir, open: false },
+		);
+	});
+});
+
+test("a change to pyproject.toml on disk is read again, and the version item follows", async () => {
+	await withStudio(
+		async ({ page, projectsDir }) => {
+			await expect(versionItem(page)).toHaveAccessibleName(/^OAK >=0\.10\b/, {
+				timeout: OPEN_TIMEOUT,
+			});
+			const project = join(projectsDir, "no-environment");
+			const pyproject = join(project, "pyproject.toml");
+			writeFileSync(
+				pyproject,
+				readFileSync(pyproject, "utf8").replace(
+					'"agentkernel[openai]>=0.10"',
+					'"agentkernel[openai]>=0.10.2"',
+				),
+			);
+			// The last answer stands until the re-read's own (P2 ruling 15, as fixed in Task 15): the final state.
+			await expect(versionItem(page)).toHaveAccessibleName(
+				/^OAK >=0\.10\.2\b/,
+				{ timeout: OPEN_TIMEOUT },
+			);
+			await expect(versionItem(page)).toContainText("not installed");
+			await expect(statusBar(page)).toContainText("Files in sync");
+		},
+		{ open: "no-environment" },
+	);
+});
+
+test("Stop on a hanging stub tool's command: its row reads Stopped, and the last answer stands", async () => {
+	await withStudio(
+		async ({ page, projectsDir }) => {
+			await checkInstalledVersion(page);
+			const { probe } = await rereadWith(
+				page,
+				join(projectsDir, "support-triage"),
+				"python-hang",
+			);
+			await probe.click();
+			const detail = page.locator('[data-slot="commands-detail"]').first();
+			await expect(detail.getByText("stub python: waiting")).toBeVisible();
+			await detail.getByRole("button", { name: "Stop" }).click();
+			await expect(probe).toContainText("Stopped", { timeout: STEP_TIMEOUT });
+			await expect(detail.getByRole("button", { name: "Stop" })).toHaveCount(0);
+			await expect(versionItem(page)).toHaveAccessibleName("OAK 0.10.2");
+		},
+		{ environment: "python" },
+	);
+});
+
+test("a 10,000-line burst from a stub tool keeps the window responsive, and the Commands panel shows its last line", async () => {
+	await withStudio(
+		async ({ page, projectsDir }) => {
+			await checkInstalledVersion(page);
+			const { probe } = await rereadWith(
+				page,
+				join(projectsDir, "support-triage"),
+				"python-burst",
+			);
+			await probe.click();
+			const output = page.getByRole("region", { name: "Output" });
+			await expect(output.getByText("Burst starting")).toBeVisible();
+			const frames = await sampleFrames(page, async () => {
+				// Sampling began before the burst (the stub waits two seconds after its first line): a run that
+				// selected the command too late, and would measure only idle frames, fails here.
+				expect(await output.getByText(/^Burst line /).count()).toBe(0);
+				// The list follows the end: the burst's last numbered line, then the probe's answer, the last of all.
+				await expect(output.getByText("Burst line 10000 of 10000")).toBeVisible(
+					{
+						timeout: STEP_TIMEOUT,
+					},
+				);
+				await expect(output.getByText(/"version": "0\.10\.2"/)).toBeVisible();
+			});
+			expectResponsive(frames);
+			await expect(probe).toContainText("Exit 0", { timeout: STEP_TIMEOUT });
+		},
+		{ environment: "python" },
+	);
+});
+
+test("closing a project with a job running asks first: Keep working stays, Cancel jobs and close goes to Welcome", async () => {
+	await withStudio(
+		async ({ app, page, projectsDir }) => {
+			await checkInstalledVersion(page);
+			const { probe } = await rereadWith(
+				page,
+				join(projectsDir, "support-triage"),
+				"python-hang",
+			);
+			await answerDialogs(app, ["Keep working"]);
+			await runFromPalette(page, "Close project");
+			await expect.poll(() => dialogCalls(app)).toHaveLength(1);
+			expect((await dialogCalls(app))[0]).toMatchObject({
+				message: "Close the project and cancel 1 job?",
+				buttons: ["Cancel jobs and close", "Keep working"],
+				answer: "Keep working",
+			});
+			// Still open, the job still running.
+			await page.waitForTimeout(500);
+			await expect(shellTabs(page)).toBeVisible();
+			await expect(probe).toContainText("Running");
+
+			await answerDialogs(app, ["Cancel jobs and close"]);
+			await runFromPalette(page, "Close project");
+			await expect(page).toHaveURL(/#\/welcome$/, { timeout: STEP_TIMEOUT });
+			await expect(
+				page.getByRole("main").getByRole("heading", { name: "Open a project" }),
+			).toBeVisible();
+			expect((await dialogCalls(app)).map((call) => call.answer)).toEqual([
+				"Keep working",
+				"Cancel jobs and close",
+			]);
+		},
+		{ environment: "python" },
+	);
 });

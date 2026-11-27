@@ -1,0 +1,7 @@
+#!/bin/sh
+# A stub project interpreter that hangs (the Electron end-to-end tests): copied into a fixture copy as
+# `.venv/bin/python`, it prints one line and then waits, so its version probe runs until it is stopped (the Commands
+# panel's Stop, or closing the project) or the probe's 15-second limit. The wait is `sleep` by its absolute path, as
+# the app's PATH holds the stub tools only.
+echo "stub python: waiting"
+exec /bin/sleep 120

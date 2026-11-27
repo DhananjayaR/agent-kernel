@@ -2,6 +2,13 @@
 // with no project open (P2 Task 12), so every test that needs the shell opens support-triage first (startInProject:
 // "Open folder", which the mock's folder dialog answers with its fixture). The mock lives in the page, so a test
 // moves between tabs by their addresses after that (a fragment change), never by a reload.
+//
+// P2 Task 16: the P2 cases the mock can stage, with the Electron spec's steps (projectSteps.ts): Welcome with no
+// recent project, its toolchain check and the check's commands; and support-triage opened with the mock's
+// environment (OAK 0.10.2 installed), its version popover and the Commands panel. The other fixtures, a missing
+// tool, a relaunch and what needs the real main process (the file watcher, a process to stop, the native close
+// prompt) are proved in the Electron spec only: the mock's folder dialog always answers support-triage, and its
+// processes are scripted in the page.
 import { expect, type Page, test } from "@playwright/test";
 import {
 	checkInfo,
@@ -16,7 +23,13 @@ import {
 	STEP_TIMEOUT,
 	section,
 } from "./aboutSteps";
-import { openFixtureProject } from "./projectSteps";
+import {
+	checkInstalledVersion,
+	checkOpeningCommands,
+	checkWelcomeToolchain,
+	openFixtureProject,
+	shellTabs,
+} from "./projectSteps";
 
 // The mock transport's fixture version (apps/renderer/src/shared/bridge/mockTransport.ts, MOCK_VERSION). Not imported:
 // the renderer's source is not loaded into the test runner.
@@ -30,7 +43,7 @@ const TABS = [
 	["Deploy", "deploy", /P10/],
 ] as const;
 
-/** About's temporary tab, after the product tabs; it goes with the About feature when P2 lands. */
+/** About's temporary tab, after the product tabs; it goes with the About feature in P8 (P2 ruling 3). */
 const ABOUT_TAB = "About";
 
 const appVersion = (page: Page) =>
@@ -291,6 +304,23 @@ test("Ctrl+J still acts while a popover (not a modal) is open", async ({
 	).toBeVisible();
 	await page.keyboard.press("Control+j");
 	await expect(panel).toHaveJSProperty("offsetHeight", 48);
+});
+
+test("launch with no recent project: Welcome, the toolchain check, and its commands in the Commands dialog", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await expect(page).toHaveURL(/#\/welcome$/);
+	await checkWelcomeToolchain(page);
+});
+
+test("opens support-triage with the mock's environment: the shell, OAK 0.10.2 installed in .venv, and the detection and opening commands", async ({
+	page,
+}) => {
+	await startInProject(page);
+	await expect(shellTabs(page)).toBeVisible();
+	await checkInstalledVersion(page);
+	await checkOpeningCommands(page);
 });
 
 // The About slice on the mock transport (P1b Task 18): every shape through its pattern (aboutSteps.ts).

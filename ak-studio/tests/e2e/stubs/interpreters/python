@@ -1,0 +1,12 @@
+#!/bin/sh
+# A stub project interpreter for the Electron end-to-end tests (P2 ruling 21): copied into a fixture copy as
+# `.venv/bin/python`, so the version probe (`.venv/bin/python -I -c <script>`, KernelService) finds an environment.
+# It answers the probe with one line of JSON, as the real script prints it: agentkernel 0.10.2 installed, a made-up
+# Python version and three frameworks (generic values, in step with support-triage's uv.lock). Anything else fails.
+# Only the shell's built-ins (the app's PATH holds the stub tools only).
+if [ "$1" = "-I" ] && [ "$2" = "-c" ]; then
+	echo '{"version": "0.10.2", "python": "3.12.8", "frameworks": ["openai", "langgraph", "adk"]}'
+	exit 0
+fi
+echo "stub python: $*: not supported" >&2
+exit 2
