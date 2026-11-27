@@ -4,6 +4,7 @@
 // and drops crash records whose kind this app no longer runs before `jobs.interrupted` can list them.
 import {
 	command,
+	commandsList,
 	contract,
 	ERROR_CODES,
 	eventsStream,
@@ -17,6 +18,7 @@ import { createCatalog } from "@ak-studio/kernel-catalog";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { CatalogCapabilityChecker } from "./capabilities";
+import { CommandRunner } from "./commands/CommandRunner";
 import { type CoreOptions, createCore } from "./core";
 import { EventBus } from "./events";
 import { registerFeatureServices } from "./features";
@@ -53,6 +55,8 @@ function options(overrides: Partial<CoreOptions> = {}): CoreOptions {
 		log: vi.fn(),
 		records: new InMemoryJobRecordStore(),
 		launcher: new FakeProcessLauncher(),
+		toolPath: () => "/opt/tools/bin",
+		home: "/home/studio",
 		projectFs: (root) => new FakeProjectFs(root),
 		watcher: new FakeWatcher(),
 		catalog,
@@ -101,6 +105,9 @@ describe("createCore", () => {
 		expect(core.scopes).toBeInstanceOf(ProjectScopes);
 		expect(core.jobs).toBeInstanceOf(JobService);
 		expect(core.sessions).toBeInstanceOf(SessionService);
+		expect(core.commands).toBeInstanceOf(CommandRunner);
+		expect(core.deps.commandRunner).toBe(core.commands);
+		expect(core.deps.home).toBe("/home/studio");
 		// Every feature service is built, once.
 		expect(core.features.map((service) => service.constructor)).toEqual(
 			featuresAgain(core).services.map((service) => service.constructor),
@@ -200,10 +207,37 @@ describe("createCore", () => {
 		});
 		const launcher = new FakeProcessLauncher();
 		const launch = vi.spyOn(launcher, "launch");
-		const core = createCore(options({ projectFs, launcher }));
+		const toolPath = vi.fn(() => "/opt/tools/bin");
+		const core = createCore(options({ projectFs, launcher, toolPath }));
 		expect(core.deps.projectFs).toBe(projectFs);
 		expect(projectFs).not.toHaveBeenCalled();
 		expect(launch).not.toHaveBeenCalled();
+		expect(toolPath).not.toHaveBeenCalled();
+	});
+
+	it("runs commands over the host's launcher with its tool PATH, and serves their records", async () => {
+		const launcher = new FakeProcessLauncher(() => ({ exitCode: 0 }));
+		const core = createCore(
+			options({
+				launcher,
+				contract: {
+					operations: { "commands.list": commandsList },
+					streams: {},
+				},
+			}),
+		);
+		core.registry.start();
+		const result = await core.commands.run({
+			executable: "uv",
+			args: ["--version"],
+			cwd: core.deps.home,
+		});
+		expect(launcher.calls[0]?.env?.PATH).toBe("/opt/tools/bin");
+		const listed = await core.registry.request("commands.list", {});
+		expect(listed).toMatchObject({
+			ok: true,
+			value: { records: [{ id: result.commandId, state: "ended" }] },
+		});
 	});
 
 	it("drops, at start-up, the crash records of kinds it does not run, logged, before jobs.interrupted lists any", async () => {

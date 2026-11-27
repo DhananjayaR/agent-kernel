@@ -10,10 +10,12 @@ import {
 	type StreamChunk,
 } from "@ak-studio/contract";
 import { describe, expect, it, vi } from "vitest";
+import { CommandRunner } from "../commands/CommandRunner";
 import { EventBus } from "../events";
 import { JobService } from "../jobs";
 import {
 	FakeClock,
+	FakeProcessLauncher,
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
@@ -38,22 +40,37 @@ function serve() {
 	const events = new EventBus({ masker, log });
 	const streams = new StreamHub({ masker, log });
 	const scopes = new ProjectScopes({ masker, log });
+	const clock = new FakeClock(1_000);
+	// Processes run nothing: script the launcher (`launcher`) for a command the service runs.
+	const launcher = new FakeProcessLauncher();
+	const toolPath = () => "/opt/tools/bin";
+	const commandRunner = new CommandRunner({
+		launcher,
+		streams,
+		events,
+		masker,
+		clock,
+		toolPath,
+	});
 	const jobs = new JobService({
 		events,
 		streams,
 		scopes,
 		records: new InMemoryJobRecordStore(),
 		masker,
+		commandRunner,
 		log,
 	});
 	const sessions = new SessionService({ events, streams, scopes, masker, log });
 	const handlers = new Map<string, (input: never) => unknown>();
-	const clock = new FakeClock(1_000);
 	new AboutService({
 		app: { version: "1.2.3", platform: "linux" },
 		clock,
 		projectFs: (root) => new FakeProjectFs(root),
 		watcher: new FakeWatcher(),
+		home: "/home/studio",
+		toolPath,
+		commandRunner,
 		jobs,
 		sessions,
 		streams,

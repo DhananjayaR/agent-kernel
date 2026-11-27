@@ -6,10 +6,12 @@
 // function, so a service dropped here fails the test and not only the app's start-up. No Electron import: index.ts
 // passes Electron's values in.
 
+import { homedir } from "node:os";
 import type { JobKindMap } from "@ak-studio/contract";
 import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
 import {
 	type CatalogCapabilityChecker,
+	type CommandRunner,
 	createCore,
 	type EventBus,
 	type JobService,
@@ -23,6 +25,7 @@ import {
 } from "@ak-studio/runtime";
 import { NodeJobRecordStore } from "../infra/NodeJobRecordStore";
 import {
+	placeholderToolPath,
 	unavailableLauncher,
 	unavailableProjectFs,
 	unavailableWatcher,
@@ -60,6 +63,8 @@ export interface Services {
 	events: EventBus;
 	streams: StreamHub;
 	scopes: ProjectScopes;
+	/** Runs, records and streams every process the Studio starts. */
+	commands: CommandRunner;
 	jobs: JobService;
 	sessions: SessionService;
 }
@@ -81,6 +86,8 @@ export function registerServices(deps: ServiceDeps): Services {
 		log,
 		records,
 		launcher: unavailableLauncher,
+		toolPath: placeholderToolPath,
+		home: homedir(),
 		projectFs: unavailableProjectFs,
 		watcher: unavailableWatcher,
 		catalog: KERNEL_CATALOG,
@@ -102,6 +109,7 @@ export function registerServices(deps: ServiceDeps): Services {
 		events: core.events,
 		streams: core.streams,
 		scopes: core.scopes,
+		commands: core.commands,
 		jobs: core.jobs,
 		sessions: core.sessions,
 	};

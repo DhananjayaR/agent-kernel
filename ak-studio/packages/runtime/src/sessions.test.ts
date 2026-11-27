@@ -810,3 +810,17 @@ describe("SessionService: nothing after the starter can wedge a session", () => 
 		expect(() => calls[0]?.ctx.addCommand("")).toThrow(TypeError);
 	});
 });
+
+describe("SessionService: masking what it announces (ruling 8)", () => {
+	it("masks the strings in a session's info in every event and in the list", async () => {
+		const s = setup();
+		const { starter, run } = parked();
+		s.sessions.define("t.server", starter);
+		const id = await s.startSession({ kind: "t.server", args: { port: 1 } });
+		run(0, { url: `http://localhost:1/?k=${SECRET}` });
+		await settle();
+		expect(s.current(id)?.info).toEqual({ url: "http://localhost:1/?k=••••" });
+		expect(JSON.stringify(s.emitted)).not.toContain(SECRET);
+		expect(JSON.stringify(s.sessions.list())).not.toContain(SECRET);
+	});
+});

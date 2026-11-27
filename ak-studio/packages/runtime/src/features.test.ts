@@ -4,11 +4,13 @@
 // mockTransport.test.ts, which start a registry over the real contract.
 import { operations } from "@ak-studio/contract";
 import { describe, expect, it, vi } from "vitest";
+import { CommandRunner } from "./commands/CommandRunner";
 import { EventBus } from "./events";
 import { registerFeatureServices } from "./features";
 import { JobService } from "./jobs";
 import {
 	FakeClock,
+	FakeProcessLauncher,
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
@@ -33,11 +35,24 @@ function deps() {
 		log,
 	});
 	const sessions = new SessionService({ events, streams, scopes, masker, log });
+	const clock = new FakeClock();
+	const toolPath = () => "/opt/tools/bin";
+	const commandRunner = new CommandRunner({
+		launcher: new FakeProcessLauncher(),
+		streams,
+		events,
+		masker,
+		clock,
+		toolPath,
+	});
 	return {
 		app: { version: "1.2.3", platform: "linux" as const },
-		clock: new FakeClock(),
+		clock,
 		projectFs: (root: string) => new FakeProjectFs(root),
 		watcher: new FakeWatcher(),
+		home: "/home/studio",
+		toolPath,
+		commandRunner,
 		jobs,
 		sessions,
 		streams,

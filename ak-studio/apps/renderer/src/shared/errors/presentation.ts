@@ -50,6 +50,8 @@ export const ERROR_PRESENTATIONS: Readonly<
 		placement: "inline",
 	},
 	[C.sessionFailed]: { title: t.sessionFailed, placement: "banner" },
+	// Answers a press on a command's own Stop control in the Commands panel.
+	[C.commandNotFound]: { title: t.commandNotFound, placement: "inline" },
 	[C.streamNotFound]: { title: t.streamNotFound, placement: "inline" },
 });
 

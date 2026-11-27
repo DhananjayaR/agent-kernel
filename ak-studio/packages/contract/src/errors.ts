@@ -78,6 +78,8 @@ export const ERROR_CODES = {
 	sessionAlreadyRunning: "session.alreadyRunning",
 	/** The session could not start, or stopped by itself. */
 	sessionFailed: "session.failed",
+	/** No recorded command has this id (it never existed, or its record was dropped). */
+	commandNotFound: "command.notFound",
 	/** `stream.read` names a stream the app does not have (it never existed, or the app restarted since). */
 	streamNotFound: "stream.notFound",
 } as const;

@@ -1,10 +1,10 @@
 // createCore: the one factory that builds the Studio's core services (P2-plan ruling 7, P1b final review minor 11).
 // The desktop's registerServices and the browser's mock (createMockBackend) both call it, so they cannot drift: it
 // builds the capability checker over the host's catalog (P2-plan ruling 9) and the ServiceRegistry with it, then
-// the event bus, stream hub, project scopes, JobService and SessionService over the registry's one masker,
+// the event bus, stream hub, project scopes, CommandRunner, JobService and SessionService over the registry's one masker,
 // registers them and every runtime feature service, and drops crash records whose kind this app no longer runs.
 // What only the host can give comes in as options: its identity, clock and log, the catalog, the crash-record
-// store and the ports. The host then registers its own handlers (the app's and the window's, desktop-only
+// store, the ports, the home folder and the tool PATH. The host then registers its own handlers (the app's and the window's, desktop-only
 // services; the mock's fixtures) and calls `registry.start()`.
 import type {
 	Contract,
@@ -15,6 +15,7 @@ import type {
 } from "@ak-studio/contract";
 import type { CapabilityCatalog } from "@ak-studio/kernel-catalog";
 import { CatalogCapabilityChecker } from "./capabilities";
+import { CommandRunner } from "./commands/CommandRunner";
 import { EventBus } from "./events";
 import {
 	type AppIdentity,
@@ -49,8 +50,12 @@ export interface CoreOptions {
 	log: Log;
 	/** The crash records of running jobs. */
 	records: JobRecordStore;
-	/** Starts processes; the runtime's CommandRunner is built over it from P2 Task 4 (not used yet). */
+	/** Starts processes; the runtime's CommandRunner is built over it. */
 	launcher: ProcessLauncher;
+	/** The PATH commands are given (ruling 14). Asked on every run, never while building. */
+	toolPath: () => string;
+	/** The person's home folder: the working directory of a command run with no project open. */
+	home: string;
 	/** Builds the ProjectFs for a project folder, one per open project. Not called while building. */
 	projectFs: (root: string) => ProjectFs;
 	/** Watches project folders. */
@@ -73,6 +78,8 @@ export interface Core {
 	events: EventBus;
 	streams: StreamHub;
 	scopes: ProjectScopes;
+	/** Runs, records and streams every process; ProjectService drops a project's records when it closes. */
+	commands: CommandRunner;
 	jobs: JobService;
 	sessions: SessionService;
 	/** The runtime feature services, in FEATURE_SERVICES order. */
@@ -138,12 +145,22 @@ export function createCore(options: CoreOptions): Core {
 	const events = new EventBus({ masker, log });
 	const streams = new StreamHub({ masker, log: maskedLog(log, masker) });
 	const scopes = new ProjectScopes({ masker, log });
+	const commands = new CommandRunner({
+		launcher: options.launcher,
+		streams,
+		events,
+		masker,
+		clock,
+		toolPath: options.toolPath,
+		log,
+	});
 	const jobs = new JobService({
 		events,
 		streams,
 		scopes,
 		records: options.records,
 		masker,
+		commandRunner: commands,
 		// A job's `startedAt` comes from the same clock as its steps, so a FakeClock freezes its elapsed time too.
 		now: () => clock.now(),
 		log,
@@ -168,6 +185,9 @@ export function createCore(options: CoreOptions): Core {
 		clock,
 		projectFs: options.projectFs,
 		watcher: options.watcher,
+		home: options.home,
+		toolPath: options.toolPath,
+		commandRunner: commands,
 		jobs,
 		sessions,
 		streams,
@@ -184,6 +204,7 @@ export function createCore(options: CoreOptions): Core {
 		events,
 		streams,
 		scopes,
+		commands,
 		jobs,
 		sessions,
 		features,

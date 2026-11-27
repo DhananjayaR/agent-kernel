@@ -89,8 +89,12 @@ describe("connectEvents", () => {
 		};
 		const record: CommandRecord = {
 			id: "cmd-1",
+			source: "app",
 			executable: "ak",
 			args: ["validate"],
+			cwd: "/home/studio",
+			env: [],
+			state: "running",
 			startedAt: 1,
 		};
 		backend.events.emit({ type: "job.updated", job });

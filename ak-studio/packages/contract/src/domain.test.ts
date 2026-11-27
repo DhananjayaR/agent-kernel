@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 import {
 	commandRecordSchema,
+	commandSourceSchema,
+	commandStateSchema,
 	interruptedJobSchema,
 	JobId,
 	jobSchema,
@@ -193,14 +195,51 @@ describe("commandRecordSchema and interruptedJobSchema", () => {
 	it("take a minimal record", () => {
 		const record = {
 			id: "c1",
+			source: "app",
 			executable: "uv",
 			args: ["run", "pytest"],
+			cwd: "/home/studio/project",
+			env: [{ name: "PLAIN", value: "1" }, { name: "API_KEY" }],
+			state: "running",
 			startedAt: 1,
 		};
 		expect(commandRecordSchema.parse(record)).toEqual(record);
 		expect(
-			commandRecordSchema.parse({ ...record, endedAt: 2, exitCode: null }),
-		).toEqual({ ...record, endedAt: 2, exitCode: null });
+			commandRecordSchema.parse({
+				...record,
+				state: "ended",
+				endedAt: 2,
+				exitCode: null,
+				jobId: "j1",
+				projectId: "p1",
+				streamId: "s1",
+			}),
+		).toEqual({
+			...record,
+			state: "ended",
+			endedAt: 2,
+			exitCode: null,
+			jobId: "j1",
+			projectId: "p1",
+			streamId: "s1",
+		});
+		// Ruling 17: cwd, source, state and env are required; only "app" and "codingAgent" write records.
+		for (const missing of ["cwd", "source", "state", "env"]) {
+			const { [missing]: _gone, ...rest } = record as Record<string, unknown>;
+			expect(commandRecordSchema.safeParse(rest).success, missing).toBe(false);
+		}
+		expect(
+			commandRecordSchema.safeParse({ ...record, source: "user" }).success,
+		).toBe(false);
+		expect(
+			commandRecordSchema.safeParse({ ...record, state: "failed" }).success,
+		).toBe(false);
+		expect(
+			commandRecordSchema.safeParse({ ...record, env: [{ value: "x" }] })
+				.success,
+		).toBe(false);
+		expect(commandSourceSchema.options).toEqual(["app", "codingAgent"]);
+		expect(commandStateSchema.options).toEqual(["running", "ended", "stopped"]);
 		const interrupted = {
 			jobId: "j1",
 			kind: "deploy.apply",
@@ -220,7 +259,16 @@ describe("studioEventSchema", () => {
 			{ type: "session.updated", session },
 			{
 				type: "command.recorded",
-				record: { id: "c1", executable: "ak", args: [], startedAt: 1 },
+				record: {
+					id: "c1",
+					source: "app",
+					executable: "ak",
+					args: [],
+					cwd: "/home/studio",
+					env: [],
+					state: "running",
+					startedAt: 1,
+				},
 			},
 			{ type: "domain.changed", domain: "config", projectId: "p1" },
 			{ type: "domain.changed", domain: "preferences" },

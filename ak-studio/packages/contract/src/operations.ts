@@ -14,6 +14,7 @@ import {
 	aboutSetNote,
 	aboutTicker,
 } from "./about";
+import { commandsList, commandsStop } from "./commands";
 import { platformSchema } from "./domain";
 import { ERROR_CODES, isStudioFailure, type StudioError } from "./errors";
 import { eventsStream, streamRead } from "./events";
@@ -164,6 +165,8 @@ export const operations = {
 	"app.setLayout": appSetLayout,
 	"app.setTheme": appSetTheme,
 	"app.setUnsaved": appSetUnsaved,
+	"commands.list": commandsList,
+	"commands.stop": commandsStop,
 	"job.cancel": jobCancel,
 	"job.respond": jobRespond,
 	"jobs.dismissInterrupted": jobsDismissInterrupted,

@@ -183,16 +183,38 @@ export const streamChunkSchema = z.object({
 });
 export type StreamChunk = z.infer<typeof streamChunkSchema>;
 
-/** A command the app ran through CommandRunner. The shape only: P2 fills it in. */
+/** Who started a recorded command: the app itself, or (from P6) a coding agent. */
+export const commandSourceSchema = z.enum(["app", "codingAgent"]);
+export type CommandSource = z.infer<typeof commandSourceSchema>;
+
+/** A recorded command's state: running, ended by itself, or stopped (by the person, its job or its time limit). */
+export const commandStateSchema = z.enum(["running", "ended", "stopped"]);
+export type CommandState = z.infer<typeof commandStateSchema>;
+
+/**
+ * A command the app ran through CommandRunner (P2 ruling 17), announced as `command.recorded` when it starts and
+ * when it ends. `args` and `cwd` are masked. `env` names each extra variable the command was given; its `value` is
+ * present only when the name does not look like a secret and the value is not a known secret, so the Commands
+ * panel shows a secret as `NAME=[hidden]`.
+ */
 export const commandRecordSchema = z.object({
 	id: z.string().min(1),
 	projectId: ProjectId.optional(),
+	/** The job that ran it, if any: stopping the command cancels that job (ruling 19). */
+	jobId: JobId.optional(),
+	source: commandSourceSchema,
 	executable: z.string(),
 	args: z.array(z.string()),
+	/** The working directory: the project folder, a folder in it, or the home folder with no project open. */
+	cwd: z.string(),
+	env: z.array(
+		z.object({ name: z.string().min(1), value: z.string().optional() }),
+	),
+	state: commandStateSchema,
 	/** Milliseconds since the epoch. */
 	startedAt: z.number(),
 	endedAt: z.number().optional(),
-	/** Absent while running; null when the process ended by a signal. */
+	/** Absent while running; null when the process ended by a signal or never started. */
 	exitCode: z.int().nullable().optional(),
 	streamId: StreamId.optional(),
 });

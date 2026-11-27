@@ -5,6 +5,8 @@
 // output stream and its crash record, and announces every change as a `job.updated` event, each one adding to
 // the job's `seq`. Jobs of one kind on one project run one at a time, in order. It also serves the operations
 // every job shares: `job.respond`, `job.cancel`, `jobs.list`, `jobs.interrupted` and `jobs.dismissInterrupted`.
+// A runner starts a process with `ctx.run`, through CommandRunner, so the command is recorded, noted in the job's
+// `commandIds` and stopped with the job. Everything it announces or lists passes `maskJob` (P2 ruling 8).
 // Browser-safe, like the rest of the runtime: the desktop runs it over NodeJobRecordStore, the mock transport
 // over InMemoryJobRecordStore.
 import {
@@ -34,15 +36,23 @@ import {
 	userRequestSchema,
 } from "@ak-studio/contract";
 import type { z } from "zod";
+import type {
+	CommandRequest,
+	CommandResult,
+	CommandRunner,
+} from "./commands/CommandRunner";
 import type { EventBus } from "./events";
 import { defaultLog, type Log, maskedLog } from "./host";
 import { describe, toData } from "./plain";
 import type { JobRecord, JobRecordStore } from "./ports/jobRecordStore";
 import type { RequestHandler, RequestRegistrar } from "./registry";
 import type { ProjectScope, ProjectScopes } from "./scope";
-import type { SecretMasker } from "./secrets";
+import { maskJob, type SecretMasker } from "./secrets";
 import type { StreamHub } from "./streams";
 import { strings } from "./strings";
+
+/** What a runner passes to `ctx.run`: a CommandRequest without the signal and job id, which the job supplies. */
+export type JobCommandRequest = Omit<CommandRequest, "signal" | "jobId">;
 
 /** How many ended jobs `jobs.list` keeps (with their output streams); older ones leave and their streams are released. */
 export const FINISHED_JOBS_KEPT = 50;
@@ -85,6 +95,12 @@ export interface JobContext {
 	readonly stream: { write(channel: StreamChannel, text: string): void };
 	/** Notes a CommandRunner record behind the job; it is also written to the job's crash record. */
 	addCommand(commandId: string): void;
+	/**
+	 * Runs a command through CommandRunner with the job's signal and id (and its project, unless the request names
+	 * one): it is noted in `commandIds` as it starts, and stopped when the job is cancelled. Rejects once the job has
+	 * ended, and when JobService has no CommandRunner.
+	 */
+	run(request: JobCommandRequest): Promise<CommandResult>;
 }
 
 /** What `confirm` asks: the request's words, and the name to type for a destructive action. */
@@ -137,8 +153,10 @@ export interface JobServiceOptions<Kinds extends JobKindMap = JobKinds> {
 	streams: StreamHub;
 	scopes: ProjectScopes;
 	records: JobRecordStore;
-	/** Masks every error a job carries, and the log (pass `registry.masker`). */
+	/** Masks every error a job carries, what it announces and lists, and the log (pass `registry.masker`). */
 	masker: SecretMasker;
+	/** Runs `ctx.run`'s commands. createCore always passes one; a test that runs no command may leave it out. */
+	commandRunner?: CommandRunner;
 	/** The job kinds it may run. Defaults to the contract's; tests pass their own. */
 	jobKinds?: Kinds;
 	/** Milliseconds since the epoch, for a record's `startedAt`. */
@@ -186,6 +204,7 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 	readonly #scopes: ProjectScopes;
 	readonly #records: JobRecordStore;
 	readonly #masker: SecretMasker;
+	readonly #commandRunner: CommandRunner | undefined;
 	readonly #kinds: JobKindMap;
 	readonly #now: () => number;
 	readonly #log: Log;
@@ -214,6 +233,7 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 		this.#scopes = options.scopes;
 		this.#records = options.records;
 		this.#masker = options.masker;
+		this.#commandRunner = options.commandRunner;
 		this.#kinds = options.jobKinds ?? (studioJobKinds as JobKindMap);
 		this.#now = options.now ?? Date.now;
 		this.#log = maskedLog(options.log ?? defaultLog, options.masker);
@@ -256,16 +276,7 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 			return {};
 		});
 		registry.handle("job.cancel", ({ jobId }) => {
-			const entry = this.#require(jobId);
-			if (entry.ended) return {};
-			if (!entry.job.cancellable) {
-				throw new StudioFailure({
-					code: ERROR_CODES.jobNotCancellable,
-					message: strings.jobNotCancellable,
-					detail: jobId,
-				});
-			}
-			this.#cancel(entry);
+			this.cancel(jobId);
 			return {};
 		});
 		registry.handle("jobs.list", () => ({ jobs: this.list() }));
@@ -306,9 +317,35 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 		return this.#recordsReady;
 	}
 
-	/** Every job of this run still listed: unfinished ones and the newest ended ones, oldest first. */
+	/** Whether `jobId` is still listed. */
+	has(jobId: JobId): boolean {
+		return this.#jobs.has(jobId);
+	}
+
+	/**
+	 * Cancels a job as the person asks it (`job.cancel`, and `commands.stop` for a job's command): answers true
+	 * when it is cancelled or ending, false when it had already ended. Throws `job.notFound`, and
+	 * `job.notCancellable` for a kind the person may not cancel.
+	 */
+	cancel(jobId: JobId): boolean {
+		const entry = this.#require(jobId);
+		if (entry.ended) return false;
+		if (!entry.job.cancellable) {
+			throw new StudioFailure({
+				code: ERROR_CODES.jobNotCancellable,
+				message: strings.jobNotCancellable,
+				detail: jobId,
+			});
+		}
+		this.#cancel(entry);
+		return true;
+	}
+
+	/** Every job of this run still listed: unfinished ones and the newest ended ones, oldest first; masked. */
 	list(): Job[] {
-		return [...this.#jobs.values()].map((entry) => snapshot(entry.job));
+		return [...this.#jobs.values()].map((entry) =>
+			maskJob(snapshot(entry.job), this.#masker),
+		);
 	}
 
 	/** Splits the unfinished jobs for the quit rule (architecture.md, Jobs). */
@@ -496,18 +533,37 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 					this.#streams.write(job.streamId, channel, text);
 				},
 			},
-			addCommand: (commandId) => {
-				if (typeof commandId !== "string" || commandId.length === 0) {
-					throw new TypeError(
-						"addCommand needs a command id (a non-empty string)",
+			addCommand: (commandId) => this.#addCommand(entry, commandId),
+			run: async (request) => {
+				const runner = this.#commandRunner;
+				if (!runner) {
+					throw new Error(
+						`job ${job.id} ran a command, but this JobService has no CommandRunner`,
 					);
 				}
-				if (entry.ended) return;
-				job.commandIds.push(commandId);
-				this.#emit(entry);
-				this.#writeRecord(entry);
+				if (entry.ended) throw new Error(`job ${job.id} has ended`);
+				const projectId = request.projectId ?? job.projectId;
+				return runner.run(
+					{
+						...request,
+						...(projectId === undefined ? {} : { projectId }),
+						jobId: job.id,
+						signal: entry.controller.signal,
+					},
+					{ onStart: (commandId) => this.#addCommand(entry, commandId) },
+				);
 			},
 		};
+	}
+
+	#addCommand(entry: Entry, commandId: string): void {
+		if (typeof commandId !== "string" || commandId.length === 0) {
+			throw new TypeError("addCommand needs a command id (a non-empty string)");
+		}
+		if (entry.ended) return;
+		entry.job.commandIds.push(commandId);
+		this.#emit(entry);
+		this.#writeRecord(entry);
 	}
 
 	// ---- Asking and answering ----
@@ -723,7 +779,10 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 	#emit(entry: Entry): void {
 		entry.job.seq += 1;
 		try {
-			this.#events.emit({ type: "job.updated", job: snapshot(entry.job) });
+			this.#events.emit({
+				type: "job.updated",
+				job: maskJob(snapshot(entry.job), this.#masker),
+			});
 		} catch (err) {
 			this.#log(`announcing job ${entry.job.id} failed: ${describe(err)}`);
 		}

@@ -31,7 +31,7 @@ export interface StreamHubOptions {
 	masker: SecretMasker;
 	/** Defaults to setTimeout with DEFAULT_FLUSH_MS. Tests pass a scheduler they drive. */
 	schedule?: Schedule;
-	/** Lines each stream keeps for late or slow subscribers. */
+	/** Lines each stream keeps for late or slow subscribers, unless `create` is given its own bound. */
 	backlogLines?: number;
 	/** The most lines one batch carries. */
 	batchLines?: number;
@@ -127,14 +127,21 @@ export class StreamHub {
 		this.#log = options.log ?? defaultLog;
 	}
 
-	/** Creates an empty stream and answers its id. */
-	create(): StreamId {
+	/**
+	 * Creates an empty stream and answers its id. `backlogLines` bounds this stream's backlog instead of the hub's
+	 * (a recorded command keeps 10,000 lines, ruling 18).
+	 */
+	create(options: { backlogLines?: number } = {}): StreamId {
+		const backlogLines =
+			options.backlogLines === undefined
+				? this.#backlogLines
+				: positive(options.backlogLines, "backlogLines");
 		this.#created += 1;
 		const id = `stream-${this.#idPrefix}-${this.#created}`;
 		this.#streams.set(id, {
 			nextSeq: 0,
 			ended: false,
-			backlog: new Backlog(this.#backlogLines),
+			backlog: new Backlog(backlogLines),
 			readers: new Set(),
 		});
 		return id;

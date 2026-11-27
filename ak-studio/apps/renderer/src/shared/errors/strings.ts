@@ -26,6 +26,7 @@ export const errorStrings = {
 		sessionUnknownKind: "The app cannot start this kind of session",
 		sessionAlreadyRunning: "This is already running for the project",
 		sessionFailed: "The session could not start, or stopped by itself",
+		commandNotFound: "This command is no longer in the list",
 		streamNotFound: "The output is no longer available",
 	},
 } as const;

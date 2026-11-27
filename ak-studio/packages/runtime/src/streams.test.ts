@@ -195,6 +195,21 @@ describe("StreamHub", () => {
 		]);
 	});
 
+	it("takes a backlog bound per stream: a recorded command keeps more than the hub's default (ruling 18)", () => {
+		const { hub, clock, read } = setup({ backlogLines: 2 });
+		const small = hub.create();
+		const large = hub.create({ backlogLines: 4 });
+		for (const id of [small, large]) hub.write(id, "stdout", "1\n2\n3\n4\n5");
+		const a = read(small);
+		const b = read(large);
+		clock.tick();
+		expect(texts(a.batches()[0])).toEqual(["4", "5"]);
+		expect(a.batches()[0]?.dropped).toBe(3);
+		expect(texts(b.batches()[0])).toEqual(["2", "3", "4", "5"]);
+		expect(b.batches()[0]?.dropped).toBe(1);
+		expect(() => hub.create({ backlogLines: 0 })).toThrow(/backlogLines/);
+	});
+
 	it("counts lines a slow subscriber missed, once, in the batch that skips them", () => {
 		const { hub, clock, read } = setup({ backlogLines: 3 });
 		const id = hub.create();

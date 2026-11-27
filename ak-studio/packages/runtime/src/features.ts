@@ -7,6 +7,8 @@
 // apps/desktop instead (`pnpm new:operation --desktop`).
 import type { Operations, Platform } from "@ak-studio/contract";
 import { AboutService } from "./about/AboutService";
+import type { CommandRunner } from "./commands/CommandRunner";
+import { CommandsService } from "./commands/CommandsService";
 import type { EventBus } from "./events";
 import type { JobService } from "./jobs";
 import type { Clock } from "./ports/clock";
@@ -27,8 +29,9 @@ export interface AppIdentity {
 /**
  * What a feature service is built with: the app it runs in, the clock (every wait goes through it, so tests run
  * at full speed), the ports (`projectFs` is a factory: one ProjectFs per open project, held by its scope, so a
- * handler reads `scopes.require(projectId).fs`; `watcher` watches a project folder) and the core services. The
- * process runner joins in P2 Task 4 (`commandRunner`, a runtime class over the ProcessLauncher port). A job kind's runner is given with
+ * handler reads `scopes.require(projectId).fs`; `watcher` watches a project folder), the home folder and tool
+ * PATH, and the core services, among them `commandRunner`, the only way a service starts a process (a job's runner
+ * uses `ctx.run`, which goes through it). A job kind's runner is given with
  * `jobs.define(name, runner)` and served with `handle(name, jobs.handler(name))`.
  */
 export interface FeatureDeps {
@@ -37,6 +40,12 @@ export interface FeatureDeps {
 	/** Builds the ProjectFs for a project folder; ProjectService calls it when it opens a scope. */
 	readonly projectFs: (root: string) => ProjectFs;
 	readonly watcher: Watcher;
+	/** The person's home folder: the working directory of a command run with no project open. */
+	readonly home: string;
+	/** The PATH commands are given (ruling 14); CommandRunner asks it on every run. */
+	readonly toolPath: () => string;
+	/** Runs, records and streams every process the Studio starts. */
+	readonly commandRunner: CommandRunner;
 	readonly jobs: JobService;
 	readonly sessions: SessionService;
 	readonly streams: StreamHub;
@@ -53,6 +62,7 @@ export interface FeatureService {
 /** Every runtime feature service, as a factory (`pnpm new:operation` adds each feature's when it creates it). */
 const FEATURE_SERVICES: readonly ((deps: FeatureDeps) => FeatureService)[] = [
 	(deps) => new AboutService(deps),
+	(deps) => new CommandsService(deps),
 ];
 
 /**

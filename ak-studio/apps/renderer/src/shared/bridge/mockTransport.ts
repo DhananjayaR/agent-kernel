@@ -34,6 +34,7 @@ import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
 import {
 	type CatalogCapabilityChecker,
 	type Clock,
+	type CommandRunner,
 	createCore,
 	type EventBus,
 	FakeProcessLauncher,
@@ -83,6 +84,12 @@ export type MockFixtureName = Extract<
  * path, as ProjectFs needs), and an empty folder for any other root.
  */
 export const MOCK_PROJECT_ROOT = "/projects/support-triage";
+
+/** The mock's home folder: the working directory of a command run with no project open. */
+export const MOCK_HOME = "/home/studio";
+
+/** The PATH the mock's commands are given (they run nothing; FakeProcessLauncher only records it). */
+export const MOCK_TOOL_PATH = "/usr/local/bin:/usr/bin:/bin";
 
 /** The version the mock reports for `app.info`. */
 export const MOCK_VERSION = "0.0.0-mock";
@@ -177,6 +184,8 @@ export interface MockBackend {
 	events: EventBus;
 	streams: StreamHub;
 	scopes: ProjectScopes;
+	/** Runs, records and streams every process the Studio starts. */
+	commands: CommandRunner;
 	jobs: JobService;
 	sessions: SessionService;
 	window: MockWindow;
@@ -229,6 +238,8 @@ export function createMockBackend(
 		log,
 		records: new InMemoryJobRecordStore(),
 		launcher,
+		toolPath: () => MOCK_TOOL_PATH,
+		home: MOCK_HOME,
 		projectFs,
 		watcher,
 		catalog: KERNEL_CATALOG,
@@ -286,6 +297,7 @@ export function createMockBackend(
 		events: core.events,
 		streams: core.streams,
 		scopes,
+		commands: core.commands,
 		jobs: core.jobs,
 		sessions: core.sessions,
 		window: mockWindow,

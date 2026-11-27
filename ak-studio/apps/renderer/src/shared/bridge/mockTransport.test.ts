@@ -221,6 +221,8 @@ describe("mockTransport", () => {
 			log: vi.fn(),
 			records: new InMemoryJobRecordStore(),
 			launcher: new FakeProcessLauncher(),
+			toolPath: () => "/opt/tools/bin",
+			home: "/home/studio",
 			projectFs: (root) => new FakeProjectFs(root),
 			watcher: new FakeWatcher(),
 			catalog: KERNEL_CATALOG,

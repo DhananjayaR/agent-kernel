@@ -470,7 +470,7 @@ describe("the generators, run in a copy of the workspace", () => {
 		expect(serviceTest).toContain("jobs.register(collect as never);");
 		expect(serviceTest).toContain("streams.register(registry as never);");
 		expect(serviceTest).toMatch(
-			/return \{\s*registry,\s*jobs,\s*sessions,\s*streams,\s*events,\s*scopes,\s*clock,\s*lines,\s*runUntil,\s*stepOnce,\s*names,\s*\};/,
+			/return \{\s*registry,\s*jobs,\s*sessions,\s*streams,\s*events,\s*scopes,\s*clock,\s*launcher,\s*commandRunner,\s*lines,\s*runUntil,\s*stepOnce,\s*names,\s*\};/,
 		);
 		// A job's case moves the clock until the job ends (runUntil), so it still passes once the runner sleeps.
 		expect(serviceTest).toContain('await runUntil("succeeded")');

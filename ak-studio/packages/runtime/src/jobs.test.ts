@@ -23,6 +23,7 @@ import {
 } from "@ak-studio/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { CommandRunner } from "./commands/CommandRunner";
 import { EventBus } from "./events";
 import type { Log } from "./host";
 import {
@@ -31,7 +32,13 @@ import {
 	type JobRunner,
 	JobService,
 } from "./jobs";
-import { FakeProjectFs, InMemoryJobRecordStore } from "./ports/fakes";
+import {
+	FakeClock,
+	type FakeLaunchScript,
+	FakeProcessLauncher,
+	FakeProjectFs,
+	InMemoryJobRecordStore,
+} from "./ports/fakes";
 import type { JobRecordStore } from "./ports/jobRecordStore";
 import { ServiceRegistry } from "./registry";
 import { ProjectScopes } from "./scope";
@@ -121,7 +128,14 @@ function deferred<T = void>(): Deferred<T> {
 /** Lets every pending promise (and StreamHub flush) run. */
 const settle = () => vi.runAllTimersAsync();
 
-function setup(options: { records?: JobRecordStore; now?: () => number } = {}) {
+function setup(
+	options: {
+		records?: JobRecordStore;
+		now?: () => number;
+		/** What the FakeProcessLauncher behind `ctx.run` does; without it JobService has no CommandRunner. */
+		launch?: () => FakeLaunchScript;
+	} = {},
+) {
 	const masker = new SecretMasker();
 	masker.add(SECRET);
 	const log = vi.fn<Log>();
@@ -134,12 +148,25 @@ function setup(options: { records?: JobRecordStore; now?: () => number } = {}) {
 	const streams = new StreamHub({ masker, log });
 	const scopes = new ProjectScopes({ log, masker });
 	const records = options.records ?? new InMemoryJobRecordStore();
+	const launcher = new FakeProcessLauncher(options.launch);
+	const commandRunner =
+		options.launch === undefined
+			? undefined
+			: new CommandRunner({
+					launcher,
+					streams,
+					events,
+					masker,
+					clock: new FakeClock(1000),
+					toolPath: () => "/opt/tools/bin",
+				});
 	const jobs = new JobService({
 		events,
 		streams,
 		scopes,
 		records,
 		masker,
+		...(commandRunner === undefined ? {} : { commandRunner }),
 		jobKinds: kinds,
 		now: options.now ?? (() => 1000),
 		log,
@@ -157,6 +184,8 @@ function setup(options: { records?: JobRecordStore; now?: () => number } = {}) {
 		records,
 		jobs,
 		registry,
+		launcher,
+		commandRunner,
 	};
 }
 
@@ -1514,5 +1543,115 @@ describe("JobService: a clock that throws", () => {
 			state: "cancelled",
 		});
 		expect((s.records as InMemoryJobRecordStore).data.size).toBe(0);
+	});
+});
+
+describe("JobService: running a command (ctx.run)", () => {
+	it("runs it with the job's signal, id and project, notes it in commandIds as it starts, and a cancel stops it", async () => {
+		const s = setup({ launch: () => ({ hang: true }) });
+		s.scopes.open("p1", {
+			root: "/home/studio/p1",
+			fs: new FakeProjectFs("/home/studio/p1"),
+		});
+		const { runner, calls } = parked();
+		s.jobs.define("t.demo", runner);
+		serve(s);
+		const jobId = await start(s, "t.demo", { projectId: "p1" });
+		const ctx = calls[0]?.ctx as JobContext;
+		const running = ctx.run({
+			executable: "uv",
+			args: ["sync"],
+			cwd: "/home/studio/p1",
+		});
+		await settle();
+		const call = s.launcher.calls[0];
+		expect(call?.args).toEqual(["sync"]);
+		const [record] = s.commandRunner?.list("p1") ?? [];
+		expect(record).toMatchObject({ jobId, projectId: "p1", state: "running" });
+		// Noted while it runs: the crash record names the command that was running.
+		expect(current(s, jobId)?.commandIds).toEqual([record?.id]);
+		expect(
+			(s.records as InMemoryJobRecordStore).data.get(jobId)?.commandIds,
+		).toEqual([record?.id]);
+		// The command's signal follows the job's: cancelling the job stops it.
+		await s.registry.request("job.cancel", { jobId });
+		await expect(running).resolves.toMatchObject({ stopped: true });
+		expect(call?.signal.aborted).toBe(true);
+		expect(s.commandRunner?.get(record?.id ?? "")?.state).toBe("stopped");
+		calls[0]?.finish.resolve({ total: 0 });
+		await settle();
+		expect(current(s, jobId)?.state).toBe("cancelled");
+	});
+
+	it("rejects when JobService was built without a CommandRunner", async () => {
+		const s = setup();
+		const { runner, calls } = parked();
+		s.jobs.define("t.demo", runner);
+		serve(s);
+		await start(s, "t.demo");
+		await expect(
+			calls[0]?.ctx.run({ executable: "uv", args: [], cwd: "/home/studio" }),
+		).rejects.toThrow(/CommandRunner/);
+	});
+});
+
+describe("JobService: cancel by id", () => {
+	it("cancels a cancellable job (true), refuses one that is not with job.notCancellable, and answers false for an ended job", async () => {
+		const s = setup();
+		const { runner, calls } = parked();
+		s.jobs.define("t.demo", runner);
+		s.jobs.define("t.apply", runner);
+		serve(s);
+		const demoId = await start(s, "t.demo");
+		const applyId = await start(s, "t.apply");
+		expect(() => s.jobs.cancel(applyId)).toThrow(StudioFailure);
+		expect(calls[1]?.ctx.signal.aborted).toBe(false);
+		expect(() => s.jobs.cancel("job-none")).toThrow(StudioFailure);
+		expect(s.jobs.has(demoId)).toBe(true);
+		expect(s.jobs.has("job-none")).toBe(false);
+		expect(s.jobs.cancel(demoId)).toBe(true);
+		expect(calls[0]?.ctx.signal.aborted).toBe(true);
+		calls[0]?.finish.resolve({ total: 0 });
+		await settle();
+		expect(s.jobs.cancel(demoId)).toBe(false);
+	});
+});
+
+describe("JobService: masking what it announces (ruling 8)", () => {
+	it("masks the progress label, the request's words and the result's strings in every event and in the list", async () => {
+		const s = setup();
+		const { runner, calls } = parked();
+		s.jobs.define("t.loose", runner);
+		serve(s);
+		const jobId = await start(s, "t.loose");
+		const ctx = calls[0]?.ctx as JobContext;
+		ctx.step(1, 2, `Using ${SECRET}`);
+		const answer = ctx.ask({
+			kind: "choice",
+			title: `Pick ${SECRET}?`,
+			summary: `Sends ${SECRET}`,
+			affects: [SECRET],
+			options: [{ id: "a", label: `Send ${SECRET}` }],
+		});
+		await settle();
+		const waiting = current(s, jobId);
+		expect(JSON.stringify(waiting)).not.toContain(SECRET);
+		expect(waiting?.progress?.label).toBe("Using ••••");
+		const requestId = waiting?.request?.id as string;
+		await s.registry.request("job.respond", {
+			jobId,
+			requestId,
+			answer: { optionId: "a" },
+		});
+		await answer;
+		calls[0]?.finish.resolve({ value: { line: `token ${SECRET}` } });
+		await settle();
+		expect(current(s, jobId)?.result).toEqual({
+			value: { line: "token ••••" },
+		});
+		const announced = s.emitted.filter((e) => e.type === "job.updated");
+		expect(announced.length).toBeGreaterThan(3);
+		expect(JSON.stringify(announced)).not.toContain(SECRET);
+		expect(JSON.stringify(s.jobs.list())).not.toContain(SECRET);
 	});
 });

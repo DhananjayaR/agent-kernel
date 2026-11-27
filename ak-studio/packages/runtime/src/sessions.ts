@@ -4,8 +4,8 @@
 // one session per kind per project, parses the kind's `args` and `info` at the boundary, owns each session's
 // state (starting, running, stopping, then stopped or failed) and output stream, stops a project's sessions when
 // its scope is disposed, and announces every change as a `session.updated` event, each one adding to the
-// session's `seq`. Browser-safe, like the rest of the runtime: the desktop and the browser's mock transport both
-// serve from it.
+// session's `seq`. What it announces and lists passes `maskSession` (P2 ruling 8). Browser-safe, like the rest of
+// the runtime: the desktop and the browser's mock transport both serve from it.
 import {
 	ERROR_CODES,
 	isStudioFailure,
@@ -34,7 +34,7 @@ import { defaultLog, type Log, maskedLog } from "./host";
 import { describe, toData } from "./plain";
 import type { RequestRegistrar } from "./registry";
 import type { ProjectScope, ProjectScopes } from "./scope";
-import type { SecretMasker } from "./secrets";
+import { maskSession, type SecretMasker } from "./secrets";
 import type { StreamHub } from "./streams";
 import { strings } from "./strings";
 
@@ -177,7 +177,9 @@ export class SessionService<Kinds extends SessionKindMap = SessionKinds> {
 
 	/** Every session of this run still listed: the live ones and the newest ended ones, oldest first. */
 	list(): Session[] {
-		return [...this.#sessions.values()].map((entry) => snapshot(entry.session));
+		return [...this.#sessions.values()].map((entry) =>
+			maskSession(snapshot(entry.session), this.#masker),
+		);
 	}
 
 	/** Stops every live session at once; resolves once they have all ended (quit uses it). */
@@ -459,7 +461,7 @@ export class SessionService<Kinds extends SessionKindMap = SessionKinds> {
 		try {
 			this.#events.emit({
 				type: "session.updated",
-				session: snapshot(entry.session),
+				session: maskSession(snapshot(entry.session), this.#masker),
 			});
 		} catch (err) {
 			this.#log(

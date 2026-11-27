@@ -187,7 +187,8 @@ A feature's operations are served by one class: `packages/runtime/src/<feature>/
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `app`                                                       | `{ version, platform }`: the app's identity (`"browser"` under the mock)                      |
 | `clock`                                                     | `Clock` (`now()`, `sleep(ms, signal?)`). Every wait goes through it, so tests use `FakeClock` |
-| `projectFs`, `watcher`                                      | The ports. `projectFs` is a factory, `(root) => ProjectFs`: a handler reads `scopes.require(projectId).fs`. The mock passes fakes; the desktop's real ones come in P2 Task 5 (until then placeholders that fail on use). The process runner joins in P2 Task 4 |
+| `projectFs`, `watcher`                                      | The ports. `projectFs` is a factory, `(root) => ProjectFs`: a handler reads `scopes.require(projectId).fs`. The mock passes fakes; the desktop's real ones come in P2 Task 5 (until then placeholders that fail on use). |
+| `commandRunner`, `home`, `toolPath`                         | `CommandRunner` runs, records and streams every process (`run({ executable, args, cwd, env?, timeoutMs? })`); a job's runner uses `ctx.run`, which adds the job's signal and id. `home` is the `cwd` of a command run with no project; `toolPath()` the PATH commands get |
 | `jobs`, `sessions`, `streams`, `events`, `scopes`, `masker` | The core services                                                                             |
 
 ```ts
@@ -267,7 +268,8 @@ import {
 The generator writes `<Feature>Service.test.ts` with a `serve()` helper. It builds the service on real core
 services and a `FakeClock`, and starts a registry serving the feature's operations, the shared job and session
 operations (`job.cancel`, `job.respond`, `jobs.list`, ...) and `stream.read`. It returns
-`{ registry, jobs, sessions, streams, events, scopes, clock, lines, runUntil, stepOnce, names }`. **`serve()` is the
+`{ registry, jobs, sessions, streams, events, scopes, clock, launcher, commandRunner, lines, runUntil, stepOnce, names }`
+(`launcher` is the FakeProcessLauncher behind `commandRunner`: script it for a command the service runs). **`serve()` is the
 helper to extend**:
 when a test needs something more, return it from `serve()` rather than writing a second helper.
 
@@ -300,7 +302,8 @@ A runner is `(input, ctx: JobContext) => Promise<result>`. `JobContext`:
 | `confirm({ title, summary, affects?, destructive?, expectedName?, approveLabel?, denyLabel? })` | Asks approve or deny; resolves `true` or `false`. With `expectedName` it is `confirm-by-name`; `destructive` needs it. Labels say what happens ("Apply plan") |
 | `ask(request)`                                                                                  | Any `UserRequest` (`permission`, `choice`); one open at a time                                                                                                |
 | `cancel()`                                                                                      | Ends the job `cancelled` from inside the runner (a denied confirm). It throws, so nothing after it runs                                                       |
-| `addCommand(commandId)`                                                                         | Notes a recorded command (P2 Task 4's `CommandRunner`); it is written to the crash record                                                                     |
+| `run({ executable, args, cwd, env?, timeoutMs? })`                                               | Runs a process through `CommandRunner` with the job's signal and id: recorded, noted in `commandIds` as it starts, stopped when the job is cancelled. Answers `{ commandId, exitCode, durationMs, stopped, notFound, stdout }` |
+| `addCommand(commandId)`                                                                         | Notes a recorded command; `run` calls it for you. It is written to the crash record                                                                          |
 
 ```ts
 async demoJob(ctx: JobContext): Promise<JobResultOf<"about.demoJob">> {

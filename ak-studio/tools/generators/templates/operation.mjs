@@ -175,8 +175,10 @@ import {
 ${
 	runtimeImport === "@ak-studio/runtime"
 		? `import {
+	CommandRunner,
 	EventBus,
 	FakeClock,
+	FakeProcessLauncher,
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
@@ -189,10 +191,12 @@ ${
 } from "@ak-studio/runtime";
 import { describe, expect, it, vi } from "vitest";`
 		: `import { describe, expect, it, vi } from "vitest";
+import { CommandRunner } from "../commands/CommandRunner";
 import { EventBus } from "../events";
 import { JobService } from "../jobs";
 import {
 	FakeClock,
+	FakeProcessLauncher,
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
@@ -207,7 +211,8 @@ import { ${f.pascal}Service } from "./${f.pascal}Service";
 
 /**
  * A started registry serving exactly what ${f.pascal}Service registers (and the shared job, session and stream
- * operations), the core services behind it, the FakeClock it waits on, \`lines\`, which reads a stream, and
+ * operations), the core services behind it, the FakeClock it waits on, the FakeProcessLauncher its commands run
+ * on, \`lines\`, which reads a stream, and
  * \`runUntil\` and \`stepOnce\`, which move the clock for a job.
  */
 function serve() {
@@ -216,22 +221,37 @@ function serve() {
 	const events = new EventBus({ masker, log });
 	const streams = new StreamHub({ masker, log });
 	const scopes = new ProjectScopes({ masker, log });
+	const clock = new FakeClock();
+	// Processes run nothing: script the launcher (\`launcher\`) for a command the service runs.
+	const launcher = new FakeProcessLauncher();
+	const toolPath = () => "/opt/tools/bin";
+	const commandRunner = new CommandRunner({
+		launcher,
+		streams,
+		events,
+		masker,
+		clock,
+		toolPath,
+	});
 	const jobs = new JobService({
 		events,
 		streams,
 		scopes,
 		records: new InMemoryJobRecordStore(),
 		masker,
+		commandRunner,
 		log,
 	});
 	const sessions = new SessionService({ events, streams, scopes, masker, log });
-	const clock = new FakeClock();
 	const handlers = new Map<string, (input: never) => unknown>();
 	new ${f.pascal}Service({
 		app: { version: "1.2.3", platform: "linux" },
 		clock,
 		projectFs: (root) => new FakeProjectFs(root),
 		watcher: new FakeWatcher(),
+		home: "/home/studio",
+		toolPath,
+		commandRunner,
 		jobs,
 		sessions,
 		streams,
@@ -311,6 +331,8 @@ function serve() {
 		events,
 		scopes,
 		clock,
+		launcher,
+		commandRunner,
 		lines,
 		runUntil,
 		stepOnce,

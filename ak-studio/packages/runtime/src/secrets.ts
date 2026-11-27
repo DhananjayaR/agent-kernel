@@ -2,7 +2,15 @@
 // registry) and stream output (StreamHub). Values arrive through `add` (from P4 the SecretStore calls it;
 // until then tests and fakes do, ruling 10). Masking is plain text matching: a value split across two writes
 // is not caught. `maskError` masks every free-text field of a StudioError, for errors that leave a service.
-import type { StudioError } from "@ak-studio/contract";
+// `maskJob`, `maskSession` and `maskCommandRecord` mask what JobService, SessionService and CommandRunner announce
+// and list (P2 ruling 8), each in one place; `looksLikeSecretName` decides which environment variables a command
+// record names without their value (ruling 17).
+import type {
+	CommandRecord,
+	Job,
+	Session,
+	StudioError,
+} from "@ak-studio/contract";
 
 /** What a known value becomes. */
 export const MASK = "••••";
@@ -78,4 +86,99 @@ export class SecretMasker {
 		}
 		return masked;
 	}
+}
+
+/**
+ * A variable whose name contains one of these (in any case) is taken for a secret: a command record names it and
+ * never keeps its value. Broad on purpose: hiding a harmless value costs less than showing a secret.
+ */
+export const SECRET_NAME_PARTS = Object.freeze([
+	"KEY",
+	"TOKEN",
+	"SECRET",
+	"PASSWORD",
+	"PASSWD",
+	"CREDENTIAL",
+	"AUTH",
+	"PRIVATE",
+] as const);
+
+/** Whether an environment variable's name looks like it holds a secret (SECRET_NAME_PARTS). */
+export function looksLikeSecretName(name: string): boolean {
+	const upper = name.toUpperCase();
+	return SECRET_NAME_PARTS.some((part) => upper.includes(part));
+}
+
+/** `value` with every string in it masked, at any depth; keys and other values are kept. Plain data only. */
+function maskStrings(value: unknown, masker: SecretMasker): unknown {
+	if (typeof value === "string") return masker.mask(value);
+	if (Array.isArray(value))
+		return value.map((item) => maskStrings(item, masker));
+	if (typeof value === "object" && value !== null) {
+		return Object.fromEntries(
+			Object.entries(value).map(([name, item]) => [
+				name,
+				maskStrings(item, masker),
+			]),
+		);
+	}
+	return value;
+}
+
+/**
+ * A copy of `job` with known values masked in what a person reads: its title, progress label, the request's title,
+ * summary, affected items and option labels, and every string in its result. Ids, kinds and the request's
+ * `expectedName` (what the person must type to confirm) are left alone; its error is masked when it is stored.
+ */
+export function maskJob(job: Job, masker: SecretMasker): Job {
+	const masked: Job = { ...job, title: masker.mask(job.title) };
+	if (job.progress)
+		masked.progress = {
+			...job.progress,
+			label: masker.mask(job.progress.label),
+		};
+	if (job.request) {
+		const { request } = job;
+		masked.request = {
+			...request,
+			title: masker.mask(request.title),
+			summary: masker.mask(request.summary),
+			affects: request.affects.map((item) => masker.mask(item)),
+		};
+		if (request.options)
+			masked.request.options = request.options.map((option) => ({
+				...option,
+				label: masker.mask(option.label),
+			}));
+	}
+	if (job.result !== undefined) masked.result = maskStrings(job.result, masker);
+	return masked;
+}
+
+/** A copy of `session` with every string in its info masked; its error is masked when it is stored. */
+export function maskSession(session: Session, masker: SecretMasker): Session {
+	if (session.info === undefined) return { ...session };
+	return { ...session, info: maskStrings(session.info, masker) };
+}
+
+/**
+ * A copy of `record` with known values masked in its executable, arguments and folder, and the value of any
+ * variable the masker now knows dropped (its name stays, shown as `NAME=[hidden]`).
+ */
+export function maskCommandRecord(
+	record: CommandRecord,
+	masker: SecretMasker,
+): CommandRecord {
+	return {
+		...record,
+		executable: masker.mask(record.executable),
+		args: record.args.map((arg) => masker.mask(arg)),
+		cwd: masker.mask(record.cwd),
+		env: record.env.map((variable) =>
+			variable.value === undefined ||
+			masker.mask(variable.value) !== variable.value
+				? { name: variable.name }
+				: { ...variable },
+		),
+	};
 }

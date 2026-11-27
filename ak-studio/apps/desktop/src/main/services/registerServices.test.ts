@@ -110,6 +110,8 @@ describe("registerServices", () => {
 			log,
 			records: new InMemoryJobRecordStore(),
 			launcher: new FakeProcessLauncher(),
+			toolPath: () => "/opt/tools/bin",
+			home: "/home/studio",
 			projectFs: (path) => new FakeProjectFs(path),
 			watcher: new FakeWatcher(),
 			catalog: KERNEL_CATALOG,
