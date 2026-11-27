@@ -15,11 +15,15 @@
 //   own label and the "Needs {since}" tag; pressing it (or Enter) opens a popover with the same words, the command
 //   and the docs link. It does nothing else: it does not run, drag or toggle.
 //
+// "Unknown" (P2-plan ruling 10: a project is open and its OAK version is not known yet, or cannot be read) uses the
+// same frames: "OAK version unknown", then why and what to do (wait while the version is read, or check the project's
+// agentkernel dependency), the tag "Version unknown", and no upgrade command; a section's fields stay read-only.
+//
 // "Removed" uses the same frames: "{Feature} was removed in OAK {until}", the project's version, and what replaces it
 // ("Use {replacement} instead.") when the catalog names one; there is no upgrade command for it. Without a command
 // (none known yet: P2 builds it from the project's own dependency line) the words still say to upgrade; without a
 // docs opener, "Open the docs" is left out.
-import { IconCircleArrowUp } from "@tabler/icons-react";
+import { IconCircleArrowUp, IconHelpCircle } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { fillString, uiStrings, type VersionNoticeStrings } from "../strings";
@@ -46,6 +50,13 @@ export type VersionGap =
 			until?: string;
 			/** The title of what replaces it, when the catalog names one. */
 			replacedBy?: string;
+	  }
+	| {
+			/** The project's OAK version is not known, so nothing can be compared. */
+			status: "unknown";
+			since?: undefined;
+			until?: undefined;
+			replacedBy?: undefined;
 	  };
 
 type Common = VersionGap & {
@@ -78,6 +89,11 @@ export type VersionNoticeProps = Common &
 /** The notice's words: title, then what the project has and what to do. */
 function words(props: Common, text: VersionNoticeStrings, readOnly: boolean) {
 	const { feature, version } = props;
+	if (props.status === "unknown") {
+		const parts = [fillString(text.unknownDetail, { feature })];
+		if (readOnly) parts.push(text.readOnly);
+		return { title: text.unknown, description: parts.join(" ") };
+	}
 	const title =
 		props.status === "needs-upgrade"
 			? fillString(text.needsUpgrade, { feature, since: props.since })
@@ -109,16 +125,29 @@ export function VersionTag({
 }) {
 	const text = { ...uiStrings.versionNotice, ...strings };
 	const label =
-		gap.status === "needs-upgrade"
-			? fillString(text.tag, { since: gap.since })
-			: gap.until
-				? fillString(text.tagRemoved, { until: gap.until })
-				: text.tagRemovedUnknown;
+		gap.status === "unknown"
+			? text.tagUnknown
+			: gap.status === "needs-upgrade"
+				? fillString(text.tag, { since: gap.since })
+				: gap.until
+					? fillString(text.tagRemoved, { until: gap.until })
+					: text.tagRemovedUnknown;
 	return (
 		<Tag data-slot="version-tag" className={className}>
 			{label}
 		</Tag>
 	);
+}
+
+/** The gap alone, from the notice's props (for its tag). */
+function gapOf(props: VersionGap): VersionGap {
+	if (props.status === "needs-upgrade")
+		return { status: "needs-upgrade", since: props.since };
+	if (props.status === "unknown") return { status: "unknown" };
+	return {
+		status: "removed",
+		...(props.until === undefined ? {} : { until: props.until }),
+	};
 }
 
 /** The command to copy and the docs link: shown under the words in every size. */
@@ -178,7 +207,13 @@ export function VersionNotice(props: VersionNoticeProps) {
 				<EmptyState
 					title={title}
 					description={description}
-					icon={<IconCircleArrowUp aria-hidden="true" />}
+					icon={
+						props.status === "unknown" ? (
+							<IconHelpCircle aria-hidden="true" />
+						) : (
+							<IconCircleArrowUp aria-hidden="true" />
+						)
+					}
 					headingLevel={props.headingLevel}
 				>
 					<Upgrade props={props} text={text} />
@@ -214,12 +249,7 @@ export function VersionNotice(props: VersionNoticeProps) {
 					className={cn("max-w-full", props.className)}
 				>
 					<span className="truncate">{props.label}</span>
-					<VersionTag
-						{...(props.status === "needs-upgrade"
-							? { status: "needs-upgrade", since: props.since }
-							: { status: "removed", until: props.until })}
-						strings={props.strings}
-					/>
+					<VersionTag {...gapOf(props)} strings={props.strings} />
 				</Button>
 			}
 		>

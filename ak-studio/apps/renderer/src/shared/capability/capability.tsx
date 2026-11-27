@@ -1,7 +1,8 @@
 // What the open project's OAK version can do (architecture.md, OAK versions in the code): `useCapability(id)`
 // answers `available`, `needs-upgrade` or `removed` from the kernel capability catalog, for the version the
-// CatalogProvider is given. No feature writes its own version check. In P1b the catalog is empty and nothing
-// gives the provider a version; P2's KernelService feeds both (the provider takes them as props).
+// CatalogProvider is given, or `unknown` when the provider says the project's version is not known (still being
+// read, or it cannot be read: P2-plan ruling 10). No feature writes its own version check. P2's KernelService feeds
+// the provider (it takes the version and whether it is known as props).
 //
 // An id the catalog does not have is a bug (a typo, or an entry not yet added): in development and tests it
 // throws, so it is found at once; in a production build it answers "available", so a slip never hides a working
@@ -10,8 +11,9 @@
 // Commands are gated outside React too: `runCommand` refuses a command whose capability the project lacks, and the
 // command palette (mounted in the shell, perhaps above any provider) lists it with the reason. Both read the
 // capability scope, a small store the mounted CatalogProvider writes its catalog and version into, through
-// `capabilityGate`. With no project version (no project open, all of P1b) nothing is gated: there is no version to
-// compare, and a command that makes no sense without a project hides itself with `when`.
+// `capabilityGate`. With no provider (no project open) nothing is gated: there is no version to compare, and a
+// command that makes no sense without a project hides itself with `when`. A project open whose version is not known
+// is not that case: every gate closes with "OAK version unknown".
 //
 // The provider also takes P2's upgrade command builder and docs opener, which the version gate
 // (patterns/CapabilityGate.tsx) reads with `useCapabilityNotice` to say why and what to do. The command is shown to
@@ -20,7 +22,7 @@ import {
 	type Capability,
 	type CapabilityCatalog,
 	type CapabilityStatus,
-	EMPTY_CATALOG,
+	KERNEL_CATALOG,
 } from "@ak-studio/kernel-catalog";
 import {
 	createContext,
@@ -33,16 +35,23 @@ import { create } from "zustand";
 import { capabilityStrings } from "./strings";
 
 /**
- * The capability catalog the app uses: empty until P2 adds its entries (pre-flight ruling 10). The one place it is
- * chosen: the provider's default below, and what the manifest test (app/registry.test.ts) checks every capability
- * a manifest names against.
+ * The capability catalog the app uses: the kernel catalog. The one place it is chosen: the provider's default below,
+ * and what the manifest test (app/registry.test.ts) checks every capability a manifest names against.
  */
-export const APP_CATALOG: CapabilityCatalog = EMPTY_CATALOG;
+export const APP_CATALOG: CapabilityCatalog = KERNEL_CATALOG;
+
+/** What a project's version has of a capability, or `unknown` while a project is open and its version is not known. */
+export type CapabilityState = CapabilityStatus | "unknown";
 
 interface CatalogContextValue {
 	catalog: CapabilityCatalog;
 	/** The project's OAK version; undefined with no project, when no capability can be asked about. */
 	version: string | undefined;
+	/**
+	 * Whether the project's version is known: false while a project is open and its version is still being read or
+	 * cannot be read. Absent with no provider (no project), when nothing is gated.
+	 */
+	versionKnown?: boolean;
 	/** The upgrade command for a lower bound (P2: from the project's own dependency line, keeping its extras). */
 	upgradeCommand?: ((since: string) => string) | undefined;
 	/** Opens a capability's docs page (P2: through the main process; the window opens no links itself). */
@@ -67,8 +76,16 @@ export const useCapabilityScope = create<CatalogContextValue>()(
 
 export interface CatalogProviderProps {
 	catalog: CapabilityCatalog;
-	/** The project's OAK version (P2: from KernelService). */
-	version: string;
+	/**
+	 * The version capability gates compare with (P2: KernelVersionState's `gateVersion`, from KernelService);
+	 * undefined when it is not known.
+	 */
+	version: string | undefined;
+	/**
+	 * Whether the project's version is known. False (or no `version`): every capability answers `unknown`, and every
+	 * gate says "OAK version unknown".
+	 */
+	versionKnown: boolean;
 	/**
 	 * Builds the upgrade command for a lower bound ("0.12.0" to `uv add "agentkernel[openai]>=0.12"`). P2's
 	 * KernelService builds it from the project's own dependency line, keeping its extras. The version gate shows it
@@ -84,13 +101,14 @@ export interface CatalogProviderProps {
 export function CatalogProvider({
 	catalog,
 	version,
+	versionKnown,
 	upgradeCommand,
 	openDocs,
 	children,
 }: CatalogProviderProps) {
 	const value = useMemo(
-		() => ({ catalog, version, upgradeCommand, openDocs }),
-		[catalog, version, upgradeCommand, openDocs],
+		() => ({ catalog, version, versionKnown, upgradeCommand, openDocs }),
+		[catalog, version, versionKnown, upgradeCommand, openDocs],
 	);
 	useLayoutEffect(() => {
 		useCapabilityScope.setState(value, true);
@@ -141,19 +159,43 @@ export function capabilityStatus(
 
 const consoleLog = (message: string) => console.error(`[studio] ${message}`);
 
-/** Whether the project's OAK version has capability `id`. Throws in development and tests for an id it lacks. */
-export function useCapability(id: string): CapabilityStatus {
-	const { catalog, version } = useContext(CatalogContext);
-	return capabilityStatus(catalog, id, version, {
+/** Whether a provider is mounted (a project is open) whose version is not known. */
+function versionUnknown(scope: CatalogContextValue): boolean {
+	return (
+		scope.versionKnown !== undefined &&
+		(!scope.versionKnown || scope.version === undefined)
+	);
+}
+
+/**
+ * The state of `id` in `scope`: `unknown` while a project is open and its version is not known, else
+ * `capabilityStatus`. An id the catalog lacks follows `capabilityStatus`'s rules first, so a typo is found whatever
+ * the version.
+ */
+function capabilityState(
+	scope: CatalogContextValue,
+	id: string,
+): CapabilityState {
+	const options = {
 		// Read on each call (not once at load), so a test can stub the build mode.
 		strict: !import.meta.env.PROD,
 		log: consoleLog,
-	});
+	};
+	if (scope.catalog.has(id) && versionUnknown(scope)) return "unknown";
+	return capabilityStatus(scope.catalog, id, scope.version, options);
+}
+
+/**
+ * Whether the project's OAK version has capability `id`, or `unknown` while its version is not known. Throws in
+ * development and tests for an id the catalog lacks, and for a known id with no provider above the view.
+ */
+export function useCapability(id: string): CapabilityState {
+	return capabilityState(useContext(CatalogContext), id);
 }
 
 /** What a version gate shows for a capability: its status, its catalog entry, and the project's version and tools. */
 export interface CapabilityNotice {
-	status: CapabilityStatus;
+	status: CapabilityState;
 	/** The catalog's entry (its title, `since`, `until`, `replacedBy`, `docs`); none only for an unknown id in a build. */
 	entry: Capability | undefined;
 	/** The title of the capability that replaces it, when the entry names one the catalog knows. */
@@ -191,30 +233,36 @@ export type CapabilityGateResult =
 	| { readonly available: true }
 	| {
 			readonly available: false;
-			readonly status: "needs-upgrade" | "removed";
-			/** "Needs OAK 0.12.0", "Removed in OAK 0.14.0". */
+			readonly status: Exclude<CapabilityState, "available">;
+			/** "Needs OAK 0.12.0", "Removed in OAK 0.14.0", "OAK version unknown". */
 			readonly reason: string;
 	  };
 
 const AVAILABLE: CapabilityGateResult = Object.freeze({ available: true });
 
 /**
- * The gate for capability `id` (none: available) in `scope` (default: the capability scope). With no project
- * version nothing is gated (see the header). An id the catalog lacks follows `capabilityStatus`'s rules: it throws
- * in development and tests, and is available in a production build.
+ * The gate for capability `id` (none: available) in `scope` (default: the capability scope). With no provider (no
+ * project) nothing is gated; with a project whose version is not known, it is closed with "OAK version unknown"
+ * (see the header). An id the catalog lacks follows `capabilityStatus`'s rules: it throws in development and tests,
+ * and is available in a production build.
  */
 export function capabilityGate(
 	id: string | undefined,
 	scope: CatalogContextValue = useCapabilityScope.getState(),
 ): CapabilityGateResult {
 	if (id === undefined) return AVAILABLE;
-	const { catalog, version } = scope;
-	if (version === undefined && catalog.has(id)) return AVAILABLE;
-	const status = capabilityStatus(catalog, id, version, {
-		strict: !import.meta.env.PROD,
-		log: consoleLog,
-	});
+	const { catalog } = scope;
+	const noProject = scope.versionKnown === undefined;
+	if (noProject && scope.version === undefined && catalog.has(id))
+		return AVAILABLE;
+	const status = capabilityState(scope, id);
 	if (status === "available") return AVAILABLE;
+	if (status === "unknown")
+		return {
+			available: false,
+			status,
+			reason: capabilityStrings.versionUnknown,
+		};
 	const entry = catalog.get(id);
 	const reason =
 		status === "needs-upgrade"

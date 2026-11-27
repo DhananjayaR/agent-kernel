@@ -170,7 +170,10 @@
 				"SectionTag",
 				"Control",
 				"ControlRemoved",
-				"Keyboard"
+				"Keyboard",
+				"TabUnknown",
+				"SectionUnknown",
+				"ControlUnknown"
 			]
 		}
 	],

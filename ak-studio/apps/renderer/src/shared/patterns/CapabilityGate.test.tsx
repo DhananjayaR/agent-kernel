@@ -1,7 +1,8 @@
 // The version gate over useCapability: an available capability renders its children as they are; one the project's
 // version is too old for renders the version notice at its size (a tab's empty state, a section's banner over its
 // fields made read-only, one control kept in place with its tag and a popover), with the version, the upgrade command
-// from the CatalogProvider (copied, never run) and the docs opener; a removed one names its replacement.
+// from the CatalogProvider (copied, never run) and the docs opener; a removed one names its replacement; and with a
+// project open whose version is not known, every size says "OAK version unknown" and what to do (P2-plan ruling 10).
 import type { CapabilityCatalog } from "@ak-studio/kernel-catalog";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -53,11 +54,17 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
 const upgradeCommand = (since: string) =>
 	`uv add "agentkernel[openai]>=${since}"`;
 
-function inProject(version: string, ui: React.ReactNode, openDocs = vi.fn()) {
+function inProject(
+	version: string | undefined,
+	ui: React.ReactNode,
+	openDocs = vi.fn(),
+	versionKnown = version !== undefined,
+) {
 	return render(
 		<CatalogProvider
 			catalog={catalog}
 			version={version}
+			versionKnown={versionKnown}
 			upgradeCommand={upgradeCommand}
 			openDocs={openDocs}
 		>
@@ -208,7 +215,7 @@ describe("CapabilityGate", () => {
 
 	it("without P2's command and docs opener, still says to upgrade", () => {
 		render(
-			<CatalogProvider catalog={catalog} version="0.10.2">
+			<CatalogProvider catalog={catalog} version="0.10.2" versionKnown>
 				<CapabilityGate id="deploy.azure" size="tab">
 					x
 				</CapabilityGate>
@@ -221,5 +228,68 @@ describe("CapabilityGate", () => {
 			"Upgrade OAK in this project to use it.",
 		);
 		expect(within(notice).queryByRole("button")).toBeNull();
+	});
+
+	it("says the OAK version is unknown, in every size, while the project's version is not known", async () => {
+		const user = userEvent.setup();
+		inProject(
+			undefined,
+			<>
+				<CapabilityGate id="deploy.azure" size="tab">
+					<p>Deploy settings</p>
+				</CapabilityGate>
+				<CapabilityGate id="deploy.azure" size="section">
+					{({ readOnly }) => <p>{readOnly ? "read-only" : "editable"}</p>}
+				</CapabilityGate>
+				<CapabilityGate id="deploy.azure" size="control" label="Azure">
+					<button type="button">Azure</button>
+				</CapabilityGate>
+				<CapabilityTag id="deploy.azure" />
+			</>,
+		);
+		expect(screen.queryByText("Deploy settings")).toBeNull();
+		expect(
+			screen.getByRole("heading", { name: "OAK version unknown" }),
+		).toBeTruthy();
+		const notices = [
+			...document.querySelectorAll("[data-slot=version-notice]"),
+		] as HTMLElement[];
+		expect(notices).toHaveLength(3);
+		const [tab, section, control] = notices as [
+			HTMLElement,
+			HTMLElement,
+			HTMLElement,
+		];
+		expect(tab.textContent).toContain(
+			"check that the project lists agentkernel in its dependencies",
+		);
+		// No upgrade command: there is no version to upgrade from.
+		expect(tab.querySelector("[data-slot=code-block]")).toBeNull();
+		expect(section.textContent).toContain("OAK version unknown");
+		expect(section.textContent).toContain(
+			"The fields below are read-only until then.",
+		);
+		expect(screen.getByText("read-only")).toBeTruthy();
+		expect(control.textContent).toContain("Version unknown");
+		await user.click(control);
+		expect(
+			await screen.findByRole("dialog", { name: "OAK version unknown" }),
+		).toBeTruthy();
+		const tags = [...document.querySelectorAll("[data-slot=version-tag]")].map(
+			(tag) => tag.textContent,
+		);
+		expect(tags).toContain("Version unknown");
+	});
+
+	it("does not take the unknown path with a known version: a version that has the capability is ungated", () => {
+		inProject(
+			"0.12.0",
+			<CapabilityGate id="deploy.azure" size="tab">
+				<p>Deploy settings</p>
+			</CapabilityGate>,
+			vi.fn(),
+			true,
+		);
+		expect(screen.getByText("Deploy settings")).toBeTruthy();
 	});
 });

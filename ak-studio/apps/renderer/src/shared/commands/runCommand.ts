@@ -5,6 +5,7 @@
 // manifest tests catch most first), and in production it is logged and nothing runs, so a stale id never takes
 // the shell down. A command whose kernel capability the project's OAK version lacks is refused with the version
 // gate's reason (CommandUnavailableError): it exists, but cannot run here (the palette lists it with that reason).
+// So is one while the open project's OAK version is not known ("OAK version unknown").
 import {
 	type CapabilityGateResult,
 	capabilityGate,
@@ -14,7 +15,10 @@ import type { AppCommand } from "./command";
 /** Refusal of a command whose capability the project's OAK version lacks; the message is the gate's reason. */
 export class CommandUnavailableError extends Error {
 	readonly commandId: string;
-	readonly status: "needs-upgrade" | "removed";
+	readonly status: Extract<
+		CapabilityGateResult,
+		{ available: false }
+	>["status"];
 	constructor(
 		commandId: string,
 		gate: Extract<CapabilityGateResult, { available: false }>,

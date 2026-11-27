@@ -46,12 +46,12 @@ runtime services → `contract`; desktop → `runtime`, `contract`.
 | Layer                            | May import                                                                    | Must not import                                                           |
 | -------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `packages/ui`                    | React, React Aria, Tailwind, its own `lib/`                                   | `@ak-studio/contract`, `@ak-studio/runtime`, `@ak-studio/kernel-catalog`, anything under `apps/`, anything that fetches data |
-| `packages/contract`              | zod                                                                           | anything else (tests may also import vitest)                              |
-| `packages/runtime`               | `@ak-studio/contract`, zod, itself                                            | Node built-ins, `electron`, the renderer, `apps/desktop`                  |
-| `apps/renderer/src/shared`       | `contract`, `ui`; `runtime` only inside `shared/bridge/` (the mock transport) | `features/`, `app/`                                                       |
+| `packages/contract`              | zod                                                                           | anything else, `@ak-studio/kernel-catalog` included (tests may also import vitest) |
+| `packages/runtime`               | `@ak-studio/contract`, `@ak-studio/kernel-catalog`, zod, itself               | Node built-ins, `electron`, the renderer, `apps/desktop`                  |
+| `apps/renderer/src/shared`       | `contract`, `ui`, `kernel-catalog`; `runtime` only inside `shared/bridge/` (the mock transport) | `features/`, `app/`                                                       |
 | `apps/renderer/src/features/<a>` | `shared`, `ui`, `contract`                                                    | any other feature, `app/`, `electron`, Node built-ins, `runtime`          |
 | `apps/renderer/src/app`          | everything in the renderer                                                    | `electron`, Node built-ins                                                |
-| `apps/desktop`                   | `contract`, `runtime`, Node, Electron                                         | nothing imports `apps/desktop` but itself                                 |
+| `apps/desktop`                   | `contract`, `runtime`, `kernel-catalog`, Node, Electron                       | nothing imports `apps/desktop` but itself                                 |
 
 - Electron's values are imported only in `apps/desktop/src/main/index.ts` and `apps/desktop/src/preload/index.ts`
   (a type-only import is allowed anywhere in desktop). Everything else in main (services, the quit rule, the menu)
@@ -431,13 +431,18 @@ export const EMPTY_PAD_REVISION: Revision =
 
 - An operation that needs a kernel feature names its catalog id in `capability`. The registry refuses it with
   `kernel.capabilityUnavailable` when the project's version lacks it, and fails closed when no checker is set.
-- In the renderer: `useCapability(id)` answers `available`, `needs-upgrade` or `removed`
+  `createCore` builds the checker (`CatalogCapabilityChecker`, `packages/runtime/src/capabilities.ts`) over the
+  catalog the host passes (`KERNEL_CATALOG`); KernelService writes each open project's `KernelVersionState` into it.
+- Unknown is not "no project": with a project open whose version is not known yet or cannot be read, the registry
+  answers `kernel.versionUnknown` and every gate shows "OAK version unknown" (`CatalogProvider`'s `versionKnown`
+  false). With no project open nothing is gated.
+- In the renderer: `useCapability(id)` answers `available`, `needs-upgrade`, `removed` or `unknown`
   (`shared/capability/capability.tsx`); wrap the tab, section or control in
   `<CapabilityGate id="..." size="tab | section | control">` (`shared/patterns/CapabilityGate.tsx`). No feature
   writes its own version check, and nothing is hidden.
 - A manifest lists the capabilities it uses in `capabilities`; an app command may name one in `capability` (the
-  palette lists it with the gate's reason and `runCommand` refuses it). A test checks each id is in the catalog.
-- The catalog is empty until P2: declare no capability in P1b work.
+  palette lists it with the gate's reason and `runCommand` refuses it). A test checks each id is in the catalog
+  (for operations, `packages/runtime/src/capabilities.test.ts`).
 
 ## The mock transport
 

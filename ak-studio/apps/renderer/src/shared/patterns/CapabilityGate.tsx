@@ -3,7 +3,8 @@
 // capability; no feature writes its own version check, and nothing is hidden.
 //
 // - **available**: its children, as they are.
-// - **needs-upgrade** or **removed**: the version notice at its size (VersionNotice): `tab`, the empty state frame
+// - **needs-upgrade**, **removed** or **unknown** (a project is open and its OAK version is not known: P2-plan
+//   ruling 10, "OAK version unknown" and what to do): the version notice at its size (VersionNotice): `tab`, the empty state frame
 //   in place of the tab's content; `section`, the banner over the section's fields, which it renders read-only
 //   (`children` gets `{ readOnly: true }`; read-only, not disabled or dimmed, so the values stay readable and
 //   selectable); `control`, the control in its place with the "Needs {since}" tag, pressing it opens the popover.
@@ -37,8 +38,12 @@ export type CapabilityGateProps = { id: string } & (
 	  }
 );
 
-/** The notice's gap, from the catalog entry: needs `since`, or removed in `until` (with its replacement). */
+/**
+ * The notice's gap, from the catalog entry: needs `since`, or removed in `until` (with its replacement); or the
+ * project's version is unknown.
+ */
 function gapOf(notice: CapabilityNotice): VersionGap {
+	if (notice.status === "unknown") return { status: "unknown" };
 	if (notice.status === "removed")
 		return {
 			status: "removed",

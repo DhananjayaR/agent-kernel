@@ -2,7 +2,8 @@
 // state frame with the version needed and the upgrade command to copy), the same without a command yet, a removed
 // feature, a form section (the "Needs {since}" tag in the section list; opened, a banner over read-only fields), one
 // control (it keeps its place with the tag; pressing it opens a popover with the version, the command and the docs
-// link), a removed control, and the keyboard.
+// link), a removed control, the keyboard, and a project whose OAK version is not known (P2-plan ruling 10) at each
+// size: "OAK version unknown" with what to do, and no upgrade command.
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { expectFocusRing, expectSolidLayer, tabTo } from "../lib/story-checks";
@@ -262,5 +263,85 @@ export const Keyboard: Story = {
 		// For the screenshot: open again from the keyboard.
 		await userEvent.keyboard("{Enter}");
 		await within(document.body).findByRole("dialog");
+	},
+};
+
+const UNKNOWN_DETAIL =
+	"The Studio cannot tell which OAK version this project uses yet, so it cannot check that Azure Functions deploy is supported. Wait while it reads the version, or check that the project lists agentkernel in its dependencies.";
+
+/** The project's version is not known: the tab says so and what to do; there is no version to upgrade from. */
+export const TabUnknown: Story = {
+	args: {
+		status: "unknown",
+		since: undefined,
+		version: undefined,
+		upgradeCommand: undefined,
+	} as Story["args"],
+	play: async ({ canvasElement }) => {
+		const el = notice(canvasElement);
+		await expect(
+			within(el).getByRole("heading", { name: "OAK version unknown" }),
+		).toBeVisible();
+		await expect(el).toHaveTextContent(UNKNOWN_DETAIL);
+		await expect(el.querySelector("[data-slot=code-block]")).toBeNull();
+		await expect(
+			within(el).getByRole("button", { name: "Open the docs" }),
+		).toBeVisible();
+	},
+};
+
+/** A form section while the version is not known: the banner over its fields, which stay read-only until then. */
+export const SectionUnknown: Story = {
+	args: {
+		size: "section",
+		status: "unknown",
+		since: undefined,
+		version: undefined,
+		upgradeCommand: undefined,
+		onOpenDocs: undefined,
+	} as Story["args"],
+	render: (args) => (
+		<div className="flex max-w-dialog-l flex-col gap-4">
+			<VersionNotice {...args} />
+			<Input label="Function app name" value="support-triage" isReadOnly />
+		</div>
+	),
+	play: async ({ canvasElement }) => {
+		const el = notice(canvasElement);
+		await expect(el).toHaveAttribute("data-tone", "info");
+		await expect(el).toHaveTextContent("OAK version unknown");
+		await expect(el).toHaveTextContent(
+			`${UNKNOWN_DETAIL} The fields below are read-only until then.`,
+		);
+		await expect(el.querySelector("[data-slot=code-block]")).toBeNull();
+	},
+};
+
+/** One control while the version is not known: it keeps its place with "Version unknown"; the popover says why. */
+export const ControlUnknown: Story = {
+	args: {
+		size: "control",
+		label: "Azure Functions",
+		status: "unknown",
+		since: undefined,
+		version: undefined,
+		upgradeCommand: undefined,
+	} as Story["args"],
+	render: (args) => (
+		<div className="flex h-96 items-start gap-2">
+			<VersionNotice {...args} />
+		</div>
+	),
+	play: async ({ canvasElement }) => {
+		const control = within(canvasElement).getByRole("button", {
+			name: /Azure Functions/,
+		});
+		await expect(control).toHaveTextContent("Version unknown");
+		await userEvent.click(control);
+		const popover = await within(document.body).findByRole("dialog", {
+			name: "OAK version unknown",
+		});
+		await expect(popover).toHaveTextContent(UNKNOWN_DETAIL);
+		await expect(popover.querySelector("[data-slot=code-block]")).toBeNull();
 	},
 };

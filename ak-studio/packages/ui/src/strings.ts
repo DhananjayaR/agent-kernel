@@ -173,6 +173,11 @@ export const uiStrings = {
 		tag: "Needs {since}",
 		tagRemoved: "Removed in {until}",
 		tagRemovedUnknown: "Removed",
+		/** A project is open and its OAK version is not known yet, or cannot be read (P2-plan ruling 10). */
+		unknown: "OAK version unknown",
+		unknownDetail:
+			"The Studio cannot tell which OAK version this project uses yet, so it cannot check that {feature} is supported. Wait while it reads the version, or check that the project lists agentkernel in its dependencies.",
+		tagUnknown: "Version unknown",
 	},
 	// The desktop shell (Task 10). The app areas are fixed; their empty states are the app's own copy.
 	shell: {
