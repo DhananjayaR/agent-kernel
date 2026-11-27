@@ -1,0 +1,9 @@
+[project]
+name = "not-oak"
+version = "0.1.0"
+description = "A small Python project without OAK (version tests only)"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27.0,<0.29.0",
+    "rich>=13.0.0,<15.0.0",
+]

@@ -1,0 +1,35 @@
+# Trimmed by hand: only the entries the Studio reads are kept, the project's own and agentkernel's. A real
+# `uv lock` also writes every other package, with the sdist and wheel URLs and hashes left out here.
+version = 1
+revision = 3
+requires-python = ">=3.12"
+
+[[package]]
+name = "agentkernel"
+version = "0.9.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "deprecated" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "pyyaml" },
+    { name = "singleton-type" },
+]
+
+[package.optional-dependencies]
+openai = [
+    { name = "openai-agents" },
+    { name = "openai-guardrails" },
+    { name = "openinference-instrumentation-openai-agents" },
+]
+
+[[package]]
+name = "older-minor"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "agentkernel", extra = ["openai"] },
+]
+
+[package.metadata]
+requires-dist = [{ name = "agentkernel", extras = ["openai"], specifier = "==0.9.3" }]
