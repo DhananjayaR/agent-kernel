@@ -2,6 +2,8 @@
 // Added with the shadcn CLI as `dialog` (aria-nova, React Aria `ModalOverlay`, `Modal` and `Dialog`), restyled to
 // Spectrum 2's Dialog M: solid overlay surface (floating layers are solid), decorative hairline, the elevated
 // shadow, 16 px radius, 480 px wide, 32 px padding, a 22/26 bold title in the heading face, actions at the end.
+// `size="xl"` (P2 design gate row (a)) is 1080 px wide, for a view that needs the room (the Commands view on
+// Welcome, master and detail); like every size it is never wider than the window less the scrim's 24 px margin.
 //
 // Focus moves into the dialog when it opens (React Aria focuses the dialog, or the element with `autoFocus`), is
 // contained while it is open (Tab and Shift+Tab wrap), and returns to the trigger (or to whatever had focus) when
@@ -137,6 +139,8 @@ export type ModalProps = ModalOpening & {
 	showCloseButton?: boolean;
 	/** `alertdialog` for an interruption that needs an answer (ConfirmModal). */
 	role?: "dialog" | "alertdialog";
+	/** Dialog size: M (480 px) by default; XL (1080 px) for a master and detail view (the Commands view). */
+	size?: "m" | "xl";
 	/** Overrides of the default copy (strings.ts). */
 	strings?: Partial<ModalStrings>;
 	className?: string;
@@ -153,6 +157,7 @@ export function Modal({
 	isDismissable = false,
 	showCloseButton = true,
 	role = "dialog",
+	size = "m",
 	strings,
 	className,
 }: ModalProps) {
@@ -164,7 +169,11 @@ export function Modal({
 			isDismissable={isDismissable}
 			{...(trigger ? {} : { isOpen, onOpenChange })}
 		>
-			<AriaModal data-slot="modal" className={cn(modalSurface, className)}>
+			<AriaModal
+				data-slot="modal"
+				data-size={size}
+				className={cn(modalSurface, size === "xl" && "w-dialog-xl", className)}
+			>
 				<Dialog role={role} className="flex min-h-0 flex-col outline-none">
 					{({ close }) => (
 						<InOverlayContext.Provider value={true}>

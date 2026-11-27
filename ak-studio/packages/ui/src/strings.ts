@@ -3,8 +3,9 @@
 // Combobox's `emptyText`, BuildWithAIButton's and SettingsButton's `label`, and the `strings` prop of PathChip,
 // CodeBlock, Modal, ConfirmModal, ToastRegion, ApprovalCard, JobProgressView, the background job notice,
 // StreamingListView, CommandRow, SessionControlView, CommandPaletteView, StateMessage, ChangedOnDiskBanner,
-// UnsavedChangesDialog, VersionNotice and the shell (DesktopShell, ProjectSwitcher, RunControl, DeployStatus,
-// BottomPanel, StatusBar, SettingsModal, WindowControls). Placeholders such as `{port}` are filled by `fillString`.
+// UnsavedChangesDialog, VersionNotice, ToolchainRow and ToolchainCard, RecentProjectRow, CommandsView and the shell
+// (DesktopShell, ProjectSwitcher, RunControl, DeployStatus, BottomPanel, StatusBar, VersionItem, SettingsModal,
+// WindowControls). Placeholders such as `{port}` are filled by `fillString`.
 // Features keep their own copy in their own strings module and pass it in.
 export const uiStrings = {
 	status: {
@@ -95,6 +96,8 @@ export const uiStrings = {
 		/** Ended, with no exit code on the record. */
 		ended: "Ended",
 		stopped: "Stopped",
+		/** A secret variable in the command's environment: shown as `NAME=[hidden]`, never its value. */
+		hidden: "[hidden]",
 		duration: "Took",
 		/** Read before the time so far while it runs. */
 		runningFor: "Running for",
@@ -178,6 +181,63 @@ export const uiStrings = {
 		unknownDetail:
 			"The Studio cannot tell which OAK version this project uses yet, so it cannot check that {feature} is supported. Wait while it reads the version, or check that the project lists agentkernel in its dependencies.",
 		tagUnknown: "Version unknown",
+		/** A removed capability's link to what replaces it; `{replacement}` is its title. */
+		showReplacement: "Show {replacement}",
+	},
+	// A tool on this computer (toolchain-row.tsx; P2 design gate row (a)). `{tool}` is the tool's name.
+	toolchainRow: {
+		found: "Found",
+		missing: "Missing",
+		/** A tool only some features need, or an optional one, that is not installed (the not-set-up state). */
+		notInstalled: "Not installed",
+		wrongVersion: "Wrong version",
+		checking: "Checking",
+		/** Read before the path and version for assistive technology. */
+		foundAt: "Found at",
+		install: "How to install",
+		/** The install link's accessible name. */
+		installName: "How to install {tool}",
+	},
+	// The toolchain card on Welcome (toolchain-row.tsx): the three tiers and the card's actions.
+	toolchainCard: {
+		title: "This computer",
+		required: "Needed for everything",
+		feature: "Needed by some features",
+		optional: "Optional",
+		recheck: "Recheck",
+		showCommands: "Show commands",
+	},
+	// A recent project on Welcome (recent-project-row.tsx). `{name}` is the project's folder name.
+	recentProjectRow: {
+		open: "Open {name}",
+		lastOpened: "Last opened",
+		frameworks: "Frameworks",
+		folderMissing: "Folder not found",
+		folderMissingDetail:
+			"It was moved, renamed or deleted. Remove it from the list, or open it from its new place with Open folder.",
+		remove: "Remove from list",
+		/** The version's words in the row (the status bar's item says "Studio update available" for newer). */
+		version: "OAK {version}",
+		readOnly: "read-only",
+		newer: "newer",
+		notInstalled: "not installed",
+	},
+	// The Commands view (commands-view.tsx; P2 design gate row (b)): master and detail. `{job}` is a job's title.
+	commandsView: {
+		list: "Commands",
+		filters: "Filters",
+		jobFilter: "Job: {job}",
+		removeFilter: "Remove filter",
+		empty: "No commands yet",
+		emptyDetail:
+			"Every command OAK Studio runs on this computer shows here, with its folder, how long it took, how it ended and its output.",
+		emptyFiltered: "No commands for this job yet",
+		emptyFilteredDetail:
+			"This job has not run a command yet. Remove the filter to see every command.",
+		noSelection: "Select a command to see its output.",
+		output: "Output",
+		folder: "Folder",
+		stop: "Stop",
 	},
 	// The desktop shell (Task 10). The app areas are fixed; their empty states are the app's own copy.
 	shell: {
@@ -256,6 +316,35 @@ export const uiStrings = {
 		/** Shown before the Studio's own version number. */
 		appName: "Studio",
 	},
+	// The status bar's OAK version item and its popover (version-item.tsx; P2 design gate row (b)). `{version}` is
+	// the project's OAK version (or its constraint, `>=0.10`), `{floor}` the oldest supported, `{knownUpTo}` the
+	// newest this Studio knows, `{path}` a file or folder (drawn in monospace).
+	versionItem: {
+		version: "OAK {version}",
+		readOnly: "read-only",
+		newer: "Studio update available",
+		notInstalled: "not installed",
+		source: "Source",
+		sourceInstalled: "Installed in {path}",
+		sourceLock: "From {path}",
+		sourceConstraint: "From {path}, not installed yet",
+		python: "Python",
+		noPython: "No Python environment",
+		frameworks: "Frameworks",
+		extras: "Extras",
+		none: "None",
+		readOnlyReason:
+			"This project uses OAK {version}. OAK Studio supports {floor} and later, so it opens read-only.",
+		readOnlyUpgrade: "To change it here, upgrade OAK in this project:",
+		newerReason:
+			"This Studio knows OAK up to {knownUpTo}. Features show as in {knownUpTo}.",
+		notInstalledReason:
+			"This project asks for OAK {version}, which is not installed in its Python environment yet.",
+		command: "Upgrade command",
+		commandHint:
+			"Run it in a terminal in the project's folder. The Studio does not run it for you.",
+		releaseNotes: "Release notes",
+	},
 } as const;
 
 export type PathChipStrings = {
@@ -306,6 +395,18 @@ export type UnsavedChangesStrings = {
 export type VersionNoticeStrings = {
 	-readonly [K in keyof typeof uiStrings.versionNotice]: string;
 };
+export type ToolchainRowStrings = {
+	-readonly [K in keyof typeof uiStrings.toolchainRow]: string;
+};
+export type ToolchainCardStrings = {
+	-readonly [K in keyof typeof uiStrings.toolchainCard]: string;
+};
+export type RecentProjectRowStrings = {
+	-readonly [K in keyof typeof uiStrings.recentProjectRow]: string;
+};
+export type CommandsViewStrings = {
+	-readonly [K in keyof typeof uiStrings.commandsView]: string;
+};
 export type ShellStrings = {
 	-readonly [K in keyof typeof uiStrings.shell]: string;
 };
@@ -329,6 +430,9 @@ export type WindowControlsStrings = {
 };
 export type StatusBarStrings = {
 	-readonly [K in keyof typeof uiStrings.statusBar]: string;
+};
+export type VersionItemStrings = {
+	-readonly [K in keyof typeof uiStrings.versionItem]: string;
 };
 
 /** Replaces `{name}` placeholders in a string from this module. */

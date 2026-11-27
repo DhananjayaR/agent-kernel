@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { contrastRatio } from "../contrast";
+import { atViewport } from "../lib/shell-fixtures";
 import {
 	composite,
 	expectFocusRing,
@@ -294,5 +295,31 @@ export const LongBody: Story = {
 		await tabTo(body);
 		await expect(body.matches(":focus-visible")).toBe(true);
 		await expect(getComputedStyle(body).outlineStyle).toBe("solid");
+	},
+};
+
+/** Size XL (P2 design gate row (a)): 1080 px, for a master and detail view such as the Commands view on Welcome. */
+export const SizeXL: Story = {
+	...atViewport("studio1440"),
+	args: { defaultOpen: true, size: "xl", title: "Commands" },
+	play: async () => {
+		const el = await dialog();
+		const surface = el.closest("[data-slot=modal]") as HTMLElement;
+		await expectSolidLayer(surface);
+		await expect(surface.getBoundingClientRect().width).toBe(1080);
+	},
+};
+
+/** Size XL in a 1000 px window: never wider than the window less the scrim's 24 px margin on each side. */
+export const SizeXLAt1000: Story = {
+	...atViewport("studio1000"),
+	args: { defaultOpen: true, size: "xl", title: "Commands" },
+	play: async () => {
+		const el = await dialog();
+		const surface = el.closest("[data-slot=modal]") as HTMLElement;
+		await expect(surface.getBoundingClientRect().width).toBe(1000 - 48);
+		await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+			window.innerWidth,
+		);
 	},
 };

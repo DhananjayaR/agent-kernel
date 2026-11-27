@@ -29,6 +29,7 @@ import {
 	type RunState,
 	SettingsButton,
 } from "../components/top-bar-controls";
+import { VersionItem } from "../components/version-item";
 import { WindowControls } from "../components/window-controls";
 
 /** Storybook viewports for the shell: the gate's two widths, the width the full top bar needs and the window's minimum. */
@@ -88,7 +89,15 @@ export const supportTriageStatus: StatusBarProps = {
 	python: { status: "passed", label: "Python 3.12 (.venv)" },
 	fileSync: { status: "passed", label: "Files in sync" },
 	codingAgent: { status: "passed", label: "Claude Agent connected" },
-	kernelVersion: <span className="mono-figures">OAK 0.10.2</span>,
+	kernelVersion: (
+		<VersionItem
+			version="0.10.2"
+			source="installed"
+			python="3.12 (.venv)"
+			frameworks={["OpenAI Agents SDK", "LangGraph", "Google ADK"]}
+			extras={["openai", "langgraph", "adk"]}
+		/>
+	),
 	appVersion: "0.1.0",
 };
 

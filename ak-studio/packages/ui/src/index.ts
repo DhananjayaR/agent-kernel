@@ -67,12 +67,21 @@ export {
 	type CommandPaletteViewProps,
 } from "./components/command-palette";
 export {
+	type CommandEnv,
 	CommandRow,
 	type CommandRowProps,
 	type CommandRowState,
+	commandStatus,
+	formatCommand,
 	formatDuration,
 	quoteArg,
 } from "./components/command-row";
+export {
+	type CommandItem,
+	type CommandsJobFilter,
+	CommandsView,
+	type CommandsViewProps,
+} from "./components/commands-view";
 export {
 	ConfirmModal,
 	type ConfirmModalProps,
@@ -153,6 +162,10 @@ export {
 	ProjectSwitcher,
 	type ProjectSwitcherProps,
 } from "./components/project-switcher";
+export {
+	RecentProjectRow,
+	type RecentProjectRowProps,
+} from "./components/recent-project-row";
 export {
 	type PanelLayout,
 	ResizableHandle,
@@ -235,6 +248,16 @@ export {
 	type ToastRegionProps,
 	type ToastTone,
 } from "./components/toast";
+export {
+	ToolchainCard,
+	type ToolchainCardProps,
+	type ToolchainCardRow,
+	ToolchainRow,
+	type ToolchainRowProps,
+	type ToolState,
+	type ToolTier,
+	toolStatus,
+} from "./components/toolchain-row";
 export { Tooltip, type TooltipProps } from "./components/tooltip";
 export {
 	BuildWithAIButton,
@@ -259,6 +282,19 @@ export {
 	UnsavedChangesDialog,
 	type UnsavedChangesDialogProps,
 } from "./components/unsaved-changes-dialog";
+export {
+	displayVersion,
+	type KernelVersion,
+	type KernelVersionNote,
+	type KernelVersionSource,
+	VersionItem,
+	type VersionItemProps,
+	VersionPopover,
+	type VersionPopoverDetails,
+	type VersionPopoverProps,
+	VersionText,
+	type VersionWords,
+} from "./components/version-item";
 export {
 	type VersionGap,
 	VersionNotice,
@@ -285,12 +321,14 @@ export type {
 	CodeBlockStrings,
 	CommandPaletteStrings,
 	CommandRowStrings,
+	CommandsViewStrings,
 	ConfirmModalStrings,
 	DeployStatusStrings,
 	JobProgressStrings,
 	ModalStrings,
 	PathChipStrings,
 	ProjectSwitcherStrings,
+	RecentProjectRowStrings,
 	RunControlStrings,
 	SessionControlStrings,
 	SettingsStrings,
@@ -299,7 +337,10 @@ export type {
 	StatusBarStrings,
 	StreamingListStrings,
 	ToastStrings,
+	ToolchainCardStrings,
+	ToolchainRowStrings,
 	UnsavedChangesStrings,
+	VersionItemStrings,
 	VersionNoticeStrings,
 	WindowControlsStrings,
 } from "./strings";

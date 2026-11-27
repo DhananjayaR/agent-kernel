@@ -120,6 +120,27 @@ export const MaskedSecret: Story = {
 	},
 };
 
+/**
+ * A secret in the command's environment (P2 design gate row (b)): the variable's name and `[hidden]`, before the
+ * executable, never its value or dots of its length. A variable that is not secret shows its value.
+ */
+export const MaskedEnvironment: Story = {
+	args: {
+		executable: "uv",
+		args: ["run", "python", "app.py"],
+		env: [{ name: "OPENAI_API_KEY" }, { name: "LOG_LEVEL", value: "debug" }],
+		state: "running",
+		durationMs: 12_400,
+	},
+	play: async ({ canvasElement }) => {
+		const code = canvasElement.querySelector("code") as HTMLElement;
+		await expect(code).toHaveTextContent(
+			"OPENAI_API_KEY=[hidden] LOG_LEVEL=debug uv run python app.py",
+		);
+		await expect(code).toHaveClass("mono-literal");
+	},
+};
+
 /** Several in a list, as the Commands view shows them: one row each, the commands wrapping, never cut off. */
 export const List: Story = {
 	render: () => (

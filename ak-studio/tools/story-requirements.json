@@ -101,6 +101,7 @@
 				"Signalled",
 				"Stopped",
 				"MaskedSecret",
+				"MaskedEnvironment",
 				"List"
 			]
 		},
@@ -173,8 +174,77 @@
 				"Keyboard",
 				"TabUnknown",
 				"SectionUnknown",
-				"ControlUnknown"
+				"ControlUnknown",
+				"ControlRemovedWithLink"
 			]
+		},
+		{
+			"pattern": "packages/ui/src/components/toolchain-row.tsx",
+			"stories": [
+				"Found",
+				"RequiredMissing",
+				"RequiredWrongVersion",
+				"FeatureMissing",
+				"FeatureWrongVersion",
+				"OptionalMissing",
+				"Checking",
+				"LongPath",
+				"Card",
+				"CardChecking",
+				"CardNothingInstalled",
+				"Keyboard"
+			]
+		},
+		{
+			"pattern": "packages/ui/src/components/recent-project-row.tsx",
+			"stories": [
+				"Supported",
+				"ReadOnly",
+				"Newer",
+				"NotInstalled",
+				"FolderMissing",
+				"NoVersion",
+				"Narrow",
+				"Keyboard"
+			]
+		},
+		{
+			"pattern": "packages/ui/src/components/version-item.tsx",
+			"stories": [
+				"Supported",
+				"NotInstalled",
+				"BelowFloor",
+				"BelowFloorNoCommand",
+				"Newer",
+				"EmptyValues",
+				"Keyboard"
+			]
+		},
+		{
+			"pattern": "packages/ui/src/components/commands-view.tsx",
+			"stories": [
+				"Running",
+				"Ended",
+				"Failed",
+				"Stopped",
+				"LongOutput",
+				"NoSelection",
+				"NewCommandKeepsSelection",
+				"Empty",
+				"JobFilter",
+				"JobFilterEmpty",
+				"Keyboard",
+				"InDialog",
+				"InDialogAt1000"
+			]
+		},
+		{
+			"pattern": "packages/ui/src/components/status-bar.tsx",
+			"stories": ["Default", "At1440", "At1100", "At1000", "DropsAndReturns"]
+		},
+		{
+			"pattern": "packages/ui/src/components/modal.tsx",
+			"stories": ["Open", "SizeXL", "SizeXLAt1000"]
 		}
 	],
 	"coveredBy": {

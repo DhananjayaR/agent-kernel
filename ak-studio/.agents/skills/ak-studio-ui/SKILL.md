@@ -40,6 +40,10 @@ Paths are relative to `ak-studio/`; commands run from `ak-studio/`. Related skil
 | Anything that needs an explicit yes                                   | The approval pattern (`ctx.confirm` in the job, shown by `JobProgress`)   | A plain confirm dialog                 | Yes                                   |
 | A long operation                                                      | The job pattern (`JobProgress`)                                           | A spinner with no label                | Yes                                   |
 
+The project's OAK version is a fact, not a state: it is text with an icon and a word for its off states
+(`VersionText`, used by `VersionItem` in the status bar and `RecentProjectRow` on Welcome; P2 design gate rows (a)
+and (b)), never a `StatusChip`.
+
 An unbuilt component is added through the design gate in the phase that first needs it, never improvised.
 
 ### Visual rules
@@ -146,6 +150,7 @@ Every screen is assembled from these. A feature uses the **connected wrapper** i
 | Background job notice | A job finishes or needs an answer while the user is elsewhere: a tab badge and a toast with "Show"      | Bound by the shell (`useBackgroundJobNotice`); a feature lists its kinds in the manifest's `jobs` and names `show` | `background-job-notice.stories.tsx`                                                      | Yes                       |
 | Streaming list        | Logs, command output, agent events: follows the end, "Jump to latest", bounded, copy and clear          | `StreamingList`                                                                                                    | `streaming-list.stories.tsx`                                                             | Yes                       |
 | Command row           | A command the app ran                                                                                   | `CommandRow` (from `@ak-studio/ui`)                                                                                | `command-row.stories.tsx`                                                                | Yes                       |
+| Commands view         | Every command the app ran: master and detail, one output, "Stop" for the owning job, a job filter chip  | The commands feature's connected view (P2 Task 14); `Modal size="xl"` on Welcome                                   | `commands-view.stories.tsx`                                                              | Parts (P2 Task 11)        |
 | Changed on disk       | A file the view shows changed outside the app: a non-blocking banner; Keep mine, Take theirs, Compare   | `ChangedOnDisk`                                                                                                    | `changed-on-disk-banner.stories.tsx`                                                     | Yes                       |
 | Unsaved changes guard | Leaving, closing or quitting with a working copy: names what is unsaved; save, discard or stay          | `UnsavedChangesGuard` (one dialog for every unsaved view)                                                          | `unsaved-changes-dialog.stories.tsx`                                                     | Yes                       |
 | Undo and redo         | Edits on the canvas and in forms                                                                        |                                                                                                                    |                                                                                          | No (P5)                   |

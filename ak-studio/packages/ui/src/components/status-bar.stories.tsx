@@ -1,8 +1,20 @@
+// The status bar's states, and its drop order (P2 design gate row (b), section 2 question 2) at the gate's widths:
+// at 1440 px everything shows; at 1100 px, with the longest P2 labels, the path has shrunk and the Studio's version
+// hides; at 1000 px (the window's minimum today) the file sync and coding agent chips go icon-only, with a tooltip.
+// The OAK version item never hides.
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
-import { supportTriageStatus } from "../lib/shell-fixtures";
-import { expectHeight, expectTokenColour } from "../lib/story-checks";
-import { StatusBar } from "./status-bar";
+import { useState } from "react";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { atViewport, supportTriageStatus } from "../lib/shell-fixtures";
+import {
+	expectHeight,
+	expectNoOverflow,
+	expectTokenColour,
+	tabTo,
+} from "../lib/story-checks";
+import { Button } from "./button";
+import { StatusBar, type StatusBarProps } from "./status-bar";
+import { VersionItem } from "./version-item";
 
 const onCopy = fn();
 
@@ -90,5 +102,140 @@ export const CopyPath: Story = {
 			within(canvasElement).getByRole("button", { name: "Copy path" }),
 		);
 		await expect(onCopy).toHaveBeenCalledWith("~/code/support-triage");
+	},
+};
+
+/** The longest labels P2 shows: a long path, a file that cannot be read, and the newer version. */
+const NARROW: StatusBarProps = {
+	...supportTriageStatus,
+	workingDirectory:
+		"~/code/clients/acme/customer-support-triage-with-escalations",
+	gitBranch: "feature/escalation-routing",
+	fileSync: { status: "failed", label: "pyproject.toml cannot be read" },
+	kernelVersion: (
+		<VersionItem
+			version="0.12.0"
+			note="newer"
+			source="installed"
+			python="3.12 (.venv)"
+			knownUpTo="0.10.2"
+		/>
+	),
+};
+
+const bar = (root: HTMLElement) => within(root).getByRole("contentinfo");
+
+/** The bar holds: one row, 32 px, its ends apart, the start at least 128 px, nothing past the edge. */
+async function expectBarHolds(root: HTMLElement) {
+	await document.fonts.ready;
+	const el = bar(root);
+	await expectHeight(el, 32);
+	const start = el.querySelector(
+		'[data-slot="status-bar-start"]',
+	) as HTMLElement;
+	const end = el.querySelector('[data-slot="status-bar-end"]') as HTMLElement;
+	await expect(start.getBoundingClientRect().right).toBeLessThanOrEqual(
+		end.getBoundingClientRect().left,
+	);
+	await expect(start.getBoundingClientRect().width).toBeGreaterThanOrEqual(128);
+	// The path cuts in the middle by design (PathChip); everything at the end is whole.
+	await expectNoOverflow(end);
+	await expect(within(el).getByRole("button", { name: /^OAK / })).toBeVisible();
+}
+
+/** 1440 px: every item in full, the Studio's version included. */
+export const At1440: Story = {
+	...atViewport("studio1440"),
+	args: NARROW,
+	play: async ({ canvasElement }) => {
+		await expect(window.innerWidth).toBe(1440);
+		await expectBarHolds(canvasElement);
+		const el = bar(canvasElement);
+		await expect(el).not.toHaveAttribute("data-drop");
+		await expect(el).toHaveTextContent("Studio 0.1.0");
+		await expect(el.querySelector("[data-icon-only]")).toBeNull();
+	},
+};
+
+/** 1100 px (the layout floor): the path has shrunk to its minimum, then the Studio's version hides. */
+export const At1100: Story = {
+	...atViewport("studio1100"),
+	args: NARROW,
+	play: async ({ canvasElement }) => {
+		await expect(window.innerWidth).toBe(1100);
+		await expectBarHolds(canvasElement);
+		const el = bar(canvasElement);
+		await expect(el).toHaveAttribute("data-drop", "1");
+		await expect(el).not.toHaveTextContent("Studio 0.1.0");
+		await expect(el).toHaveTextContent("pyproject.toml cannot be read");
+		await expect(el).toHaveTextContent("Claude Agent connected");
+		await expect(el).toHaveTextContent("OAK 0.12.0 · Studio update available");
+	},
+};
+
+/**
+ * 1000 px (the window's minimum today): the file sync and coding agent chips show their icon only, named by their
+ * label, which a tooltip shows on focus or hover. The Python chip and the version item stay in full.
+ */
+export const At1000: Story = {
+	...atViewport("studio1000"),
+	args: NARROW,
+	play: async ({ canvasElement }) => {
+		await expect(window.innerWidth).toBe(1000);
+		await expectBarHolds(canvasElement);
+		const el = bar(canvasElement);
+		await expect(el).toHaveAttribute("data-drop", "2");
+		await expect(el).not.toHaveTextContent("Studio 0.1.0");
+		const sync = within(el).getByRole("img", {
+			name: "pyproject.toml cannot be read",
+		});
+		await expect(sync).toHaveAttribute("data-icon-only");
+		await expect(sync).toHaveAttribute("data-status", "failed");
+		await expect(
+			within(el).getByRole("img", { name: "Claude Agent connected" }),
+		).toHaveAttribute("data-icon-only");
+		await expect(el).toHaveTextContent("Python 3.12 (.venv)");
+		await expect(el).toHaveTextContent("OAK 0.12.0 · Studio update available");
+		// The tooltip: Tab to the icon-only chip; its label shows.
+		await tabTo(
+			within(el).getByRole("img", { name: "pyproject.toml cannot be read" }),
+		);
+		const focused = document.activeElement as HTMLElement;
+		await expect(focused).toHaveAttribute("data-icon-only");
+		await expect(getComputedStyle(focused).outlineStyle).toBe("solid");
+		const tip = await within(document.body).findByRole("tooltip");
+		await expect(tip).toHaveTextContent("pyproject.toml cannot be read");
+	},
+};
+
+/** The bar in a frame the story narrows and widens with its buttons. */
+function Resizable(args: StatusBarProps) {
+	const [narrow, setNarrow] = useState(false);
+	return (
+		<div className="flex flex-col gap-2">
+			<div className="flex gap-2 px-3">
+				<Button onPress={() => setNarrow(true)}>Narrow</Button>
+				<Button onPress={() => setNarrow(false)}>Widen</Button>
+			</div>
+			<div className={narrow ? "w-dialog-l" : "w-full"}>
+				<StatusBar {...args} />
+			</div>
+		</div>
+	);
+}
+
+/** Widening the window again brings every item back in full (the bar measures from the full form each time). */
+export const DropsAndReturns: Story = {
+	args: NARROW,
+	render: (args) => <Resizable {...args} />,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const el = bar(canvasElement);
+		await expect(el).not.toHaveAttribute("data-drop");
+		await userEvent.click(canvas.getByRole("button", { name: "Narrow" }));
+		await waitFor(() => expect(el).toHaveAttribute("data-drop", "2"));
+		await userEvent.click(canvas.getByRole("button", { name: "Widen" }));
+		await waitFor(() => expect(el).not.toHaveAttribute("data-drop"));
+		await expect(el).toHaveTextContent("Studio 0.1.0");
 	},
 };

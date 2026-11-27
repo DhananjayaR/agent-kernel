@@ -13,7 +13,8 @@
 //   its fields, which the gate renders read-only.
 // - **control** (P2's palette-tile rule, the precedent for one control): the control keeps its place, showing its
 //   own label and the "Needs {since}" tag; pressing it (or Enter) opens a popover with the same words, the command
-//   and the docs link. It does nothing else: it does not run, drag or toggle.
+//   and the docs link. It does nothing else: it does not run, drag or toggle. A removed control's popover links what
+//   replaces it ("Show {replacement}") when the caller can show it (`onShowReplacement`; gate row (c)).
 //
 // "Unknown" (P2-plan ruling 10: a project is open and its OAK version is not known yet, or cannot be read) uses the
 // same frames: "OAK version unknown", then why and what to do (wait while the version is read, or check the project's
@@ -70,6 +71,8 @@ type Common = VersionGap & {
 	onCopyCommand?: (command: string) => Promise<unknown> | undefined;
 	/** Opens the capability's docs page; "Open the docs" shows only when given. */
 	onOpenDocs?: () => void;
+	/** Shows what replaces a removed capability (its palette tile); "Show {replacement}" shows only when given. */
+	onShowReplacement?: () => void;
 	strings?: Partial<VersionNoticeStrings>;
 	className?: string;
 };
@@ -163,7 +166,11 @@ function Upgrade({
 }) {
 	const command =
 		props.status === "needs-upgrade" ? props.upgradeCommand : undefined;
-	if (!command && !props.onOpenDocs) return null;
+	const replacement =
+		props.status === "removed" && props.replacedBy && props.onShowReplacement
+			? props.replacedBy
+			: undefined;
+	if (!command && !props.onOpenDocs && !replacement) return null;
 	// The docs link alone (no command) in the tab's centred frame is centred with the words.
 	const alone = !command && !inPopover && props.size === "tab";
 	return (
@@ -183,6 +190,15 @@ function Upgrade({
 					/>
 					<p className="text-ui-sm text-text-muted">{text.commandHint}</p>
 				</>
+			) : null}
+			{replacement ? (
+				<Button
+					variant="ghost"
+					className={inPopover || alone ? undefined : "-ms-3"}
+					onPress={props.onShowReplacement}
+				>
+					{fillString(text.showReplacement, { replacement })}
+				</Button>
 			) : null}
 			{props.onOpenDocs ? (
 				<Button

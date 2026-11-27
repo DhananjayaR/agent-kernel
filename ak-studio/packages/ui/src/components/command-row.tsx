@@ -5,8 +5,11 @@
 // and how long it took (or has run so far) in monospace figures.
 //
 // The arguments are shown as the record has them, which the main process has already masked: a secret reads
-// `NAME=[hidden]`, never its value (this component never sees one). An argument with a space or a quote is quoted
-// so the line reads as it was run. The command wraps rather than truncating: every argument stays readable.
+// `NAME=[hidden]`, never its value (this component never sees one). Variables the app added to the command's
+// environment come first, as a shell would show them (`OPENAI_API_KEY=[hidden] uv run python app.py`): an entry
+// with no value is a secret and reads `NAME=[hidden]`, never a value or dots of its length (P2 design gate row (b)).
+// An argument with a space or a quote is quoted so the line reads as it was run. The command wraps rather than
+// truncating: every argument stays readable.
 import type { HTMLAttributes } from "react";
 import { cn } from "../lib/utils";
 import { type CommandRowStrings, fillString, uiStrings } from "../strings";
@@ -15,6 +18,9 @@ import { type Status, StatusChip } from "./status-chip";
 
 /** Running; ended by itself (its exit code says how); or stopped by the app. */
 export type CommandRowState = "running" | "ended" | "stopped";
+
+/** A variable the app added to the command's environment. No `value`: a secret, shown as `NAME=[hidden]`. */
+export type CommandEnv = { name: string; value?: string };
 
 /** "320 ms", "4.2 s", then as the job pattern counts ("1 min 12 s"). */
 export function formatDuration(ms: number): string {
@@ -30,38 +36,28 @@ export function quoteArg(arg: string): string {
 	return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
-export type CommandRowProps = Omit<
-	HTMLAttributes<HTMLDivElement>,
-	"children"
-> & {
-	/** The program, as run (`uv`, `terraform`). */
-	executable: string;
-	/** Its arguments, already masked by the main process. */
-	args: readonly string[];
-	state: CommandRowState;
-	/**
-	 * The exit code once it ended: 0 passed, any other failed; null when it ended by a signal (failed). Ended with no
-	 * code given (a record that lacks it) reads "Ended", with no verdict.
-	 */
-	exitCode?: number | null;
-	/** How long it ran, or has run so far. */
-	durationMs?: number;
-	/** Overrides of the default copy (strings.ts). */
-	strings?: Partial<CommandRowStrings>;
-};
+/** The command as one line: the environment's variables (secrets hidden), the executable, then its arguments. */
+export function formatCommand(
+	executable: string,
+	args: readonly string[],
+	env: readonly CommandEnv[] = [],
+	hidden: string = uiStrings.commandRow.hidden,
+): string {
+	return [
+		...env.map(
+			({ name, value }) =>
+				`${name}=${value === undefined ? hidden : quoteArg(value)}`,
+		),
+		...[executable, ...args].map(quoteArg),
+	].join(" ");
+}
 
-export function CommandRow({
-	executable,
-	args,
-	state,
-	exitCode,
-	durationMs,
-	strings,
-	className,
-	...props
-}: CommandRowProps) {
-	const text = { ...uiStrings.commandRow, ...strings };
-	const ended = state === "ended";
+/** The StatusChip state and label for a command (the row and the Commands view's header agree). */
+export function commandStatus(
+	state: CommandRowState,
+	exitCode: number | null | undefined,
+	text: CommandRowStrings,
+): { status: Status; label: string } {
 	const status: Status =
 		state === "running"
 			? "running"
@@ -80,6 +76,51 @@ export function CommandRow({
 					: exitCode === null
 						? text.signalled
 						: fillString(text.exited, { code: exitCode });
+	return { status, label };
+}
+
+export type CommandRowProps = Omit<
+	HTMLAttributes<HTMLDivElement>,
+	"children"
+> & {
+	/** The program, as run (`uv`, `terraform`). */
+	executable: string;
+	/** Its arguments, already masked by the main process. */
+	args: readonly string[];
+	/** Variables the app added to its environment, shown before the executable; a secret has no value. */
+	env?: readonly CommandEnv[];
+	state: CommandRowState;
+	/**
+	 * The exit code once it ended: 0 passed, any other failed; null when it ended by a signal (failed). Ended with no
+	 * code given (a record that lacks it) reads "Ended", with no verdict.
+	 */
+	exitCode?: number | null;
+	/** How long it ran, or has run so far. */
+	durationMs?: number;
+	/**
+	 * The row sits on a neutral fill at times (a hovered or selected list row, as in CommandsView): the duration is
+	 * drawn in `text`, since muted text drops below 4.5:1 on a fill.
+	 */
+	onFill?: boolean;
+	/** Overrides of the default copy (strings.ts). */
+	strings?: Partial<CommandRowStrings>;
+};
+
+export function CommandRow({
+	executable,
+	args,
+	env,
+	state,
+	exitCode,
+	durationMs,
+	onFill = false,
+	strings,
+	className,
+	...props
+}: CommandRowProps) {
+	const text = { ...uiStrings.commandRow, ...strings };
+	const ended = state === "ended";
+	const { status, label } = commandStatus(state, exitCode, text);
 	return (
 		<div
 			data-slot="command-row"
@@ -93,10 +134,15 @@ export function CommandRow({
 		>
 			<StatusChip status={status} label={label} className="shrink-0" />
 			<code className="min-w-0 flex-1 mono-literal text-ui-sm wrap-anywhere text-text">
-				{[executable, ...args].map(quoteArg).join(" ")}
+				{formatCommand(executable, args, env, text.hidden)}
 			</code>
 			{durationMs !== undefined ? (
-				<span className="shrink-0 mono-figures text-ui-sm text-text-muted">
+				<span
+					className={cn(
+						"shrink-0 mono-figures text-ui-sm",
+						onFill ? "text-text" : "text-text-muted",
+					)}
+				>
 					<span className="sr-only">
 						{state === "running" ? text.runningFor : text.duration}{" "}
 					</span>

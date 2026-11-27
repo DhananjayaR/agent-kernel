@@ -229,8 +229,8 @@ export const At1000Compact: Story = {
 	play: async ({ canvasElement }) => {
 		await expect(window.innerWidth).toBe(1000);
 		await expect(topBar(canvasElement)).toHaveAttribute("data-compact");
-		// The status bar's end may cut its last items at this width (its rule, settled at P2's gate).
-		await expectTopBarHolds(canvasElement, '[data-slot="status-bar-end"]');
+		// The status bar's drop order (P2 gate row (b)) keeps its end whole at this width too.
+		await expectTopBarHolds(canvasElement);
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("Running")).toBeVisible();
 		await expect(canvas.getByText("Deployed")).toBeVisible();

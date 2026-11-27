@@ -232,6 +232,51 @@ export const ControlRemoved: Story = {
 	},
 };
 
+/**
+ * A removed control whose replacement the caller can show (P2 gate row (c): the popover links the `replacedBy`
+ * tile): "Show {replacement}" beside the docs link.
+ */
+export const ControlRemovedWithLink: Story = {
+	args: {
+		size: "control",
+		label: "Azure Functions",
+		feature: "Azure Functions deploy",
+		status: "removed",
+		since: undefined,
+		until: "0.10.2",
+		replacedBy: "Azure Container Apps",
+		version: "0.10.2",
+		upgradeCommand: undefined,
+		onShowReplacement: fn(),
+	} as Story["args"],
+	render: (args) => (
+		<div className="flex h-96 items-start gap-2">
+			<VersionNotice {...args} />
+		</div>
+	),
+	play: async ({ canvasElement, args }) => {
+		const control = within(canvasElement).getByRole("button", {
+			name: /Azure Functions/,
+		});
+		await expect(control).toHaveTextContent("Removed in 0.10.2");
+		await userEvent.click(control);
+		const popover = await within(document.body).findByRole("dialog", {
+			name: "Azure Functions deploy was removed in OAK 0.10.2",
+		});
+		await expect(popover).toHaveTextContent(
+			"Use Azure Container Apps instead.",
+		);
+		await userEvent.click(
+			within(popover).getByRole("button", {
+				name: "Show Azure Container Apps",
+			}),
+		);
+		await expect(
+			(args as { onShowReplacement: () => void }).onShowReplacement,
+		).toHaveBeenCalledOnce();
+	},
+};
+
 /** The keyboard: Tab to the control, Enter opens the popover with focus in it, Escape closes it and focus returns. */
 export const Keyboard: Story = {
 	args: { size: "control", label: "Azure Functions" },
