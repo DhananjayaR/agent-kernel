@@ -1,7 +1,9 @@
 // killTree: stops a process and everything it started (P2-plan ruling 19). On POSIX the child leads its own process
 // group (NodeProcessLauncher starts it detached), so the group gets a terminate signal and, three seconds later, a
-// kill: the second goes out even when the child itself has already ended, because a grandchild may ignore the
-// first. A group that is already gone is not an error. On Windows, `taskkill /pid <pid> /T /F` from the system folder
+// kill if the group still exists: the kill goes out even when the child itself has already ended, because a
+// grandchild may ignore the first signal. Until then the group is probed (signal 0) every PROBE_INTERVAL_MS; once it
+// has ended nothing more is sent, since its id could be reused by an unrelated group. A group that is already gone
+// is not an error. On Windows, `taskkill /pid <pid> /T /F` from the system folder
 // ends the tree. One of the two files that may import node:child_process (ruling 5, enforced by dependency-cruiser
 // and Biome). The platform, the signal sender and the taskkill runner are passed in for the tests.
 import { spawn } from "node:child_process";
@@ -9,11 +11,16 @@ import { win32 } from "node:path";
 
 /** How long a terminated process group has before it is killed. */
 export const KILL_GRACE_MS = 3000;
+/** How often a terminated group is asked whether it still exists. */
+export const PROBE_INTERVAL_MS = 250;
+
+/** Sends a signal (0 only asks whether the target exists); a negative pid is a process group. */
+type Kill = (pid: number, signal: NodeJS.Signals | 0) => void;
 
 export interface KillTreeOptions {
 	platform: NodeJS.Platform;
 	/** Sends a signal; a negative pid is a process group. Defaults to `process.kill`. */
-	kill?: (pid: number, signal: NodeJS.Signals) => void;
+	kill?: Kill;
 	/** Windows: runs taskkill with its arguments. Defaults to a hidden, detached spawn. */
 	taskkill?: (file: string, args: string[]) => void;
 	/** Windows: the system folder. Defaults to `%SystemRoot%`, then `C:\Windows`. */
@@ -38,33 +45,42 @@ export function killTree(
 		]);
 		return;
 	}
-	const kill =
+	const kill: Kill =
 		options.kill ??
-		((target: number, signal: NodeJS.Signals) => {
+		((target, signal) => {
 			process.kill(target, signal);
 		});
-	signalGroup(kill, pid, "SIGTERM");
-	const timer = setTimeout(() => {
+	if (!signalGroup(kill, pid, "SIGTERM")) return;
+	let waited = 0;
+	const timer = setInterval(() => {
+		waited += PROBE_INTERVAL_MS;
 		try {
-			signalGroup(kill, pid, "SIGKILL");
+			if (waited < KILL_GRACE_MS) {
+				if (signalGroup(kill, pid, 0)) return;
+			} else {
+				signalGroup(kill, pid, "SIGKILL");
+			}
 		} catch {
-			// Nobody is left to tell: a failure here must not end the main process.
+			// Nobody is left to tell (EPERM): a failure here must not end the main process.
 		}
-	}, KILL_GRACE_MS);
+		clearInterval(timer);
+	}, PROBE_INTERVAL_MS);
 	// The pending kill must not keep the app from quitting.
 	timer.unref?.();
 }
 
+/** Signals the group; false when it has already ended (ESRCH). Any other failure is thrown. */
 function signalGroup(
-	kill: (pid: number, signal: NodeJS.Signals) => void,
+	kill: Kill,
 	pid: number,
-	signal: NodeJS.Signals,
-): void {
+	signal: NodeJS.Signals | 0,
+): boolean {
 	try {
 		kill(-pid, signal);
+		return true;
 	} catch (err) {
-		// ESRCH: the whole group has already ended.
 		if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
+		return false;
 	}
 }
 

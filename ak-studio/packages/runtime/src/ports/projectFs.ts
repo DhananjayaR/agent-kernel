@@ -45,7 +45,7 @@ export interface ProjectFs {
 }
 
 /**
- * The path exists but the app may not read it (its permissions). Port-level: it carries the path and no code, so
+ * The path exists but the app may not read it, or (on a write) may not write it: its permissions. Port-level: it carries the path and no code, so
  * the service that catches it answers with its own (`project.unreadable` from P2 Task 8). Anything else uncaught
  * becomes `internal.unexpected`.
  */

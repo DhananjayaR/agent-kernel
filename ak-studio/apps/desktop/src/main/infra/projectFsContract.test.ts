@@ -151,6 +151,29 @@ describe.each(kinds)("the ProjectFs contract: %s", (_name, make) => {
 		});
 	});
 
+	it("refuses a write onto a folder, and a write under a file, with file.notFound, whatever the base", async () => {
+		const fs = make(files);
+		const { revision } = await fs.read("src/b.txt");
+		for (const base of [null, revision]) {
+			expect(await failure(fs.write("src/app", "x", base))).toEqual({
+				code: ERROR_CODES.fileNotFound,
+				message: expect.any(String),
+				file: "src/app",
+			});
+			expect(await failure(fs.write("src/b.txt/inner.txt", "x", base))).toEqual(
+				{
+					code: ERROR_CODES.fileNotFound,
+					message: expect.any(String),
+					file: "src/b.txt/inner.txt",
+				},
+			);
+		}
+		await expect(fs.read("src/b.txt")).resolves.toMatchObject({ content: "b" });
+		await expect(fs.list("src/app")).resolves.toEqual([
+			{ name: "main.py", kind: "file" },
+		]);
+	});
+
 	it("refuses a base revision for a file that does not exist with file.notFound", async () => {
 		const fs = make(files);
 		const { revision } = await fs.read("src/b.txt");

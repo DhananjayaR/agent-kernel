@@ -145,13 +145,27 @@ export class NodeProjectFs implements ProjectFs {
 		content: string,
 		baseRevision: Revision | null,
 	): Promise<{ revision: Revision }> {
+		try {
+			return await this.#replace(key, real, content, baseRevision);
+		} catch (err) {
+			throw writeFailure(err, key);
+		}
+	}
+
+	async #replace(
+		key: string,
+		real: string,
+		content: string,
+		baseRevision: Revision | null,
+	): Promise<{ revision: Revision }> {
 		let current: string | undefined;
 		let mode: number | undefined;
 		try {
 			current = await readFile(real, "utf8");
 			mode = (await stat(real)).mode & 0o7777;
 		} catch (err) {
-			if (!isMissing(err)) throw err;
+			// Only a missing file may be created; a folder at the path, or a file above it, is refused (writeFailure).
+			if (errorCode(err) !== "ENOENT") throw err;
 		}
 		if (current === undefined && baseRevision !== null) {
 			throw fileNotFound(key);
@@ -180,7 +194,8 @@ export class NodeProjectFs implements ProjectFs {
 			this.#options.onTemporaryFile?.(temporary);
 			await rename(temporary, real);
 		} catch (err) {
-			await rm(temporary, { force: true });
+			// The cleanup must never replace the write's own failure.
+			await rm(temporary, { force: true }).catch(() => {});
 			throw err;
 		}
 		return { revision: revisionOf(content) };
@@ -255,6 +270,25 @@ function isMissing(err: unknown): boolean {
 function isDenied(err: unknown): boolean {
 	const code = errorCode(err);
 	return code === "EACCES" || code === "EPERM";
+}
+
+/**
+ * The port's failure for a write that failed on disk. A folder at the path, or a file where a folder of the path
+ * should be, is `file.notFound` (no file can be written there), as FakeProjectFs answers; a write the app may not
+ * make is an UnreadablePathError, the port's permission failure. The port's own failures pass through.
+ */
+function writeFailure(err: unknown, key: string): unknown {
+	const code = errorCode(err);
+	if (
+		code === "EISDIR" ||
+		code === "ENOTDIR" ||
+		code === "EEXIST" ||
+		code === "ENOENT"
+	) {
+		return fileNotFound(key);
+	}
+	if (isDenied(err)) return new UnreadablePathError(key);
+	return err;
 }
 
 /** The port's failure for a read or list that failed on disk. */

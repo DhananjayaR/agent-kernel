@@ -160,6 +160,50 @@ describe("NodeProjectFs", () => {
 		]);
 	});
 
+	it("leaves no temporary file when a write fails after writing it, and answers the port's failure", async () => {
+		const target = join(root, "src", "config.toml");
+		writeFileSync(target, "a");
+		const fs = new NodeProjectFs(root, {
+			// Something outside the app puts a folder where the file was, just before the rename.
+			onTemporaryFile: () => {
+				rmSync(target);
+				mkdirSync(target);
+			},
+		});
+		const { revision } = await fs.read("src/config.toml");
+		expect(await code(fs.write("src/config.toml", "b", revision))).toBe(
+			ERROR_CODES.fileNotFound,
+		);
+		expect(
+			readdirSync(join(root, "src")).filter((name) =>
+				name.endsWith(TEMPORARY_FILE_SUFFIX),
+			),
+		).toEqual([]);
+		expect(readdirSync(join(root, "src"))).toEqual(["config.toml"]);
+	});
+
+	it.skipIf(isRoot)(
+		"answers UnreadablePathError for a write the app may not make (skipped as root)",
+		async () => {
+			mkdirSync(join(root, "locked"));
+			writeFileSync(join(root, "locked", "a.txt"), "a");
+			const fs = new NodeProjectFs(root);
+			const { revision } = await fs.read("locked/a.txt");
+			chmodSync(join(root, "locked"), 0o555);
+			try {
+				await expect(fs.write("locked/a.txt", "b", revision)).rejects.toEqual(
+					new UnreadablePathError("locked/a.txt"),
+				);
+				await expect(fs.write("locked/new.txt", "b", null)).rejects.toEqual(
+					new UnreadablePathError("locked/new.txt"),
+				);
+			} finally {
+				chmodSync(join(root, "locked"), 0o755);
+			}
+			expect(readdirSync(join(root, "locked"))).toEqual(["a.txt"]);
+		},
+	);
+
 	it("lets only one of two writes on the same base win", async () => {
 		const fs = new NodeProjectFs(root);
 		const { revision } = await fs.read("pyproject.toml");

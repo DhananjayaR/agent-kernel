@@ -116,6 +116,8 @@ export class FakeProjectFs implements ProjectFs {
 		baseRevision: Revision | null,
 	): Promise<{ revision: Revision }> {
 		const key = this.#resolve(path);
+		// No file can be written onto a folder, or under a file: as on disk, file.notFound whatever the base.
+		if (this.#isFolder(key) || this.#fileAbove(key)) throw fileNotFound(key);
 		const current = this.#files.get(key);
 		if (current === undefined && baseRevision !== null) {
 			throw fileNotFound(key);
@@ -188,6 +190,21 @@ export class FakeProjectFs implements ProjectFs {
 		const parts = partsInRoot(this.root, path);
 		if (parts === undefined) throw outsideProject(path);
 		return parts.join("/");
+	}
+
+	/** Whether `key` is a folder: some file is under it. */
+	#isFolder(key: string): boolean {
+		for (const file of this.#files.keys())
+			if (file.startsWith(`${key}/`)) return true;
+		return false;
+	}
+
+	/** Whether a folder of `key`'s path is a file. */
+	#fileAbove(key: string): boolean {
+		const parts = key.split("/");
+		for (let i = 1; i < parts.length; i++)
+			if (this.#files.has(parts.slice(0, i).join("/"))) return true;
+		return false;
 	}
 
 	#checkReadable(key: string): void {

@@ -121,6 +121,21 @@ describe("FakeProjectFs", () => {
 		expect(gone.error.code).toBe(ERROR_CODES.fileNotFound);
 	});
 
+	it("refuses a write onto a folder and a write under a file with file.notFound, as a real folder does", async () => {
+		const files = fs();
+		const onFolder = await failure(files.write("notes", "x", null));
+		expect(onFolder.error).toMatchObject({
+			code: ERROR_CODES.fileNotFound,
+			file: "notes",
+		});
+		const underFile = await failure(files.write("notes/a.md/b.md", "x", null));
+		expect(underFile.error).toMatchObject({
+			code: ERROR_CODES.fileNotFound,
+			file: "notes/a.md/b.md",
+		});
+		expect(files.snapshot()).toEqual({ "notes/a.md": "# A\n" });
+	});
+
 	it('lists a folder\'s files and folders by name, the root by "", "." or its absolute path', async () => {
 		const files = new FakeProjectFs(root, {
 			"pyproject.toml": "[project]\n",
