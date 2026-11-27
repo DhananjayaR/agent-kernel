@@ -22,7 +22,9 @@ import {
 	useCommandStore,
 } from "../shared/commands-log/commandStore";
 import { useJobStore } from "../shared/jobs/jobStore";
+import { MockApp } from "../test/MockApp";
 import { App } from "./App";
+import { BareLayout } from "./Root";
 
 beforeEach(() => {
 	vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
@@ -83,6 +85,23 @@ describe("Root, with no project open", () => {
 		// The shell's other commands are not offered here.
 		await act(() => runCommand("shell.toggleBottomPanel"));
 		expect(screen.queryByRole("button", { name: "Hide the panel" })).toBeNull();
+	});
+});
+
+describe("BareLayout", () => {
+	it("shows the commandsPanel slot in the Commands dialog", async () => {
+		render(
+			<MockApp options={{ project: null }}>
+				<BareLayout
+					error={null}
+					slots={{ commandsPanel: () => <p>The commands slot</p> }}
+				/>
+			</MockApp>,
+		);
+		await screen.findByRole("banner");
+		await act(() => runCommand("shell.showCommands"));
+		const dialog = await screen.findByRole("dialog", { name: "Commands" });
+		expect(within(dialog).getByText("The commands slot")).toBeTruthy();
 	});
 });
 

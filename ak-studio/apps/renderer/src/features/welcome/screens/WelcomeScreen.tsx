@@ -10,24 +10,20 @@ import { useJobIdsToShow } from "../../../shared/jobs/jobStore";
 import { ErrorView } from "../../../shared/patterns/ErrorView";
 import { JobProgressList } from "../../../shared/patterns/JobProgress";
 import { failureOf } from "../../../shared/patterns/presentError";
-import { useProjectChooseFolder } from "../../../shared/project/api/useProjectChooseFolder";
-import { useProjectOpen } from "../../../shared/project/api/useProjectOpen";
+import { chooseAndOpenFolder } from "../../../shared/project/openFolder";
 import { welcomeStrings } from "../strings";
 
 /** The job kinds this screen shows: opening a folder. */
 const OPEN_KINDS = ["project.open"] as const;
 
 export function WelcomeScreen() {
-	const chooseFolder = useProjectChooseFolder();
-	const open = useProjectOpen();
 	const jobIds = useJobIdsToShow(OPEN_KINDS);
 	const [error, setError] = useState<StudioError>();
 
 	const openFolder = async () => {
 		setError(undefined);
 		try {
-			const { path } = await chooseFolder.mutateAsync({});
-			if (path !== undefined) await open.start({ path });
+			await chooseAndOpenFolder();
 		} catch (reason) {
 			setError(failureOf(reason));
 		}

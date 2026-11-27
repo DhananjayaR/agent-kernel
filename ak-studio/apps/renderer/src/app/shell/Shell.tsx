@@ -43,6 +43,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { isStudioFailure } from "../../shared/bridge/client";
+import type { FeatureSlots } from "../../shared/commands/feature";
 import { bindNavigate } from "../../shared/commands/navigation";
 import {
 	bindCommandFailureReporter,
@@ -69,7 +70,7 @@ import {
 import { useStudioMutation } from "../../shared/query/hooks";
 import { registry } from "../registry";
 import { useWindowChrome } from "../windowChrome";
-import { OPEN_COMMAND_PALETTE } from "./manifest";
+import { OPEN_COMMAND_PALETTE, OPEN_FOLDER } from "./manifest";
 import { PanelEmptyState } from "./PanelEmptyState";
 import { pathOfTab, tabFromPath } from "./routes";
 import { useBindShellActions } from "./shellActions";
@@ -105,20 +106,27 @@ function describeError(error: unknown): string {
 	return isStudioFailure(error) ? error.error.message : String(error);
 }
 
-/** The root route. Waits for `app.info` (the stored layout sizes the panels when they mount). */
-export function Shell() {
+export interface ShellProps {
+	/** The features' slots (default: the registry's); a test passes its own. */
+	slots?: Readonly<FeatureSlots>;
+}
+
+/** The shell, shown by Root with a project open. Waits for `app.info` (the stored layout sizes the panels when they mount). */
+export function Shell({ slots = registry.slots }: ShellProps) {
 	const info = useAppInfo();
 	// Under 300 ms in practice (a local call): no indicator, the themed page shows meanwhile.
 	if (info.isPending) return null;
-	return <LoadedShell info={info.data} error={info.error} />;
+	return <LoadedShell info={info.data} error={info.error} slots={slots} />;
 }
 
 function LoadedShell({
 	info,
 	error,
+	slots,
 }: {
 	info: OutputOf<"app.info"> | undefined;
 	error: unknown;
+	slots: Readonly<FeatureSlots>;
 }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -203,9 +211,9 @@ function LoadedShell({
 	const theme: ThemePreference = info?.theme ?? "system";
 	const chrome = useWindowChrome(info?.platform);
 	const { project } = useCurrentProject();
-	const StatusBarSlot = registry.slots.statusBar;
-	const CommandsSlot = registry.slots.commandsPanel;
-	const BannerSlot = registry.slots.shellBanner;
+	const StatusBarSlot = slots.statusBar;
+	const CommandsSlot = slots.commandsPanel;
+	const BannerSlot = slots.shellBanner;
 
 	return (
 		<>
@@ -225,6 +233,9 @@ function LoadedShell({
 								? undefined
 								: { name: project.name, path: project.root }
 						}
+						// "Open folder…" opens another project (shell.openFolder); New project (P4) and Reveal (P2
+						// Task 15's path actions) are not wired yet.
+						onOpenFolder={() => runReported(OPEN_FOLDER)}
 					/>
 				}
 				actions={

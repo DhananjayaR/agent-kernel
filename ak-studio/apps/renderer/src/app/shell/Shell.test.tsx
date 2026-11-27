@@ -12,6 +12,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioFailure, setTransport } from "../../shared/bridge/client";
+import type { MockBackend } from "../../shared/bridge/mockTransport";
 import {
 	createMockTransport,
 	defaultMockHandlers,
@@ -23,8 +24,10 @@ import {
 	useCommandStore,
 } from "../../shared/commands-log/commandStore";
 import { errorStrings } from "../../shared/errors/strings";
+import { MockApp } from "../../test/MockApp";
 import { App } from "../App";
 import { registry } from "../registry";
+import { Shell } from "./Shell";
 import { shellStrings } from "./strings";
 
 beforeEach(() => {
@@ -353,5 +356,65 @@ describe("Shell and the job patterns", () => {
 		expect(toast.textContent).toContain("Run the last step?");
 		await user.click(within(toast).getByRole("button", { name: "Show" }));
 		await waitFor(() => expect(window.location.hash).toBe("#/about"));
+	});
+});
+
+describe("Shell slots (P2 ruling 20)", () => {
+	it("renders a filled statusBar, commandsPanel and shellBanner in place of its own", async () => {
+		render(
+			<MockApp>
+				<Shell
+					slots={{
+						statusBar: () => <p>The status slot</p>,
+						commandsPanel: () => <p>The commands slot</p>,
+						shellBanner: () => <p>The banner slot</p>,
+					}}
+				/>
+			</MockApp>,
+		);
+		expect(await screen.findByText("The status slot")).toBeTruthy();
+		expect(screen.getByText("The banner slot")).toBeTruthy();
+		// The shell's own status bar is gone: no app version, no coding agent item.
+		expect(screen.queryByText("Claude Agent not set up")).toBeNull();
+		await act(() => runCommand("shell.showCommands"));
+		expect(await screen.findByText("The commands slot")).toBeTruthy();
+		expect(screen.queryByText("No commands yet")).toBeNull();
+	});
+
+	it("keeps its own not-yet states while the slots are empty", async () => {
+		render(
+			<MockApp>
+				<Shell slots={{}} />
+			</MockApp>,
+		);
+		expect(await screen.findByText("Claude Agent not set up")).toBeTruthy();
+		await act(() => runCommand("shell.showCommands"));
+		expect(await screen.findByText("No commands yet")).toBeTruthy();
+	});
+
+	it("opens another folder from the project switcher (shell.openFolder)", async () => {
+		const user = userEvent.setup();
+		let backend: MockBackend | undefined;
+		render(
+			<MockApp
+				onReady={(made) => {
+					backend = made;
+				}}
+			>
+				<Shell />
+			</MockApp>,
+		);
+		await user.click(
+			await screen.findByRole("button", { name: "support-triage" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: /Open folder/ }),
+		);
+		await waitFor(() =>
+			expect(backend?.jobs.list().map((job) => job.kind)).toEqual([
+				"project.open",
+				"project.open",
+			]),
+		);
 	});
 });

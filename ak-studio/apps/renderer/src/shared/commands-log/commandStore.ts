@@ -90,8 +90,14 @@ export function applyCommands(records: readonly CommandRecord[]): void {
 	});
 }
 
-/** Drops a closed project's records, and the selection and job filter when they were its. */
-export function dropProjectCommands(projectId: ProjectId): void {
+/**
+ * Drops a project's records, and the selection and job filter when they were its (a closed project), or keeps those
+ * (`keepSelection`: a project about to be listed afresh).
+ */
+export function dropProjectCommands(
+	projectId: ProjectId,
+	options: { keepSelection?: boolean } = {},
+): void {
 	useCommandStore.setState((state) => {
 		const mine = Object.values(state.records).filter(
 			(r) => r.projectId === projectId,
@@ -102,10 +108,11 @@ export function dropProjectCommands(projectId: ProjectId): void {
 				([, r]) => r.projectId !== projectId,
 			),
 		);
-		const selectedGone = mine.some((r) => r.id === state.selectedId);
-		const filterGone = mine.some(
-			(r) => r.jobId !== undefined && r.jobId === state.jobFilter,
-		);
+		const keep = options.keepSelection === true;
+		const selectedGone = !keep && mine.some((r) => r.id === state.selectedId);
+		const filterGone =
+			!keep &&
+			mine.some((r) => r.jobId !== undefined && r.jobId === state.jobFilter);
 		return {
 			records,
 			selectedId: selectedGone ? undefined : state.selectedId,
@@ -164,7 +171,9 @@ const consoleLog = (message: string) => console.error(`[studio] ${message}`);
 
 /**
  * Follows the open project (the app mounts it once, with `useCurrentProjectId()`): when it moves away from a
- * project, that project's records go; when it moves to one, that project's records are listed.
+ * project, that project's records go; when it moves to one, that project's records are listed afresh. Records the
+ * store already had of it go first: an earlier open of that folder that was cancelled, declined or kept the other
+ * project ("stayed") recorded its probe here, and the main process dropped those with no event.
  */
 export function useCommandStoreProject(
 	projectId: ProjectId | undefined,
@@ -177,6 +186,7 @@ export function useCommandStoreProject(
 		if (was === projectId) return;
 		if (was !== undefined) dropProjectCommands(was);
 		if (projectId === undefined) return;
+		dropProjectCommands(projectId, { keepSelection: true });
 		listCommands(getTransport(), projectId).catch((err: unknown) => {
 			log(
 				`listing the project's commands failed: ${err instanceof Error ? err.message : String(err)}`,

@@ -18,6 +18,7 @@ import { Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { isStudioFailure } from "../shared/bridge/client";
 import { CatalogProvider } from "../shared/capability/capability";
+import type { FeatureSlots } from "../shared/commands/feature";
 import {
 	setJobFilter,
 	useCommandStoreProject,
@@ -69,8 +70,15 @@ function ProjectShell({ projectId }: { projectId: ProjectId }) {
 	);
 }
 
+export interface BareLayoutProps {
+	/** Why `project.current` could not be read, if it could not. */
+	error: unknown;
+	/** The features' slots (default: the registry's); a test passes its own. */
+	slots?: Readonly<FeatureSlots>;
+}
+
 /** The layout of a bare route (Welcome): the window's top bar, the route, and the Commands dialog. */
-function BareLayout({ error }: { error: unknown }) {
+export function BareLayout({ error, slots = registry.slots }: BareLayoutProps) {
 	const info = useAppInfo();
 	const chrome = useWindowChrome(info.data?.platform);
 	const [commandsOpen, setCommandsOpen] = useState(false);
@@ -80,7 +88,7 @@ function BareLayout({ error }: { error: unknown }) {
 			setCommandsOpen(true);
 		},
 	});
-	const CommandsSlot = registry.slots.commandsPanel;
+	const CommandsSlot = slots.commandsPanel;
 	return (
 		<div
 			data-slot="bare-layout"
