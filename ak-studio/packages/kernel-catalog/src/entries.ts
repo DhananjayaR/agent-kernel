@@ -22,6 +22,13 @@ const OLDEST_LISTED = "0.9.0";
 
 const DOCS = "https://kernel.yaala.ai/docs";
 
+/**
+ * OAK's release notes: `Changelog` in ak-py/pyproject.toml. The status bar's version popover and the below-floor
+ * banner open it (through `app.openExternal`, whose host list allows it: apps/desktop's security.test.ts pins it).
+ */
+export const RELEASE_NOTES_URL =
+	"https://github.com/yaalalabs/agent-kernel/blob/develop/CHANGELOG.md";
+
 export const CAPABILITIES: readonly Capability[] = [
 	// Frameworks. adk, crewai, langgraph, openai, pydanticai and smolagents predate CHANGELOG.md (first tags:
 	// v0.2.6, v0.2.6, v0.2.6, v0.2.6, v0.7.0, v0.5.0). claude and maf: CHANGELOG 0.10.0 "Added".

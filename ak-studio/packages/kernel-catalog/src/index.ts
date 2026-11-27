@@ -49,7 +49,13 @@ export {
 	KERNEL_CATALOG,
 	supportOf,
 } from "./catalog";
-export { CAPABILITIES, FLOOR, KNOWN_UP_TO, UNRELEASED } from "./entries";
+export {
+	CAPABILITIES,
+	FLOOR,
+	KNOWN_UP_TO,
+	RELEASE_NOTES_URL,
+	UNRELEASED,
+} from "./entries";
 export {
 	type UpgradeDependency,
 	upgradeCommand,

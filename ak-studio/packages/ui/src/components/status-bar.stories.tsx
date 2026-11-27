@@ -105,6 +105,22 @@ export const CopyPath: Story = {
 	},
 };
 
+/** A folder under the home folder, shown as `~`: Copy copies the full path (PathChip's `fullPath`). */
+export const CopyFullPath: Story = {
+	args: {
+		workingDirectoryFullPath: "/home/studio/code/support-triage",
+		onCopyWorkingDirectory: onCopy,
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Copy path" }),
+		);
+		await expect(onCopy).toHaveBeenCalledWith(
+			"/home/studio/code/support-triage",
+		);
+	},
+};
+
 /** The longest labels P2 shows: a long path, a file that cannot be read, and the newer version. */
 const NARROW: StatusBarProps = {
 	...supportTriageStatus,

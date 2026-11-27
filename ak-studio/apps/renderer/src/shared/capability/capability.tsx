@@ -49,6 +49,8 @@ interface CatalogContextValue {
 	catalog: CapabilityCatalog;
 	/** The project's OAK version as the notices show it; undefined with no project. */
 	version: string | undefined;
+	/** `version` is the project's constraint (">=0.10"), nothing installed or locked. */
+	versionIsConstraint?: boolean | undefined;
 	/**
 	 * The version gates compare with; undefined with no project, when no capability can be asked about. The
 	 * provider defaults it to `version`.
@@ -91,6 +93,11 @@ export interface CatalogProviderProps {
 	 */
 	version: string | undefined;
 	/**
+	 * Whether `version` is the project's constraint (">=0.10": known only from pyproject.toml, nothing installed or
+	 * locked), so the notices say the project asks for it rather than uses it.
+	 */
+	versionIsConstraint?: boolean | undefined;
+	/**
 	 * The version capability gates compare with (P2: KernelVersionState's `gateVersion`, from KernelService: KNOWN_UP_TO
 	 * for a newer project). Never shown. Defaults to `version`.
 	 */
@@ -117,6 +124,7 @@ export interface CatalogProviderProps {
 export function CatalogProvider({
 	catalog,
 	version,
+	versionIsConstraint,
 	gateVersion = version,
 	unknownReason,
 	versionKnown,
@@ -128,6 +136,7 @@ export function CatalogProvider({
 		() => ({
 			catalog,
 			version,
+			versionIsConstraint,
 			gateVersion,
 			unknownReason,
 			versionKnown,
@@ -137,6 +146,7 @@ export function CatalogProvider({
 		[
 			catalog,
 			version,
+			versionIsConstraint,
 			gateVersion,
 			unknownReason,
 			versionKnown,
@@ -241,6 +251,8 @@ export interface CapabilityNotice {
 	replacement: string | undefined;
 	/** The version the project uses, as the notice shows it (never the gate version). */
 	version: string | undefined;
+	/** `version` is the project's constraint, not a version it uses. */
+	versionIsConstraint: boolean;
 	/** Why the version is not known, when the status is `unknown` and the runtime said why. */
 	unknownReason: string | undefined;
 	upgradeCommand: string | undefined;
@@ -250,8 +262,14 @@ export interface CapabilityNotice {
 /** `useCapability` with what the version gate needs to say why (CapabilityGate). */
 export function useCapabilityNotice(id: string): CapabilityNotice {
 	const status = useCapability(id);
-	const { catalog, version, unknownReason, upgradeCommand, openDocs } =
-		useContext(CatalogContext);
+	const {
+		catalog,
+		version,
+		versionIsConstraint,
+		unknownReason,
+		upgradeCommand,
+		openDocs,
+	} = useContext(CatalogContext);
 	const entry = catalog.get(id);
 	const docs = entry?.docs;
 	return {
@@ -262,6 +280,7 @@ export function useCapabilityNotice(id: string): CapabilityNotice {
 				? undefined
 				: (catalog.get(entry.replacedBy)?.title ?? entry.replacedBy),
 		version,
+		versionIsConstraint: versionIsConstraint === true,
 		unknownReason: status === "unknown" ? unknownReason : undefined,
 		upgradeCommand:
 			status === "needs-upgrade" && entry && upgradeCommand

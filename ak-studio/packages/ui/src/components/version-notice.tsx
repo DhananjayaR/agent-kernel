@@ -65,6 +65,11 @@ type Common = VersionGap & {
 	feature: string;
 	/** The project's OAK version, when known. */
 	version?: string;
+	/**
+	 * `version` is the project's constraint (">=0.10"), nothing installed or locked: the notice says the project asks
+	 * for it, never that it uses it.
+	 */
+	versionIsConstraint?: boolean;
 	/** The upgrade command to copy (P2: from the project's own dependency line, with the new lower bound). */
 	upgradeCommand?: string;
 	/** Copies the command (a callback: this package makes no clipboard call); Copy shows only when given. */
@@ -104,7 +109,14 @@ function words(props: Common, text: VersionNoticeStrings, readOnly: boolean) {
 				? fillString(text.removed, { feature, until: props.until })
 				: fillString(text.removedUnknown, { feature });
 	const parts = [
-		version ? fillString(text.projectVersion, { version }) : undefined,
+		version
+			? fillString(
+					props.versionIsConstraint
+						? text.projectConstraint
+						: text.projectVersion,
+					{ version },
+				)
+			: undefined,
 		props.status === "needs-upgrade" ? text.upgrade : undefined,
 		props.status === "needs-upgrade" && readOnly ? text.readOnly : undefined,
 		props.status === "removed"

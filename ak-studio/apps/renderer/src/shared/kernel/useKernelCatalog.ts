@@ -25,6 +25,8 @@ export interface KernelCatalog {
 	catalog: CapabilityCatalog;
 	/** The version the project uses, as notices show it; undefined while not known. */
 	version: string | undefined;
+	/** `version` is the project's constraint (">=0.10"): known only from pyproject.toml, nothing installed or locked. */
+	versionIsConstraint: boolean;
 	/** The version gates compare with; undefined while not known. */
 	gateVersion: string | undefined;
 	versionKnown: boolean;
@@ -42,6 +44,17 @@ export function displayVersion(
 	return state.source === "constraint" && state.constraint !== undefined
 		? state.constraint
 		: state.version;
+}
+
+/** Whether the version notices show is the project's constraint (`displayVersion` answers it), not a version. */
+export function isConstraintOnly(
+	state: KernelVersionState | undefined,
+): boolean {
+	return (
+		state?.state === "resolved" &&
+		state.source === "constraint" &&
+		state.constraint !== undefined
+	);
 }
 
 /** The CatalogProvider's props for `projectId`, from `kernel.version`. */
@@ -64,6 +77,7 @@ export function useKernelCatalog(projectId: ProjectId): KernelCatalog {
 	return {
 		catalog: APP_CATALOG,
 		version: displayVersion(state),
+		versionIsConstraint: isConstraintOnly(state),
 		gateVersion,
 		versionKnown: gateVersion !== undefined,
 		unknownReason: state?.state === "unknown" ? state.reason : undefined,

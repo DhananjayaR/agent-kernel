@@ -92,7 +92,10 @@ describe("useKernelCatalog", () => {
 		);
 		expect(notices()).toHaveLength(2);
 		for (const notice of notices()) {
-			expect(notice).toContain("This project uses OAK >=0.10.");
+			expect(notice).toContain(
+				"This project asks for OAK >=0.10 and it is not installed yet.",
+			);
+			expect(notice).not.toContain("uses OAK");
 			expect(notice).not.toContain("0.10.0");
 		}
 	});

@@ -225,8 +225,9 @@ function LoadedShell({
 								? undefined
 								: { name: project.name, path: project.root }
 						}
-						// "Open folder…" opens another project (shell.openFolder); New project (P4) and Reveal (P2
-						// Task 15's path actions) are not wired yet.
+						// "Open folder…" opens another project (shell.openFolder). New project (P4) and Reveal are not
+						// wired: no main-process operation reveals a folder yet (P2 Task 15 found none, so the status
+						// bar's path offers Copy only).
 						onOpenFolder={() => runReported(OPEN_FOLDER)}
 					/>
 				}

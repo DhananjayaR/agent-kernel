@@ -1,19 +1,19 @@
-// The Status feature's manifest: its id and route, and the screen that route mounts, titled from the feature's
-// strings.
-import { render, screen } from "@testing-library/react";
+// The Status feature's manifest: no route or tab of its own; it fills the shell's status bar and banner slots, and
+// owns `kernel.resolve`.
 import { describe, expect, it } from "vitest";
+import { BelowFloorBanner } from "./components/BelowFloorBanner";
+import { StatusBarSlot } from "./components/StatusBarSlot";
 import { statusFeature } from "./manifest";
-import { statusStrings } from "./strings";
 
 describe("statusFeature", () => {
-	it("mounts its screen at /status, titled with the feature's name", () => {
+	it("fills the status bar and banner slots, with no route or tab, and owns kernel.resolve", () => {
 		expect(statusFeature.id).toBe("status");
-		const route = statusFeature.routes?.find((r) => r.path === "/status");
-		if (!route) throw new Error("no route at /status");
-		const Screen = route.component;
-		render(<Screen />);
-		expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
-			statusStrings.title,
-		);
+		expect(statusFeature.routes ?? []).toEqual([]);
+		expect(statusFeature.tab).toBeUndefined();
+		expect(statusFeature.slots).toEqual({
+			statusBar: StatusBarSlot,
+			shellBanner: BelowFloorBanner,
+		});
+		expect(statusFeature.jobs).toEqual(["kernel.resolve"]);
 	});
 });

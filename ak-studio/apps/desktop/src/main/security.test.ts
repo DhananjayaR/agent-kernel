@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { RELEASE_NOTES_URL } from "@ak-studio/kernel-catalog";
 import { INSTALL_HOSTS } from "@ak-studio/runtime";
 import type { WebContents } from "electron";
 import { describe, expect, it } from "vitest";
 import {
 	APP_URL,
+	allowedExternalLink,
 	buildCsp,
 	DEV_REACT_PREAMBLE_HASH,
 	describeOrigin,
@@ -284,6 +286,10 @@ describe("isExternalLinkAllowed (app.openExternal, P2 Task 9)", () => {
 		for (const host of INSTALL_HOSTS) {
 			expect(isExternalLinkAllowed(`https://${host}/install`), host).toBe(true);
 		}
+	});
+
+	it("allows the release notes page the status bar's version popover and below-floor banner open (P2 Task 15)", () => {
+		expect(allowedExternalLink(RELEASE_NOTES_URL)).toBe(RELEASE_NOTES_URL);
 	});
 
 	it("takes the install hosts from the toolchain's list, not a copy", () => {

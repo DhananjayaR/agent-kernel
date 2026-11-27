@@ -163,6 +163,9 @@ export const uiStrings = {
 		removed: "{feature} was removed in OAK {until}",
 		removedUnknown: "{feature} was removed from OAK",
 		projectVersion: "This project uses OAK {version}.",
+		/** The project's version is known only as its constraint (">=0.10", nothing installed or locked). */
+		projectConstraint:
+			"This project asks for OAK {version} and it is not installed yet.",
 		upgrade: "Upgrade OAK in this project to use it.",
 		readOnly: "The fields below are read-only until then.",
 		readOnlyRemoved: "The fields below are read-only.",
@@ -341,6 +344,9 @@ export const uiStrings = {
 		none: "None",
 		readOnlyReason:
 			"This project uses OAK {version}. OAK Studio supports {floor} and later, so it opens read-only.",
+		/** Below the floor, known only by its constraint (">=0.9", nothing installed or locked). */
+		readOnlyConstraintReason:
+			"This project asks for OAK {version} and it is not installed yet. OAK Studio supports {floor} and later, so it opens read-only.",
 		readOnlyUpgrade: "To change it here, upgrade OAK in this project:",
 		newerReason:
 			"This Studio knows OAK up to {knownUpTo}. Features show as in {knownUpTo}.",

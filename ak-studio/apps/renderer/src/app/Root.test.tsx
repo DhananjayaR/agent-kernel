@@ -74,7 +74,10 @@ describe("Root, with no project open", () => {
 			"toolchain.detect",
 			"project.open",
 		]);
-		expect(screen.getByText("support-triage")).toBeTruthy();
+		// In the project switcher (the status bar names its folder too).
+		expect(
+			within(screen.getByRole("banner")).getByText("support-triage"),
+		).toBeTruthy();
 	});
 
 	it("opens the Commands dialog for shell.showCommands, filtered to the job it names", async () => {

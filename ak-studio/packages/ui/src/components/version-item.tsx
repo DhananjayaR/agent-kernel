@@ -234,7 +234,11 @@ export function VersionPopover({
 	} = details;
 	const reason =
 		kernel.note === "readOnly" && floor
-			? fillString(text.readOnlyReason, { version: shown, floor })
+			? fillString(
+					// Known only by its constraint: the project asks for it, it does not use it.
+					kernel.version ? text.readOnlyReason : text.readOnlyConstraintReason,
+					{ version: shown, floor },
+				)
 			: kernel.note === "newer" && knownUpTo
 				? fillString(text.newerReason, { knownUpTo })
 				: kernel.note === "notInstalled"

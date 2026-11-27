@@ -39,6 +39,13 @@ export interface StudioQueryOptions {
 	/** Built with `keys(domain)`: `[domain]` for app-level data, else `[domain, projectId, ...detail]`. */
 	key: QueryKey;
 	enabled?: boolean;
+	/**
+	 * False: a reader mounted while the query has failed (and has no data) does not fetch it again. For a second
+	 * reader of a query another view owns and shows the failure of (the status bar's `app.info`, which the shell
+	 * reads first): without it, each mount would start a refetch, the owner would see it pending again, and both
+	 * would remount in a loop. Default: TanStack's (true).
+	 */
+	retryOnMount?: boolean;
 }
 
 export type StudioQueryResult<N extends QueryOperationName> = UseQueryResult<
@@ -83,6 +90,9 @@ export function useStudioQuery<N extends QueryOperationName>(
 		queryKey: options.key,
 		queryFn: () => requestStudio(name, input),
 		enabled: options.enabled,
+		...(options.retryOnMount === undefined
+			? {}
+			: { retryOnMount: options.retryOnMount }),
 	});
 	// The fetch in flight, read from the cache (not through the result, which would track it): each fetch, a
 	// refetch that replaces a cancelled one included, has its own promise, so each gets its own 300 ms.

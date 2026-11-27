@@ -38,6 +38,11 @@ export type StatusBarState = { status: Status; label: string };
 export type StatusBarProps = {
 	/** The project's folder, as the person reads it ("~/code/support-triage"). */
 	workingDirectory?: string;
+	/**
+	 * The folder's full path when `workingDirectory` is a shortened form of it (the home folder as `~`): what
+	 * assistive technology reads, the tooltip, and what Copy copies (PathChip's `fullPath`). Default: the shown form.
+	 */
+	workingDirectoryFullPath?: string;
 	onRevealWorkingDirectory?: () => void;
 	onCopyWorkingDirectory?: (path: string) => void;
 	/** The git branch, when the folder is a repository. */
@@ -85,6 +90,7 @@ function StateItem({
 
 export function StatusBar({
 	workingDirectory,
+	workingDirectoryFullPath,
 	onRevealWorkingDirectory,
 	onCopyWorkingDirectory,
 	gitBranch,
@@ -169,6 +175,9 @@ export function StatusBar({
 				{workingDirectory ? (
 					<PathChip
 						path={workingDirectory}
+						{...(workingDirectoryFullPath === undefined
+							? {}
+							: { fullPath: workingDirectoryFullPath })}
 						onReveal={onRevealWorkingDirectory}
 						onCopy={onCopyWorkingDirectory}
 						// The chip shrinks to its actions and a few characters of the name, cut at its start with an ellipsis.

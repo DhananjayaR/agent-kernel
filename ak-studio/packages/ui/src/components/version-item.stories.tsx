@@ -170,6 +170,27 @@ export const BelowFloor: Story = {
 	},
 };
 
+/** Below the floor, known only by its constraint (">=0.9", nothing installed or locked): worded for a constraint. */
+export const BelowFloorConstraint: Story = {
+	args: {
+		version: undefined,
+		constraint: ">=0.9",
+		note: "readOnly",
+		source: "constraint",
+		upgradeCommand: COMMAND,
+	},
+	play: async ({ canvasElement }) => {
+		await expect(item(canvasElement)).toHaveAccessibleName(
+			"OAK >=0.9 · read-only",
+		);
+		const popover = await open(canvasElement);
+		await expect(popover).toHaveTextContent(
+			"This project asks for OAK >=0.9 and it is not installed yet. OAK Studio supports 0.10 and later, so it opens read-only.",
+		);
+		await expect(popover).not.toHaveTextContent("uses OAK");
+	},
+};
+
 /** Below the floor with no safe dependency line to build a command from: the reason, and no command. */
 export const BelowFloorNoCommand: Story = {
 	args: { version: "0.9.3", note: "readOnly", source: "lock" },

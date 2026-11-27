@@ -335,6 +335,7 @@ describe("CapabilityGate", () => {
 			<CatalogProvider
 				catalog={catalog}
 				version=">=0.10"
+				versionIsConstraint
 				gateVersion="0.10.0"
 				versionKnown
 				upgradeCommand={upgradeCommand}
@@ -347,7 +348,11 @@ describe("CapabilityGate", () => {
 		const notice = document.querySelector(
 			"[data-slot=version-notice]",
 		) as HTMLElement;
-		expect(notice.textContent).toContain("This project uses OAK >=0.10.");
+		// Worded for a constraint (P2 Task 15): never "This project uses OAK >=0.10."
+		expect(notice.textContent).toContain(
+			"This project asks for OAK >=0.10 and it is not installed yet.",
+		);
+		expect(notice.textContent).not.toContain("uses OAK");
 		expect(notice.textContent).not.toContain("0.10.0");
 	});
 

@@ -72,7 +72,12 @@ export function CapabilityGate(props: CapabilityGateProps) {
 	const common = {
 		...gapOf(notice),
 		feature: notice.entry?.title ?? props.id,
-		...(notice.version === undefined ? {} : { version: notice.version }),
+		...(notice.version === undefined
+			? {}
+			: {
+					version: notice.version,
+					versionIsConstraint: notice.versionIsConstraint,
+				}),
 		...(notice.upgradeCommand === undefined
 			? {}
 			: { upgradeCommand: notice.upgradeCommand, onCopyCommand: copyCommand }),

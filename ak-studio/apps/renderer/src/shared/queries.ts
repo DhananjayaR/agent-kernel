@@ -17,6 +17,19 @@ export function useAppInfo(): StudioQueryResult<"app.info"> {
 	return useStudioQuery("app.info", {}, { key: appInfoQueryKey });
 }
 
+/**
+ * The Studio's own version (`app.info`), for a view the shell mounts (the status bar's slot). It never fetches
+ * again on mount after a failure: the shell reads `app.info` first and shows that failure itself, and a refetch
+ * started by a child it mounts would put the shell back to pending and mount the child again, in a loop.
+ */
+export function useAppVersion(): string | undefined {
+	return useStudioQuery(
+		"app.info",
+		{},
+		{ key: appInfoQueryKey, retryOnMount: false },
+	).data?.version;
+}
+
 /** The preference to apply for the current `app.info` result: the system's until (or unless) it arrives. */
 export function themeFromInfo(
 	info: OutputOf<"app.info"> | undefined,
