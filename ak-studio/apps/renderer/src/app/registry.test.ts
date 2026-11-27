@@ -109,9 +109,11 @@ describe("the registry's tabs", () => {
 });
 
 describe("the manifests", () => {
-	it("name only capabilities in the catalog the app uses (empty in P1b, so none)", () => {
+	it("name only capabilities in the catalog the app uses", () => {
 		expect(unknownCapabilities(features, APP_CATALOG)).toEqual([]);
-		expect(registry.capabilities).toEqual([]);
+		expect(registry.capabilities.filter((id) => !APP_CATALOG.has(id))).toEqual(
+			[],
+		);
 	});
 
 	it("would fail on a capability the catalog lacks (the check can fail)", () => {
