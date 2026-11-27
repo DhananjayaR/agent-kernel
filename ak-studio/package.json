@@ -31,6 +31,8 @@
 		"check-classes:test": "vitest run tools/check-classes.test.mjs",
 		"check-stories": "node tools/check-stories.mjs",
 		"check-stories:test": "vitest run tools/check-stories.test.mjs",
+		"check-skill-refs": "node tools/check-skill-refs.mjs",
+		"check-skill-refs:test": "vitest run tools/check-skill-refs.test.mjs",
 		"check-fixture": "node tools/check-fixture.mjs",
 		"check-kernel-probe": "node tools/check-kernel-probe.mjs",
 		"check-renderer-bundle": "node tools/check-renderer-bundle.mjs",

@@ -41,6 +41,8 @@ pnpm check-classes        # no arbitrary value (p-[13px], gap-(--x)) or inline c
 pnpm check-stories        # every component and screen has a stories file with its required stories
 pnpm check-fixture        # the support-triage fixture against agentkernel (ak-py/.venv when present)
 pnpm check-kernel-probe   # the OAK version probe against agentkernel (ak-py/.venv when present; not part of lint)
+pnpm check-skill-refs     # every path and identifier the Studio skills name exists (not part of lint or test;
+                          # pnpm check-skill-refs:test is its self-test)
 pnpm make-app-icon        # render apps/desktop/build/icon.png from branding/logo-mark/oak-mark-orange.svg
 pnpm third-party-notices  # rewrite the bundled-code licences in apps/desktop/resources/THIRD-PARTY-NOTICES.txt
 pnpm storybook            # Storybook dev server for packages/ui on 127.0.0.1:6006
@@ -62,7 +64,7 @@ pnpm test:packaged  # start and check the packaged app in release/ (run pnpm pac
 
 Members: `apps/desktop`, `apps/renderer`, `packages/contract`, `packages/runtime`, `packages/ui`, `packages/kernel-catalog`.
 
-**Coding agents** start from [AGENTS.md](AGENTS.md), which names the three Studio skills in
+**Coding agents** start from [AGENTS.md](AGENTS.md), which names the six Studio skills in
 [.agents/skills/](.agents/skills/). `.claude/skills` is a symbolic link to that folder, as at the repository root.
 **On Windows, a clone needs symbolic links enabled in git** (`git config --global core.symlinks true` before
 cloning, with Developer Mode on or as an administrator); without them the link is checked out as a plain text file
