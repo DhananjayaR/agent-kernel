@@ -69,8 +69,10 @@ export type ToolchainRowProps = Omit<
 	neededFor: string;
 	tier: ToolTier;
 	state: ToolState;
-	/** Where it was found. */
+	/** Where it was found, as the person reads it ("~/.local/bin/uv"). */
 	path?: string;
+	/** The full path when `path` is shortened (PathChip's `fullPath`). */
+	fullPath?: string;
 	/** The version it reported ("3.12.4"). */
 	version?: string;
 	/** Opens the tool's install page; the link shows only when the tool is missing or the wrong version. */
@@ -87,6 +89,7 @@ export function ToolchainRow({
 	tier,
 	state,
 	path,
+	fullPath,
 	version,
 	onInstall,
 	onRevealPath,
@@ -127,6 +130,7 @@ export function ToolchainRow({
 						{hasPath ? (
 							<PathChip
 								path={path}
+								fullPath={fullPath}
 								onReveal={onRevealPath}
 								onCopy={onCopyPath}
 								className="min-w-0"

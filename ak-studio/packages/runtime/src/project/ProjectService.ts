@@ -211,11 +211,15 @@ export class ProjectService implements FeatureService {
 			RECENT_PROJECTS_LIMIT,
 		);
 		const projects = await Promise.all(
-			entries.map(async (entry) => ({
-				...entry,
-				frameworks: [...entry.frameworks],
-				missing: await this.#isMissing(entry.root),
-			})),
+			entries.map(async (entry) => {
+				const displayRoot = displayRootOf(entry.root, this.#deps.home);
+				return {
+					...entry,
+					frameworks: [...entry.frameworks],
+					missing: await this.#isMissing(entry.root),
+					...(displayRoot === entry.root ? {} : { displayRoot }),
+				};
+			}),
 		);
 		return { projects };
 	}

@@ -46,6 +46,11 @@ const ACTIVE: ReadonlySet<JobState> = new Set([
 
 export interface JobProgressProps {
 	jobId: JobId;
+	/**
+	 * The view's own title for this run, when it says more than the kind's title ("Opening support-triage" for an
+	 * "Open a project" job, whose input the job does not carry). Default: the job's title.
+	 */
+	title?: string;
 	/** The result in one line, in the view's own words (a job's result is typed per kind). */
 	renderResult?: (job: Job) => ReactNode;
 	/** Why stopping this job is unsafe, shown beside "Stop". */
@@ -54,6 +59,7 @@ export interface JobProgressProps {
 
 export function JobProgress({
 	jobId,
+	title,
 	renderResult,
 	stopCaution,
 }: JobProgressProps) {
@@ -83,7 +89,7 @@ export function JobProgress({
 
 	return (
 		<JobProgressView
-			title={job.title}
+			title={title ?? job.title}
 			state={VIEW_STATE[job.state]}
 			step={job.progress}
 			elapsedMs={job.startedAt === undefined ? undefined : now - job.startedAt}
@@ -100,7 +106,8 @@ export function JobProgress({
 	);
 }
 
-export interface JobProgressListProps extends Omit<JobProgressProps, "jobId"> {
+export interface JobProgressListProps
+	extends Omit<JobProgressProps, "jobId" | "title"> {
 	/** The view's jobs, in the order they started; shown newest first. */
 	jobIds: readonly JobId[];
 }

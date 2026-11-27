@@ -150,6 +150,7 @@ export function WelcomeScreen() {
 				{opening.jobId !== undefined && showOpening(opening.job, now) ? (
 					<JobProgress
 						jobId={opening.jobId}
+						title={welcomeStrings.opening(folderNameOf(opening.path ?? ""))}
 						renderResult={() => welcomeStrings.stayed}
 					/>
 				) : null}

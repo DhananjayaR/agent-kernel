@@ -21,10 +21,13 @@ import {
 } from "@ak-studio/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import { startJob, useJob } from "../../../shared/jobs/jobStore";
+import { useJob } from "../../../shared/jobs/jobStore";
 import { failureOf } from "../../../shared/patterns/presentError";
 import { projectKeys } from "../../../shared/project/api/keys";
-import { chooseAndOpenFolder } from "../../../shared/project/openFolder";
+import {
+	chooseAndOpenFolder,
+	openFolderAt,
+} from "../../../shared/project/openFolder";
 
 /** Which not-an-OAK-project modal: the job's `notAProject` kinds, and an unreadable folder. */
 export type NotAProjectKind = "python" | "empty" | "other" | "unreadable";
@@ -91,8 +94,7 @@ export function useOpening(): Opening {
 	const open = useCallback(async (path: string) => {
 		setError(undefined);
 		try {
-			const jobId = await startJob("project.open", { path });
-			setAttempt({ jobId, path });
+			setAttempt(await openFolderAt(path));
 		} catch (reason) {
 			setError(failureOf(reason));
 		}

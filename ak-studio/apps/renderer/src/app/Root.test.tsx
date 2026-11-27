@@ -121,6 +121,38 @@ describe("Welcome in the bare layout", () => {
 });
 
 describe("BareLayout", () => {
+	it("clears the job filter when Welcome gives way to the shell with the dialog still open", async () => {
+		const view = render(
+			<MockApp options={{ project: null }}>
+				<BareLayout error={null} slots={{}} />
+			</MockApp>,
+		);
+		await screen.findByRole("banner");
+		await act(() => runCommand("shell.showCommands", { jobId: "job-3" }));
+		await screen.findByRole("dialog", { name: "Commands" });
+		view.unmount();
+		expect(useCommandStore.getState().jobFilter).toBeUndefined();
+	});
+
+	it("clears the job filter when the Commands dialog closes, so the shell's Commands tab opens unfiltered", async () => {
+		render(
+			<MockApp options={{ project: null }}>
+				<BareLayout error={null} slots={{}} />
+			</MockApp>,
+		);
+		await screen.findByRole("banner");
+		await act(() => runCommand("shell.showCommands", { jobId: "job-3" }));
+		const dialog = await screen.findByRole("dialog", { name: "Commands" });
+		expect(useCommandStore.getState().jobFilter).toBe("job-3");
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Close" }),
+		);
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: "Commands" })).toBeNull(),
+		);
+		expect(useCommandStore.getState().jobFilter).toBeUndefined();
+	});
+
 	it("shows the commandsPanel slot in the Commands dialog", async () => {
 		render(
 			<MockApp options={{ project: null }}>
@@ -229,6 +261,79 @@ describe("Root, with a project open", () => {
 			(await backend.transport.request("project.current", {})).project,
 		).toBeDefined();
 		await backend.jobs.cancelAll(backend.jobs.list());
+	});
+});
+
+describe("Opening a folder from the shell (shell.openFolder)", () => {
+	/** The shell on support-triage, its folder dialog answering `folder`. */
+	async function shellOpening(folder: string) {
+		const app = renderApp({
+			project: "support-triage",
+			clock: new FakeClock(),
+			handlers: { "project.chooseFolder": () => ({ path: folder }) },
+		});
+		expect(await shellTabs()).toBeTruthy();
+		return app;
+	}
+
+	it("an empty folder shows the empty folder's modal over the shell, and the project stays open", async () => {
+		const { backend } = await shellOpening("/projects/notes");
+		await act(() => runCommand("shell.openFolder"));
+		const dialog = await screen.findByRole("dialog", {
+			name: "notes is empty",
+		});
+		expect(
+			within(dialog).getByRole("button", { name: "Choose another folder" }),
+		).toBeTruthy();
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Cancel" }),
+		);
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(
+			(await backend.transport.request("project.current", {})).project?.name,
+		).toBe("support-triage");
+	});
+
+	it("a folder the app may not read shows the unreadable modal; Try again opens the same folder again", async () => {
+		const { backend } = await shellOpening("/projects/locked");
+		backend.projectFs("/projects/locked").setUnreadable("");
+		await act(() => runCommand("shell.openFolder"));
+		const dialog = await screen.findByRole("dialog", {
+			name: "The app cannot read locked",
+		});
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Try again" }),
+		);
+		await waitFor(() =>
+			expect(
+				backend.jobs.list().filter((job) => job.kind === "project.open"),
+			).toHaveLength(3),
+		);
+		expect(
+			await screen.findByRole("dialog", { name: "The app cannot read locked" }),
+		).toBeTruthy();
+	});
+
+	it("a folder that is not there raises a danger toast with the error's message", async () => {
+		const { backend } = await shellOpening("/projects/gone");
+		backend.projectFs("/projects/gone").setMissing();
+		await act(() => runCommand("shell.openFolder"));
+		expect(
+			await screen.findByText(/This folder is not there any more/),
+		).toBeTruthy();
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+});
+
+describe("Opening a folder from Welcome", () => {
+	it("shows exactly one not-a-project modal", async () => {
+		const { user } = renderApp({
+			handlers: { "project.chooseFolder": () => ({ path: "/projects/notes" }) },
+		});
+		await user.click(await openFolder());
+		await screen.findByRole("dialog", { name: "notes is empty" });
+		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		expect(screen.getAllByRole("dialog")).toHaveLength(1);
 	});
 });
 

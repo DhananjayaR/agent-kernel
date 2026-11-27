@@ -16,7 +16,7 @@
 import type { ProjectId } from "@ak-studio/contract";
 import { InlineBanner, Modal, ProjectSwitcher, TopBar } from "@ak-studio/ui";
 import { Navigate, Outlet, useRouterState } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { isStudioFailure } from "../shared/bridge/client";
 import { CatalogProvider } from "../shared/capability/capability";
 import type { FeatureSlots } from "../shared/commands/feature";
@@ -96,6 +96,8 @@ export function BareLayout({
 			setCommandsOpen(true);
 		},
 	});
+	// Leaving Welcome (a project opened) with the dialog open: its filter goes with it.
+	useEffect(() => () => setJobFilter(undefined), []);
 	const CommandsSlot = slots.commandsPanel;
 	return (
 		<div
@@ -126,7 +128,11 @@ export function BareLayout({
 			</main>
 			<Modal
 				isOpen={commandsOpen}
-				onOpenChange={setCommandsOpen}
+				onOpenChange={(open) => {
+					setCommandsOpen(open);
+					// The filter belongs to this dialog: the shell's Commands tab opens unfiltered after a project opens.
+					if (!open) setJobFilter(undefined);
+				}}
 				title={shellStrings.commandsDialog}
 				size="xl"
 			>

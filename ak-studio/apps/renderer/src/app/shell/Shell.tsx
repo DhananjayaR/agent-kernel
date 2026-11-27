@@ -66,6 +66,7 @@ import { registry } from "../registry";
 import { useWindowChrome } from "../windowChrome";
 import { AppSettings } from "./AppSettings";
 import { OPEN_COMMAND_PALETTE, OPEN_FOLDER } from "./manifest";
+import { OpenOutcome } from "./OpenOutcome";
 import { PanelEmptyState } from "./PanelEmptyState";
 import { pathOfTab, tabFromPath } from "./routes";
 import { useBindShellActions } from "./shellActions";
@@ -297,6 +298,7 @@ function LoadedShell({
 				exclude={OPEN_COMMAND_PALETTE}
 			/>
 			<ToastRegion queue={toasts} />
+			<OpenOutcome toasts={toasts} />
 		</>
 	);
 }

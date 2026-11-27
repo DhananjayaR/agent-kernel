@@ -3,7 +3,8 @@
 // middle: the folders shrink with an ellipsis and the last segment (the file name) stays whole; only when the name
 // alone is wider than the chip is it cut too, at its start ("…triage-with-escalations"), so its end is kept and the
 // cut is always marked, and the actions after it stay in view (never clipped while still focusable). The full path is
-// the chip's text for assistive technology and the description of each action. Reveal and copy are optional
+// the chip's text for assistive technology and the description of each action; a shortened `path` (the home folder
+// as `~`) comes with its `fullPath`, which is what they read and what Copy copies. Reveal and copy are optional
 // actions with tooltips; this package makes no Electron or clipboard call, the feature passes callbacks. After a
 // copy the button shows a check for a moment and a status message announces it. Copy defaults: strings.ts. A line
 // (the cannot-read pattern: "Cannot read app.py at line 42") follows the name as ":42", read as "line 42"; Copy
@@ -29,8 +30,13 @@ export type PathChipProps = Omit<
 	HTMLAttributes<HTMLSpanElement>,
 	"children" | "onCopy"
 > & {
-	/** The path as the user should read it: relative to the project where it can be. */
+	/** The path as the user should read it: relative to the project where it can be, or with the home folder as `~`. */
 	path: string;
+	/**
+	 * The full path, when `path` is a shortened form of it (`~/code/x` for `/home/me/code/x`): what assistive
+	 * technology reads, the tooltip, and what Copy copies. Default: `path`.
+	 */
+	fullPath?: string;
 	/** A line in the file (1-based): shown after the name, not part of the copied path. */
 	line?: number;
 	/** Shows a "Reveal in file manager" button that calls this. */
@@ -81,6 +87,7 @@ function ChipAction({
 
 export function PathChip({
 	path,
+	fullPath,
 	line,
 	onReveal,
 	onCopy,
@@ -98,11 +105,12 @@ export function PathChip({
 	}, [copied]);
 	const hasActions = Boolean(onReveal || onCopy);
 	const { folders, name } = splitPath(path);
+	const full = fullPath === undefined || fullPath === "" ? path : fullPath;
 
 	return (
 		<span
 			data-slot="path-chip"
-			title={line === undefined ? path : `${path}:${line}`}
+			title={line === undefined ? full : `${full}:${line}`}
 			className={cn(
 				"inline-flex h-control-s max-w-full min-w-0 items-center rounded-control pl-2.5 mono-literal text-ui-sm text-text",
 				"ring-1 ring-border-default ring-inset",
@@ -112,7 +120,9 @@ export function PathChip({
 			{...props}
 		>
 			<span id={pathId} className="sr-only">
-				{line === undefined ? path : fillString(text.atLine, { path, line })}
+				{line === undefined
+					? full
+					: fillString(text.atLine, { path: full, line })}
 			</span>
 			<span aria-hidden="true" className="flex min-w-0 whitespace-pre">
 				<span className="min-w-0 truncate">{folders}</span>
@@ -137,7 +147,7 @@ export function PathChip({
 					label={text.copy}
 					describedBy={pathId}
 					onPress={() => {
-						onCopy(path);
+						onCopy(full);
 						setCopied(true);
 					}}
 				>

@@ -59,8 +59,9 @@ const TRIAGE: RecentEntry = {
 	version: "0.10.2",
 	frameworks: ["openai", "langgraph", "adk"],
 };
+// Under the mock's home folder (/home/studio): its row reads "~/code/research-crew".
 const RESEARCH: RecentEntry = {
-	root: "/projects/research-crew",
+	root: "/home/studio/code/research-crew",
 	name: "research-crew",
 	lastOpenedAt: STORY_START - 3 * DAY,
 	version: "0.9.3",
@@ -308,7 +309,9 @@ export const Opening = {
 			),
 		);
 		await loaded.clock.advance(1000);
-		const job = await canvas.findByRole("region", { name: "Open a project" });
+		const job = await canvas.findByRole("region", {
+			name: "Opening support-triage",
+		});
 		await waitUntil(() => named(job, "Show commands") !== undefined);
 	},
 };

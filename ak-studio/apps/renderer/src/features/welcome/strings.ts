@@ -53,6 +53,8 @@ export const welcomeStrings = {
 			? `${months} months ago`
 			: `${Math.floor(days / 365)} years ago`;
 	},
+	/** The opening job's title, naming the folder (the canvas's "Opening support-triage"). */
+	opening: (folder: string) => `Opening ${folder}`,
 	/** `project.open` ended with "stayed": nothing opened (only from the shell's Open folder; kept for completeness). */
 	stayed: "Kept the project that was open.",
 	/** Each tool as the person knows it, and what it is needed for (brief 02, P2 design gate row (a)). */

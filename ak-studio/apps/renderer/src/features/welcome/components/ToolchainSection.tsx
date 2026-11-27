@@ -43,7 +43,9 @@ function row(
 		neededFor: words.neededFor,
 		tier: tool.tier,
 		state: checking ? "checking" : tool.state,
-		...(tool.path === undefined ? {} : { path: tool.path }),
+		...(tool.path === undefined
+			? {}
+			: { path: tool.displayPath ?? tool.path, fullPath: tool.path }),
 		...(tool.version === undefined ? {} : { version: tool.version }),
 		...(installUrl === undefined
 			? {}

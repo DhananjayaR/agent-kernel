@@ -125,3 +125,35 @@ export const Keyboard: Story = {
 		);
 	},
 };
+
+/** A path under the home folder in its ~ form: the full path is what assistive technology reads, the tooltip and what Copy copies. */
+export const HomeForm: Story = {
+	args: {
+		path: "~/code/support-triage",
+		fullPath: "/home/studio/code/support-triage",
+	},
+	play: async ({ canvasElement, args }) => {
+		const chip = canvasElement.querySelector(
+			"[data-slot=path-chip]",
+		) as HTMLElement;
+		await expect(chip).toHaveAttribute(
+			"title",
+			"/home/studio/code/support-triage",
+		);
+		const canvas = within(canvasElement);
+		const copy = canvas.getByRole("button", { name: "Copy path" });
+		await expect(copy).toHaveAccessibleDescription(
+			"/home/studio/code/support-triage",
+		);
+		await userEvent.click(copy);
+		await expect(args.onCopy).toHaveBeenCalledWith(
+			"/home/studio/code/support-triage",
+		);
+		// Seen: the ~ form. The copied check goes again, so the picture is the chip at rest.
+		await expect(chip).toHaveTextContent("~/code/support-triage");
+		await waitFor(
+			() => expect(chip.querySelector(".tabler-icon-check")).toBeNull(),
+			{ timeout: 3000 },
+		);
+	},
+};

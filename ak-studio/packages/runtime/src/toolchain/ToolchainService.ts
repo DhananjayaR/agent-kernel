@@ -15,6 +15,7 @@ import type {
 } from "@ak-studio/contract";
 import type { FeatureDeps, FeatureService } from "../features";
 import type { JobContext } from "../jobs";
+import { displayRootOf } from "../project/ProjectService";
 import type { RequestRegistrar } from "../registry";
 import { toolchainStrings } from "./strings";
 import {
@@ -212,6 +213,11 @@ export class ToolchainService implements FeatureService {
 				state = found
 					? { ...base, state: "found", ...found }
 					: { ...base, state: "missing", installUrl: tool.installUrl };
+			}
+			// The ~ form of a path under the home folder, as the status bar shows a project's folder.
+			if (state.path !== undefined) {
+				const displayPath = displayRootOf(state.path, this.#deps.home);
+				if (displayPath !== state.path) state = { ...state, displayPath };
 			}
 			done += 1;
 			if (!ctx.signal.aborted) {

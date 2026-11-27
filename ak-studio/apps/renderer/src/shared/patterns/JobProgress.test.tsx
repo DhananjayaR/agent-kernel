@@ -50,6 +50,22 @@ async function showDemo(
 }
 
 describe("JobProgress", () => {
+	it("takes the view's own title for the run in place of the kind's", async () => {
+		const clock = new FakeClock(1_000_000);
+		mock = connectMock({ clock });
+		const Wrapper = mock.wrapper;
+		const jobId = await startJob("about.demoJob", {});
+		render(
+			<Wrapper>
+				<JobProgress jobId={jobId} title="Demo for the docs" />
+			</Wrapper>,
+		);
+		expect(
+			await screen.findByRole("region", { name: "Demo for the docs" }),
+		).toBeTruthy();
+		expect(screen.queryByRole("region", { name: "Demo job" })).toBeNull();
+	});
+
 	it("shows the step, the elapsed time from one second on, and Stop while the job runs", async () => {
 		const { region, wait } = await showDemo();
 		// One live region, the card's description, says each step as it comes (never the ticking time).

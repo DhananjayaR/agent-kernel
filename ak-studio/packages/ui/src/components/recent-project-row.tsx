@@ -34,6 +34,8 @@ export type RecentProjectRowProps = Omit<
 	name: string;
 	/** Its path, as the person reads it ("~/code/support-triage"). */
 	path: string;
+	/** The full path when `path` is shortened (PathChip's `fullPath`): read out, the tooltip, and what Copy copies. */
+	fullPath?: string;
 	/** The frameworks it uses ("OpenAI Agents SDK"). */
 	frameworks?: readonly string[];
 	/** Its OAK version when it was last opened: a version, or the constraint, and the note. */
@@ -55,6 +57,7 @@ export type RecentProjectRowProps = Omit<
 export function RecentProjectRow({
 	name,
 	path,
+	fullPath,
 	frameworks = [],
 	version,
 	lastOpened,
@@ -108,6 +111,7 @@ export function RecentProjectRow({
 			<div className="flex min-w-0 flex-wrap items-center gap-2">
 				<PathChip
 					path={path}
+					fullPath={fullPath}
 					onReveal={missing ? undefined : onRevealPath}
 					onCopy={onCopyPath}
 					className="min-w-0"

@@ -39,6 +39,8 @@ export const toolStateSchema = z.object({
 	state: z.enum(["found", "missing", "wrongVersion"]),
 	version: z.string().max(100).optional(),
 	path: z.string().max(1000).optional(),
+	/** `path` with the home folder as `~` ("~/.local/bin/uv"), present only when the path is under it. */
+	displayPath: z.string().max(1000).optional(),
 	via: z.enum(["path", "uv"]).optional(),
 	installUrl: z.string().max(500).optional(),
 });

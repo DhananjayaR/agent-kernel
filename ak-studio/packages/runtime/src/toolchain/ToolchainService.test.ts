@@ -324,6 +324,23 @@ describe("toolchain.detect: every tool found", () => {
 			);
 	});
 
+	it("gives a path under the home folder in its ~ form too, and leaves any other path with none", async () => {
+		const table = everythingFound();
+		const { detect } = serve((request) => {
+			const answer = world(table)(request);
+			return request.executable === "uv"
+				? { ...answer, executablePath: "/home/studio/.local/bin/uv" }
+				: answer;
+		});
+		const tools = await detect();
+		expect(tools.uv).toMatchObject({
+			path: "/home/studio/.local/bin/uv",
+			displayPath: "~/.local/bin/uv",
+		});
+		expect(tools.git?.path).toBe("/usr/bin/git");
+		expect(tools.git).not.toHaveProperty("displayPath");
+	});
+
 	it("gives each tool its tier", async () => {
 		const { detect } = serve();
 		const tools = await detect();

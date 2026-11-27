@@ -287,6 +287,50 @@ describe("WelcomeScreen: recent projects", () => {
 		expect(screen.queryByText(welcomeStrings.noProjects)).toBeNull();
 	});
 
+	it("shows a folder under the home folder as ~, and keeps the full path for the chip's reading", async () => {
+		renderWelcome({
+			recentProjects: [
+				{ ...TRIAGE, root: "/home/studio/code/support-triage" },
+				RESEARCH,
+			],
+			launcherScript: machine({
+				uv: {
+					output: [["stdout", "uv 0.8.4\n"]],
+					executablePath: "/home/studio/.local/bin/uv",
+				},
+			}),
+		});
+		const list = await screen.findByRole("list", {
+			name: welcomeStrings.recent,
+		});
+		const [home, outside] = [...list.children] as HTMLElement[];
+		const homeChip = home?.querySelector("[data-slot=path-chip]");
+		expect(homeChip?.getAttribute("title")).toBe(
+			"/home/studio/code/support-triage",
+		);
+		expect(homeChip?.querySelector("[aria-hidden=true]")?.textContent).toBe(
+			"~/code/support-triage",
+		);
+		expect(
+			outside?.querySelector("[data-slot=path-chip] [aria-hidden=true]")
+				?.textContent,
+		).toBe("/projects/research-crew");
+		// A tool under the home folder too.
+		await waitFor(() =>
+			expect(
+				[...document.querySelectorAll("[data-slot=path-chip]")].some(
+					(chip) => chip.getAttribute("title") === "/home/studio/.local/bin/uv",
+				),
+			).toBe(true),
+		);
+		const uvChip = [...document.querySelectorAll("[data-slot=path-chip]")].find(
+			(chip) => chip.getAttribute("title") === "/home/studio/.local/bin/uv",
+		);
+		expect(uvChip?.querySelector("[aria-hidden=true]")?.textContent).toBe(
+			"~/.local/bin/uv",
+		);
+	});
+
 	it("a recent row opens its project directly, with no folder dialog", async () => {
 		const { asked, mock, user } = renderWelcome({ recentProjects: [TRIAGE] });
 		await user.click(
@@ -459,11 +503,13 @@ describe("WelcomeScreen: opening a folder", () => {
 			).toBe(2),
 		);
 		// Under a second: nothing shows yet.
-		expect(screen.queryByRole("region", { name: "Open a project" })).toBeNull();
+		expect(
+			screen.queryByRole("region", { name: "Opening support-triage" }),
+		).toBeNull();
 		await act(() => clock.advance(1000));
 		const job = await screen.findByRole(
 			"region",
-			{ name: "Open a project" },
+			{ name: "Opening support-triage" },
 			{ timeout: 2500 },
 		);
 		expect(job.textContent).toContain("Finding the OAK version");

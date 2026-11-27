@@ -87,7 +87,8 @@ export function RecentList({ onOpen }: RecentListProps) {
 						<li key={project.root}>
 							<RecentProjectRow
 								name={project.name}
-								path={project.root}
+								path={project.displayRoot ?? project.root}
+								fullPath={project.root}
 								frameworks={project.frameworks.map(frameworkName)}
 								{...(version ? { version } : {})}
 								lastOpened={welcomeStrings.lastOpened(

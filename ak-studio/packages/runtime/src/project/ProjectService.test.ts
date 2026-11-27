@@ -569,6 +569,21 @@ describe("ProjectService", () => {
 		expect(entry?.lastOpenedAt).toBeGreaterThanOrEqual(60_000);
 	});
 
+	it("gives a recent folder under the home folder in its ~ form too, and leaves any other folder with none", async () => {
+		const under = "/home/studio/code/alpha";
+		const s = serve({ folders: { [under]: OAK, [BETA]: OAK } });
+		await s.openTo(under);
+		await s.openTo(BETA);
+		const answer = (await s.registry.request("project.recent", {})) as {
+			value: { projects: { root: string; displayRoot?: string }[] };
+		};
+		const byRoot = Object.fromEntries(
+			answer.value.projects.map((p) => [p.root, p]),
+		);
+		expect(byRoot[under]?.displayRoot).toBe("~/code/alpha");
+		expect(byRoot[BETA]).not.toHaveProperty("displayRoot");
+	});
+
 	it("keeps the recent list most recently opened first, one entry per folder, 20 at most", async () => {
 		const folders: Record<string, Record<string, string>> = {};
 		for (let i = 1; i <= 22; i += 1) folders[`/work/p${i}`] = OAK;

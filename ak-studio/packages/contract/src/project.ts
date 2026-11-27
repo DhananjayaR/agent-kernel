@@ -60,7 +60,7 @@ export type RecentVersionNote = z.infer<typeof RecentVersionNote>;
  * `frameworks` are what the last open found (unset, and `[]`, until P2 Task 9 writes them); `constraint` is the
  * dependency's specifier (`>=0.10`) when the version came from it alone (nothing installed or locked), which Welcome
  * shows instead of the lower bound. `missing` is true when the folder is no longer there: the only thing checked on
- * disk, since Welcome reads no project's files.
+ * disk, since Welcome reads no project's files. `displayRoot` is computed on each read, never stored.
  */
 export const recentProjectSchema = z.object({
 	root: z.string(),
@@ -71,6 +71,8 @@ export const recentProjectSchema = z.object({
 	constraint: z.string().optional(),
 	frameworks: z.array(z.string()),
 	missing: z.boolean(),
+	/** The folder with the home folder as `~` ("~/code/support-triage"), present only when it is under it. */
+	displayRoot: z.string().optional(),
 });
 export type RecentProject = z.infer<typeof recentProjectSchema>;
 
