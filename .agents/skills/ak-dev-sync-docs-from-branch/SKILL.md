@@ -256,8 +256,9 @@ Minimum validation:
 3. Check edited markdown/JSON/JS files for diagnostics.
 4. Search for stale names, old counts, removed examples, or outdated setup/version references introduced by the branch delta, including inside `docs/src/pages/*.tsx`.
 5. Confirm example references in the docs site still point to examples that exist.
-6. If a `.tsx` page was edited, confirm the docs site still builds (`cd docs && NODE_ENV=production NODE_OPTIONS=--max-old-space-size=6144 npm run build`; TypeScript is not installed in `docs/`, so the production build is the compile check, and `NODE_ENV=production` keeps the debug plugin out of the client bundle) and that every new `link` resolves to an existing `docs/docs/` page.
-7. The changelog is part of the same end-of-branch pass: run `ak-dev-sync-changelog-from-branch` so a user-visible change also carries its `changelog.d/<issue>.<type>.md` fragment. Never edit `CHANGELOG.md` directly.
+6. Check the Studio's capability catalog: when the change being synced adds, renames or removes a framework folder under `ak-py/src/agentkernel/framework/`, a top-level `AKConfig` section in `ak-py/src/agentkernel/core/config.py` or a deploy target under `ak-deployment/`, the kernel catalog (`ak-studio/packages/kernel-catalog/src/entries.ts`) needs its entry added, or its `until` and `replacedBy` set (see `ak-studio/.agents/skills/ak-studio-kernel-capability/SKILL.md`). The drift test (`ak-studio/packages/kernel-catalog/src/drift.test.ts`) fails until a new one has its entry; a removed one keeps its entry with `until` set.
+7. If a `.tsx` page was edited, confirm the docs site still builds (`cd docs && NODE_ENV=production NODE_OPTIONS=--max-old-space-size=6144 npm run build`; TypeScript is not installed in `docs/`, so the production build is the compile check, and `NODE_ENV=production` keeps the debug plugin out of the client bundle) and that every new `link` resolves to an existing `docs/docs/` page.
+8. The changelog is part of the same end-of-branch pass: run `ak-dev-sync-changelog-from-branch` so a user-visible change also carries its `changelog.d/<issue>.<type>.md` fragment. Never edit `CHANGELOG.md` directly.
 
 ## Output Expectations
 

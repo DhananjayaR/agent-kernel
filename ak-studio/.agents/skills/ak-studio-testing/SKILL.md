@@ -157,6 +157,10 @@ run's), Playwright's `120 passed (5.2m)` with any `failed` count above it, and `
 | `pnpm test:visual:run`        | 5 to 6 minutes                         | 10 to 15 minutes                      |
 | `pnpm test:e2e`               | about 75 seconds with `--workers=2`, after the build | two to three times that      |
 
+**Before committing**, after `pnpm format`, `pnpm lint`, `pnpm typecheck` and `pnpm test`: when a skill changed,
+or code a skill names (a renamed file, function, operation or field), also run `pnpm check-skill-refs` from
+`ak-studio/`. It is not part of lint or test, so nothing else runs it; it must report 0 unresolved.
+
 **When many tests time out at once**, the machine is overloaded: check `uptime` (a load average well above the core
 count, `nproc`) and rerun with fewer workers. From `ak-studio/`, arguments after a script name reach vitest or
 Playwright (no `--`): `pnpm test:storybook --maxWorkers=2`, `pnpm test:visual --workers=2`,

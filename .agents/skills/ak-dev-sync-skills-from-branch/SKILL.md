@@ -202,7 +202,8 @@ Minimum validation:
 3. Check edited markdown/JSON files for diagnostics.
 4. Verify skill inventory counts and tables in docs/specs match the actual `.agents/skills/` directory.
 5. Search for stale capability names, old counts, or old version references introduced by the branch delta.
-6. The changelog is part of the same end-of-branch pass: run `ak-dev-sync-changelog-from-branch` so a user-visible change also carries its `changelog.d/<issue>.<type>.md` fragment. A change to a bundled user skill that users would notice gets a fragment too.
+6. Check the Studio's capability catalog: when the change being synced adds, renames or removes a framework folder under `ak-py/src/agentkernel/framework/`, a top-level `AKConfig` section in `ak-py/src/agentkernel/core/config.py` or a deploy target under `ak-deployment/`, the kernel catalog (`ak-studio/packages/kernel-catalog/src/entries.ts`) needs its entry added, or its `until` and `replacedBy` set (see `ak-studio/.agents/skills/ak-studio-kernel-capability/SKILL.md`). The drift test (`ak-studio/packages/kernel-catalog/src/drift.test.ts`) fails until a new one has its entry; a removed one keeps its entry with `until` set.
+7. The changelog is part of the same end-of-branch pass: run `ak-dev-sync-changelog-from-branch` so a user-visible change also carries its `changelog.d/<issue>.<type>.md` fragment. A change to a bundled user skill that users would notice gets a fragment too.
 
 ## Output Expectations
 

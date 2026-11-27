@@ -240,6 +240,9 @@ maintained source; `architecture.md` and sections 1 and 2 of `conventions-and-sk
   `ak-studio/`: the drift test (`drift.test.ts`) fails otherwise. Its `since` cites `CHANGELOG.md` or a release tag;
   an unreleased one is a stopgap listed in `UNRELEASED`. A removal sets `until` (and `replacedBy` where there is a
   replacement) and keeps the entry. A version bump of ak-py updates `KNOWN_UP_TO`. See `ak-studio-kernel-capability`.
+- **Skill references.** When the PR changes a Studio skill, or code a skill names, run `pnpm check-skill-refs` from
+  `ak-studio/`: every path and identifier the skills name must still exist. It is not part of `pnpm lint`, so CI
+  does not run it; an unresolved name is a finding.
 - **Processes and versions.** A process is started only through `CommandRunner` (`node:child_process` only in the
   desktop's launcher); a version check is a `capability` on the operation or a `CapabilityGate`, never written in a
   feature.
