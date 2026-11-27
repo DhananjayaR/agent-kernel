@@ -253,12 +253,22 @@ describe("mockTransport", () => {
 	});
 
 	it("serves an override in place of a service's own handler", async () => {
-		const transport = createMockTransport({
-			handlers: { "jobs.list": () => ({ jobs: [] }) },
+		// JobService would answer `{ records: [] }` on a fresh backend; the override answers a record it never has.
+		const record = {
+			jobId: "job-override-1",
+			kind: "about.demoJob",
+			title: "Demo job",
+			startedAt: 1,
+			commandIds: [],
+		};
+		const interrupted = vi.fn(() => ({ records: [record] }));
+		const backend = createMockBackend({
+			handlers: { "jobs.interrupted": interrupted },
 		});
-		await expect(transport.request("jobs.list", {})).resolves.toEqual({
-			jobs: [],
-		});
+		await expect(
+			backend.transport.request("jobs.interrupted", {}),
+		).resolves.toEqual({ records: [record] });
+		expect(interrupted).toHaveBeenCalledOnce();
 	});
 
 	it("delivers what the services emit on events, parsed, until unsubscribed", () => {
