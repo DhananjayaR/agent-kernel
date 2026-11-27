@@ -238,6 +238,7 @@ export class CommandRunner {
 		}
 		const endedAt = this.#clock.now();
 		const exitCode = launched?.exitCode ?? null;
+		if (notFound && !stopped) entry.record.notFound = true;
 		this.#end(entry, stopped ? "stopped" : "ended", endedAt, exitCode);
 		if (failure) throw failure.err;
 		return {

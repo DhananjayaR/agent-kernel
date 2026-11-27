@@ -57,7 +57,11 @@ export function commandStatus(
 	state: CommandRowState,
 	exitCode: number | null | undefined,
 	text: CommandRowStrings,
+	notFound = false,
 ): { status: Status; label: string } {
+	// A program that was not there never ran: "Not found", not a signal (Task 16 fix round 1).
+	if (state === "ended" && notFound)
+		return { status: "not-set-up", label: text.notFound };
 	const status: Status =
 		state === "running"
 			? "running"
@@ -95,6 +99,8 @@ export type CommandRowProps = Omit<
 	 * code given (a record that lacks it) reads "Ended", with no verdict.
 	 */
 	exitCode?: number | null;
+	/** Its program was not found, so it never ran: "Not found" (not-set-up), whatever the exit code says. */
+	notFound?: boolean;
 	/** How long it ran, or has run so far. */
 	durationMs?: number;
 	/**
@@ -112,6 +118,7 @@ export function CommandRow({
 	env,
 	state,
 	exitCode,
+	notFound = false,
 	durationMs,
 	onFill = false,
 	strings,
@@ -120,7 +127,7 @@ export function CommandRow({
 }: CommandRowProps) {
 	const text = { ...uiStrings.commandRow, ...strings };
 	const ended = state === "ended";
-	const { status, label } = commandStatus(state, exitCode, text);
+	const { status, label } = commandStatus(state, exitCode, text, notFound);
 	return (
 		<div
 			data-slot="command-row"

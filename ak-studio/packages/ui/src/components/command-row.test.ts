@@ -50,6 +50,17 @@ describe("commandStatus", () => {
 		});
 	});
 
+	it("reads a command whose program was not found as Not found in the not-set-up state, never as a signal", () => {
+		expect(commandStatus("ended", null, text, true)).toEqual({
+			status: "not-set-up",
+			label: "Not found",
+		});
+		expect(commandStatus("ended", null, text)).toEqual({
+			status: "failed",
+			label: "Ended by a signal",
+		});
+	});
+
 	it("reads a running command as running and exit 0 as passed", () => {
 		expect(commandStatus("running", undefined, text).status).toBe("running");
 		expect(commandStatus("ended", 0, text)).toEqual({

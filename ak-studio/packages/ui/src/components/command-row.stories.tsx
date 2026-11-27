@@ -84,6 +84,26 @@ export const Signalled: Story = {
 	},
 };
 
+/** Its program was not found on this computer, so it never ran: "Not found" in the not-set-up state, not a signal. */
+export const NotFound: Story = {
+	args: {
+		executable: "python3.13",
+		args: ["--version"],
+		state: "ended",
+		exitCode: null,
+		notFound: true,
+		durationMs: 2,
+	},
+	play: async ({ canvasElement }) => {
+		await expect(chipOf(canvasElement)).toHaveAttribute(
+			"data-status",
+			"not-set-up",
+		);
+		await expect(chipOf(canvasElement)).toHaveTextContent("Not found");
+		await expect(canvasElement).not.toHaveTextContent("Ended by a signal");
+	},
+};
+
 /** The app stopped it (the person stopped its job): "Stopped", not a failure. */
 export const Stopped: Story = {
 	args: { state: "stopped", durationMs: 640 },

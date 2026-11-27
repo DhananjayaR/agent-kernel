@@ -188,6 +188,9 @@ describe("CommandRunner.run", () => {
 		});
 		expect(announced().map((r) => r.state)).toEqual(["running", "ended"]);
 		expect(announced()[1]?.exitCode).toBeNull();
+		// The record says so, so the Commands view reads "Not found", not "Ended by a signal" (Task 16 fix round 1).
+		expect(announced()[1]?.notFound).toBe(true);
+		expect(runner.list()[0]?.notFound).toBe(true);
 		expect(await lines(announced()[1]?.streamId)).toEqual([
 			["info", commandsStrings.notFound("uv")],
 		]);

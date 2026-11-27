@@ -121,6 +121,11 @@ export async function checkWelcomeToolchain(page: Page): Promise<void> {
 	const list = dialog.getByRole("listbox", { name: "Commands" });
 	for (const command of DETECTION_COMMANDS)
 		await expect(commandOption(list, command), command).toContainText("Exit 0");
+	// No python3.13 on either side: its search reads "Not found", never "Ended by a signal".
+	await expect(commandOption(list, "python3.13 --version")).toContainText(
+		"Not found",
+	);
+	await expect(list.getByText("Ended by a signal")).toHaveCount(0);
 	await dialog.getByRole("button", { name: "Close" }).click();
 	await expect(dialog).toBeHidden();
 }

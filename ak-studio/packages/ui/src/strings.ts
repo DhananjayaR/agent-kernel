@@ -93,6 +93,8 @@ export const uiStrings = {
 		running: "Running",
 		exited: "Exit {code}",
 		signalled: "Ended by a signal",
+		/** Its program was not found on this computer, so it never ran. */
+		notFound: "Not found",
 		/** Ended, with no exit code on the record. */
 		ended: "Ended",
 		stopped: "Stopped",

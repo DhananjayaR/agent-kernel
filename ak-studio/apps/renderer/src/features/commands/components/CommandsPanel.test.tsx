@@ -81,6 +81,19 @@ describe("CommandsPanel", () => {
 		);
 	});
 
+	it("reads a command whose program was not found as Not found, never as ended by a signal", async () => {
+		renderPanel();
+		await screen.findByText("No commands yet");
+		await detect();
+		const list = await screen.findByRole("listbox", { name: "Commands" });
+		// The mock finds no python3.13 (the search goes on to python3.12).
+		const row = await within(list).findByRole("option", {
+			name: /python3\.13 --version/,
+		});
+		await waitFor(() => expect(row.textContent).toContain("Not found"));
+		expect(within(list).queryByText("Ended by a signal")).toBeNull();
+	});
+
 	it("Stop on a running command stops its job, and the command reads Stopped", async () => {
 		renderPanel({
 			launcherScript: (request) =>

@@ -60,6 +60,7 @@ export function CommandsPanel() {
 				env: record.env,
 				state: record.state,
 				...(record.exitCode === undefined ? {} : { exitCode: record.exitCode }),
+				...(record.notFound === true ? { notFound: true } : {}),
 				durationMs: (record.endedAt ?? now) - record.startedAt,
 				cwd: record.cwd,
 			})),

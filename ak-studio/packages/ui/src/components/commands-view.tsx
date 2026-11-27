@@ -90,6 +90,8 @@ export type CommandItem = {
 	env?: readonly CommandEnv[];
 	state: CommandRowState;
 	exitCode?: number | null;
+	/** Its program was not found: it reads "Not found". */
+	notFound?: boolean;
 	durationMs?: number;
 	/** The folder it ran in, as the person reads it. */
 	cwd?: string;
@@ -214,6 +216,7 @@ function DetailHeader({
 		command.state,
 		command.exitCode,
 		rowText,
+		command.notFound,
 	);
 	const running = command.state === "running";
 	const noteId = useId();
@@ -373,7 +376,12 @@ export function CommandsView({
 		current?.id,
 		currentLine,
 		current
-			? commandStatus(current.state, current.exitCode, rowText).label
+			? commandStatus(
+					current.state,
+					current.exitCode,
+					rowText,
+					current.notFound,
+				).label
 			: "",
 		text.stateChanged,
 	);
@@ -491,6 +499,7 @@ export function CommandsView({
 											env={command.env}
 											state={command.state}
 											exitCode={command.exitCode}
+											notFound={command.notFound}
 											durationMs={command.durationMs}
 											strings={commandRowStrings}
 											onFill

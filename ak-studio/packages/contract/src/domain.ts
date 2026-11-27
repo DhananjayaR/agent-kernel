@@ -216,6 +216,8 @@ export const commandRecordSchema = z.object({
 	endedAt: z.number().optional(),
 	/** Absent while running; null when the process ended by a signal or never started. */
 	exitCode: z.int().nullable().optional(),
+	/** True when its program was not found, so it never started (the Commands view reads "Not found"). */
+	notFound: z.boolean().optional(),
 	streamId: StreamId.optional(),
 });
 export type CommandRecord = z.infer<typeof commandRecordSchema>;
