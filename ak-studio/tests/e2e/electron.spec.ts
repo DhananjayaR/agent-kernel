@@ -76,6 +76,8 @@ interface StudioTestHooks {
 	cancelledRequestUrls(): readonly string[];
 	startSurvivingJob(): string;
 	finishSurvivingJobs(): void;
+	startProjectJob(): Promise<string>;
+	jobState(jobId: string): string | undefined;
 }
 type WithHooks = { __akStudioTestHooks?: StudioTestHooks };
 
@@ -826,6 +828,27 @@ function startSurvivingJob(app: ElectronApplication): Promise<string> {
 	});
 }
 
+/** Starts a job of main's project test kind on the open project (testJobs.ts): it asks before it is stopped. */
+function startProjectJob(app: ElectronApplication): Promise<string> {
+	return app.evaluate(() => {
+		const hooks = (globalThis as WithHooks).__akStudioTestHooks;
+		if (!hooks) throw new Error("test hooks missing");
+		return hooks.startProjectJob();
+	});
+}
+
+/** A job's state as main's JobService lists it (undefined once it is no longer listed). */
+function jobState(
+	app: ElectronApplication,
+	jobId: string,
+): Promise<string | undefined> {
+	return app.evaluate(
+		(_electron, id) =>
+			(globalThis as WithHooks).__akStudioTestHooks?.jobState(id),
+		jobId,
+	);
+}
+
 function finishSurvivingJobs(app: ElectronApplication): Promise<void> {
 	return app.evaluate(() => {
 		(globalThis as WithHooks).__akStudioTestHooks?.finishSurvivingJobs();
@@ -1490,7 +1513,7 @@ test("a 10,000-line burst from a stub tool keeps the window responsive, and the 
 			const output = page.getByRole("region", { name: "Output" });
 			await expect(output.getByText("Burst starting")).toBeVisible();
 			const frames = await sampleFrames(page, async () => {
-				// Sampling began before the burst (the stub waits two seconds after its first line): a run that
+				// Sampling began before the burst (the stub waits four seconds after its first line): a run that
 				// selected the command too late, and would measure only idle frames, fails here.
 				expect(await output.getByText(/^Burst line /).count()).toBe(0);
 				// The list follows the end: the burst's last numbered line, then the probe's answer, the last of all.
@@ -1509,6 +1532,41 @@ test("a 10,000-line burst from a stub tool keeps the window responsive, and the 
 });
 
 test("closing a project with a job running asks first: Keep working stays, Cancel jobs and close goes to Welcome", async () => {
+	await withStudio(async ({ app, page }) => {
+		await expect(versionItem(page)).toHaveAccessibleName(/^OAK 0\.10\.2/, {
+			timeout: OPEN_TIMEOUT,
+		});
+		// A job on the project that asks before it is stopped (the test hooks' project kind): P2's own project
+		// jobs are read-only and stop without asking (the next test).
+		const jobId = await startProjectJob(app);
+		await answerDialogs(app, ["Keep working"]);
+		await runFromPalette(page, "Close project");
+		await expect.poll(() => dialogCalls(app)).toHaveLength(1);
+		expect((await dialogCalls(app))[0]).toMatchObject({
+			message: "Close the project and cancel 1 job?",
+			buttons: ["Cancel jobs and close", "Keep working"],
+			answer: "Keep working",
+		});
+		// Still open, the job still running.
+		await page.waitForTimeout(500);
+		await expect(shellTabs(page)).toBeVisible();
+		expect(await jobState(app, jobId)).toBe("running");
+
+		await answerDialogs(app, ["Cancel jobs and close"]);
+		await runFromPalette(page, "Close project");
+		await expect(page).toHaveURL(/#\/welcome$/, { timeout: STEP_TIMEOUT });
+		await expect(
+			page.getByRole("main").getByRole("heading", { name: "Open a project" }),
+		).toBeVisible();
+		expect((await dialogCalls(app)).map((call) => call.answer)).toEqual([
+			"Keep working",
+			"Cancel jobs and close",
+		]);
+		await expect.poll(() => jobState(app, jobId)).toBe("cancelled");
+	});
+});
+
+test("closing a project while only a re-read of its version runs closes at once, with no question", async () => {
 	await withStudio(
 		async ({ app, page, projectsDir }) => {
 			await checkInstalledVersion(page);
@@ -1517,29 +1575,11 @@ test("closing a project with a job running asks first: Keep working stays, Cance
 				join(projectsDir, "support-triage"),
 				"python-hang",
 			);
-			await answerDialogs(app, ["Keep working"]);
-			await runFromPalette(page, "Close project");
-			await expect.poll(() => dialogCalls(app)).toHaveLength(1);
-			expect((await dialogCalls(app))[0]).toMatchObject({
-				message: "Close the project and cancel 1 job?",
-				buttons: ["Cancel jobs and close", "Keep working"],
-				answer: "Keep working",
-			});
-			// Still open, the job still running.
-			await page.waitForTimeout(500);
-			await expect(shellTabs(page)).toBeVisible();
 			await expect(probe).toContainText("Running");
-
-			await answerDialogs(app, ["Cancel jobs and close"]);
 			await runFromPalette(page, "Close project");
 			await expect(page).toHaveURL(/#\/welcome$/, { timeout: STEP_TIMEOUT });
-			await expect(
-				page.getByRole("main").getByRole("heading", { name: "Open a project" }),
-			).toBeVisible();
-			expect((await dialogCalls(app)).map((call) => call.answer)).toEqual([
-				"Keep working",
-				"Cancel jobs and close",
-			]);
+			// No dialog came (withStudio also fails on one the test did not queue).
+			expect(await dialogCalls(app)).toEqual([]);
 		},
 		{ environment: "python" },
 	);

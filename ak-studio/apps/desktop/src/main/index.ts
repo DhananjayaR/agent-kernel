@@ -294,7 +294,13 @@ function startBridge(): void {
 	});
 	services = registered;
 	const { registry } = registered;
-	if (__STUDIO_DEV__ && testHooksOn) testJobs = defineTestJobs(registered.jobs);
+	if (__STUDIO_DEV__ && testHooksOn)
+		testJobs = defineTestJobs(registered.jobs, async () => {
+			const current = await registered.registry.request("project.current", {});
+			return current.ok
+				? (current.value as { project?: { id: string } }).project?.id
+				: undefined;
+		});
 	nativeTheme.themeSource = registered.app.theme;
 	registry.start();
 	quitGate = new QuitGate({

@@ -1,9 +1,11 @@
 // The e2e's test job kind (testJobs.ts) on the real services, as index.ts wires it when the test hooks are on: a
 // started job of the kind blocks the quit (the quit plan's `blocking`), finishing it ends it succeeded, and a cancel
 // (the quit rule's "Quit anyway") ends it cancelled. Without the test kinds, the contract's JobService refuses it.
+// The project kind (Task 16 fix round 1) runs on the open project and asks before closing it stops it.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FakeProjectFs } from "@ak-studio/runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerServices } from "./services/registerServices";
 import { defineTestJobs, testJobKinds } from "./testJobs";
@@ -59,6 +61,31 @@ describe("the test job kind", () => {
 		expect(jobs.list().find((job) => job.id === jobId)?.state).toBe(
 			"cancelled",
 		);
+	});
+
+	it("runs a project's job that asks before it is stopped: closing the project would ask about it, and a cancel ends it", async () => {
+		const { jobs, scopes } = services(true);
+		scopes.open("p1", { root: "/p1", fs: new FakeProjectFs("/p1") });
+		const test = defineTestJobs(jobs, async () => "p1");
+		const jobId = await test.startProjectJob();
+		await vi.waitFor(() =>
+			expect(jobs.projectPlan("p1").toCancel.map((job) => job.id)).toEqual([
+				jobId,
+			]),
+		);
+		expect(jobs.projectPlan("p1").cancelSilently).toEqual([]);
+		expect(test.jobState(jobId)).toBe("running");
+		await jobs.cancelAll([{ id: jobId }]);
+		expect(jobs.list().find((job) => job.id === jobId)?.state).toBe(
+			"cancelled",
+		);
+	});
+
+	it("refuses to start the project's job with no project open", async () => {
+		const { jobs } = services(true);
+		await expect(
+			defineTestJobs(jobs, async () => undefined).startProjectJob(),
+		).rejects.toThrow(/no project is open/);
 	});
 
 	it("is not a kind the app's JobService runs", () => {
