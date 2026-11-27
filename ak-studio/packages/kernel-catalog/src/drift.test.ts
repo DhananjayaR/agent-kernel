@@ -67,6 +67,33 @@ describe("checkDrift against the real tree", () => {
 	});
 });
 
+describe("checkDrift and UNRELEASED", () => {
+	it("says nothing while an unreleased entry's release is not reached", () => {
+		expect(checkDrift({ ...io, catalog: KERNEL_CATALOG })).toEqual([]);
+	});
+	it("reports each unreleased id once KNOWN_UP_TO reaches its since", () => {
+		const found = checkDrift({
+			...io,
+			read: (p) =>
+				p === "ak-py/pyproject.toml" ? 'version = "0.10.3"\n' : io.read(p),
+			catalog: KERNEL_CATALOG,
+			knownUpTo: "0.10.3",
+		});
+		expect(found).toEqual([
+			"config.authorization was marked unreleased; its release has been reached: confirm its since against CHANGELOG.md and remove it from UNRELEASED",
+		]);
+	});
+	it("uses an injected unreleased list", () => {
+		const found = checkDrift({
+			...io,
+			catalog: KERNEL_CATALOG,
+			unreleased: ["config.registry"],
+		});
+		expect(found).toHaveLength(1);
+		expect(found[0]).toContain("config.registry");
+	});
+});
+
 describe("akConfigFields", () => {
 	const source = io.read("ak-py/src/agentkernel/core/config.py") ?? "";
 	it("finds the AKConfig sections and skips library_version and private members", () => {

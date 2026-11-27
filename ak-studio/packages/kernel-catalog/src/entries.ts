@@ -10,6 +10,13 @@ export const FLOOR = "0.10.0";
 /** The newest OAK version this catalog was written for: the in-tree ak-py version (drift.ts checks it). */
 export const KNOWN_UP_TO = "0.10.2";
 
+/**
+ * Entries whose `since` is above KNOWN_UP_TO: in ak-py but not in a release yet, so their `since` is a stopgap. Each
+ * must be confirmed against CHANGELOG.md when its release lands; drift.ts reports it once KNOWN_UP_TO reaches `since`,
+ * and catalog.test.ts keeps this list equal to the entries above KNOWN_UP_TO.
+ */
+export const UNRELEASED: readonly string[] = ["config.authorization"];
+
 // The oldest version CHANGELOG.md lists. A capability from before it gets this `since`.
 const OLDEST_LISTED = "0.9.0";
 

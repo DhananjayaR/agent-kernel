@@ -49,7 +49,7 @@ export {
 	KERNEL_CATALOG,
 	supportOf,
 } from "./catalog";
-export { CAPABILITIES, FLOOR, KNOWN_UP_TO } from "./entries";
+export { CAPABILITIES, FLOOR, KNOWN_UP_TO, UNRELEASED } from "./entries";
 export {
 	compareVersions,
 	lowerBound,

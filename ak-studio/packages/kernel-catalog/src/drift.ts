@@ -3,8 +3,9 @@
 // injected (paths relative to the repository root) so this stays free of Node built-ins; drift.test.ts supplies
 // node:fs. Not exported from the package index: it is a build-time check, not app code.
 
-import { KNOWN_UP_TO } from "./entries";
+import { KNOWN_UP_TO, UNRELEASED } from "./entries";
 import type { CapabilityCatalog } from "./index";
+import { compareVersions, parseVersion } from "./version";
 
 /** Reads a file (undefined when absent) and lists a folder's entry names (undefined when absent). */
 export interface DriftIo {
@@ -39,9 +40,16 @@ export function akConfigFields(source: string): string[] {
 
 /** Everything the three sources and the version say the catalog is missing or has wrong; empty means no drift. */
 export function checkDrift(
-	args: DriftIo & { catalog: CapabilityCatalog },
+	args: DriftIo & {
+		catalog: CapabilityCatalog;
+		/** For tests: the version to check against ak-py (default KNOWN_UP_TO). */
+		knownUpTo?: string;
+		/** For tests: the unreleased ids (default UNRELEASED). */
+		unreleased?: readonly string[];
+	},
 ): string[] {
 	const { read, list, catalog } = args;
+	const known = args.knownUpTo ?? KNOWN_UP_TO;
 	const problems: string[] = [];
 	const need = (id: string) => {
 		if (!catalog.has(id)) problems.push(`missing capability ${id}`);
@@ -93,10 +101,22 @@ export function checkDrift(
 			: /^version\s*=\s*"([^"]+)"/m.exec(pyproject)?.[1];
 	if (version === undefined) {
 		problems.push(`cannot read the version from ${PYPROJECT}`);
-	} else if (version !== KNOWN_UP_TO) {
-		problems.push(
-			`KNOWN_UP_TO is ${KNOWN_UP_TO} but ${PYPROJECT} says ${version}`,
-		);
+	} else if (version !== known) {
+		problems.push(`KNOWN_UP_TO is ${known} but ${PYPROJECT} says ${version}`);
+	}
+
+	const knownParsed = parseVersion(known);
+	for (const id of args.unreleased ?? UNRELEASED) {
+		const since = parseVersion(catalog.get(id)?.since ?? "");
+		if (
+			knownParsed !== undefined &&
+			since !== undefined &&
+			compareVersions(knownParsed, since) >= 0
+		) {
+			problems.push(
+				`${id} was marked unreleased; its release has been reached: confirm its since against CHANGELOG.md and remove it from UNRELEASED`,
+			);
+		}
 	}
 	return problems;
 }

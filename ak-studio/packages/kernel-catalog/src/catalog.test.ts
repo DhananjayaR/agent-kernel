@@ -8,6 +8,7 @@ import {
 	KERNEL_CATALOG,
 	KNOWN_UP_TO,
 	supportOf,
+	UNRELEASED,
 } from "./index";
 import { compareVersions, parseVersion, type Version } from "./version";
 
@@ -112,5 +113,18 @@ describe("CAPABILITIES", () => {
 			if (c.replacedBy !== undefined)
 				expect(KERNEL_CATALOG.has(c.replacedBy)).toBe(true);
 		}
+	});
+});
+
+describe("UNRELEASED", () => {
+	it("lists exactly the entries whose since is above KNOWN_UP_TO", () => {
+		const above = CAPABILITIES.filter(
+			(c) => compareVersions(ver(c.since), ver(KNOWN_UP_TO)) > 0,
+		).map((c) => c.id);
+		expect([...UNRELEASED].sort()).toEqual(above.sort());
+	});
+	it("names only entries the catalog has", () => {
+		for (const id of UNRELEASED) expect(KERNEL_CATALOG.has(id)).toBe(true);
+		expect(UNRELEASED).toContain("config.authorization");
 	});
 });
