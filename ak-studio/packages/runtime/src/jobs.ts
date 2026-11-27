@@ -205,6 +205,8 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 	#requestCount = 0;
 	/** Record writes, one after another, so a job's end never lands before its start. */
 	#recordWrites: Promise<void> = Promise.resolve();
+	/** Settles once the start-up drop of unknown kinds' records is done (dropUnknownRecords). */
+	#recordsReady: Promise<void> = Promise.resolve();
 
 	constructor(options: JobServiceOptions<Kinds>) {
 		this.#events = options.events;
@@ -267,17 +269,41 @@ export class JobService<Kinds extends JobKindMap = JobKinds> {
 			return {};
 		});
 		registry.handle("jobs.list", () => ({ jobs: this.list() }));
-		registry.handle("jobs.interrupted", async () => ({
-			records: (await this.#records.unfinished()).filter(
-				(record) => !this.#isOwn(record.jobId),
-			),
-		}));
+		registry.handle("jobs.interrupted", async () => {
+			await this.#recordsReady;
+			return {
+				records: (await this.#records.unfinished()).filter(
+					(record) => !this.#isOwn(record.jobId),
+				),
+			};
+		});
 		registry.handle("jobs.dismissInterrupted", async ({ jobId }) => {
+			await this.#recordsReady;
 			if (this.#isOwn(jobId) || !(await this.#records.dismiss(jobId))) {
 				throw notFound(jobId);
 			}
 			return {};
 		});
+	}
+
+	/**
+	 * Drops the crash records of kinds this service does not run (renamed or removed since they were written): no
+	 * feature owns them, so nothing would ever show or dismiss them (P1b final review, minor 5). Each drop is
+	 * logged. Called once at start-up (createCore does); `jobs.interrupted` and `jobs.dismissInterrupted` wait
+	 * for it. A failure is logged and the records stay.
+	 */
+	dropUnknownRecords(): Promise<void> {
+		this.#recordsReady = this.#queueRecordWrite(async () => {
+			for (const record of await this.#records.unfinished()) {
+				if (Object.hasOwn(this.#kinds, record.kind)) continue;
+				if (this.#isOwn(record.jobId)) continue;
+				await this.#records.dismiss(record.jobId);
+				this.#log(
+					`dropped the crash record of job ${record.jobId} (${record.kind}): no job kind of that name runs here`,
+				);
+			}
+		});
+		return this.#recordsReady;
 	}
 
 	/** Every job of this run still listed: unfinished ones and the newest ended ones, oldest first. */

@@ -177,6 +177,8 @@ ${
 		? `import {
 	EventBus,
 	FakeClock,
+	FakeProjectFs,
+	FakeWatcher,
 	InMemoryJobRecordStore,
 	JobService,
 	ProjectScopes,
@@ -189,7 +191,12 @@ import { describe, expect, it, vi } from "vitest";`
 		: `import { describe, expect, it, vi } from "vitest";
 import { EventBus } from "../events";
 import { JobService } from "../jobs";
-import { FakeClock, InMemoryJobRecordStore } from "../ports/fakes";
+import {
+	FakeClock,
+	FakeProjectFs,
+	FakeWatcher,
+	InMemoryJobRecordStore,
+} from "../ports/fakes";
 import { ServiceRegistry } from "../registry";
 import { ProjectScopes } from "../scope";
 import { SecretMasker } from "../secrets";
@@ -223,6 +230,8 @@ function serve() {
 	new ${f.pascal}Service({
 		app: { version: "1.2.3", platform: "linux" },
 		clock,
+		projectFs: (root) => new FakeProjectFs(root),
+		watcher: new FakeWatcher(),
 		jobs,
 		sessions,
 		streams,
@@ -331,7 +340,10 @@ export function serviceCase(x) {
 	const { op, shape, project } = x;
 	const open = project
 		? `
-		scopes.open("${PROJECT}", { root: "/projects/${PROJECT}" });`
+		scopes.open("${PROJECT}", {
+			root: "/projects/${PROJECT}",
+			fs: new FakeProjectFs("/projects/${PROJECT}"),
+		});`
 		: "";
 	if (shape === "job")
 		return `
@@ -438,7 +450,10 @@ export function hookTest(x) {
 	const backend = `		const backend = createMockBackend();${
 		project
 			? `
-		backend.scopes.open("${PROJECT}", { root: MOCK_PROJECT_ROOT });`
+		backend.scopes.open("${PROJECT}", {
+			root: MOCK_PROJECT_ROOT,
+			fs: backend.projectFs(MOCK_PROJECT_ROOT),
+		});`
 			: ""
 	}
 		setTransport(backend.transport);`;

@@ -1,10 +1,11 @@
 // The mock Transport, for the browser, tests and Storybook. It runs a real ServiceRegistry from
-// @ak-studio/runtime (pre-flight ruling 9), the same one the main process serves, so the renderer behaves the same
-// against it as against the app: the input parsed, the output and stream events parsed and stripped, exceptions
-// turned into StudioErrors, errors masked. Behind it: fixture handlers for `app.*` and `window.*` and for the
-// operations of desktop-only feature services (desktopFixtures.ts), the runtime's EventBus, StreamHub,
-// JobService and SessionService over an in-memory JobRecordStore, sharing the registry's masker, and the
-// runtime's feature services (registerFeatureServices), as the app serves them.
+// @ak-studio/runtime (pre-flight ruling 9), built by createCore, the same factory the main process builds with
+// (P2-plan ruling 7), so the renderer behaves the same against it as against the app: the input parsed, the
+// output and stream events parsed and stripped, exceptions turned into StudioErrors, errors masked. createCore
+// gives the core services (over an in-memory JobRecordStore and the ports' fakes) and the runtime's feature
+// services; this adds only the mock's own parts: fixture handlers for `app.*` and `window.*` and for the
+// operations of desktop-only feature services (desktopFixtures.ts), and the caller's overrides. In the app's
+// renderer this module is loaded only when there is no `window.studio` (client.ts imports it lazily).
 import {
 	type Contract,
 	contract,
@@ -31,19 +32,19 @@ import {
 } from "@ak-studio/contract";
 import {
 	type Clock,
-	EventBus,
-	FakeCommandRunner,
+	createCore,
+	type EventBus,
+	FakeProcessLauncher,
 	FakeProjectFs,
 	FakeWatcher,
 	InMemoryJobRecordStore,
-	JobService,
+	type JobService,
 	type Log,
-	ProjectScopes,
-	registerFeatureServices,
+	type ProjectScopes,
 	type SecretMasker,
-	ServiceRegistry,
-	SessionService,
-	StreamHub,
+	type ServiceRegistry,
+	type SessionService,
+	type StreamHub,
 	systemClock,
 } from "@ak-studio/runtime";
 import { desktopFixtureHandlers, type FixtureDeps } from "./desktopFixtures";
@@ -75,7 +76,10 @@ export type MockFixtureName = Extract<
 	`app.${string}` | `window.${string}`
 >;
 
-/** The fixture project's folder as the mock's FakeProjectFs holds it (an absolute path, as ProjectFs needs). */
+/**
+ * The default project's folder: the mock's ProjectFs factory answers the support-triage fixture here (an absolute
+ * path, as ProjectFs needs), and an empty folder for any other root.
+ */
 export const MOCK_PROJECT_ROOT = "/projects/support-triage";
 
 /** The version the mock reports for `app.info`. */
@@ -173,8 +177,9 @@ export interface MockBackend {
 	sessions: SessionService;
 	window: MockWindow;
 	/** The ports' fakes the features' runtime services are built with, for tests to script and inspect. */
-	commandRunner: FakeCommandRunner;
-	projectFs: FakeProjectFs;
+	launcher: FakeProcessLauncher;
+	/** The ProjectFs factory: one FakeProjectFs per root, the same each time it is asked for that root. */
+	projectFs: (root: string) => FakeProjectFs;
 	watcher: FakeWatcher;
 }
 
@@ -184,83 +189,54 @@ type AnyStreamHandler = (
 	emit: (event: unknown) => void,
 ) => () => void;
 
-/** Collects the handlers a service registers, so fixtures and overrides can be merged before the registry starts. */
-class HandlerCollector {
-	readonly requests = new Map<string, AnyRequestHandler>();
-	readonly streams = new Map<string, AnyStreamHandler>();
-
-	handle(name: string, handler: (input: never) => unknown): this {
-		this.requests.set(name, handler as AnyRequestHandler);
-		return this;
-	}
-
-	handleStream(
-		name: string,
-		handler: (input: never, emit: never) => () => void,
-	): this {
-		this.streams.set(name, handler as AnyStreamHandler);
-		return this;
-	}
-}
-
 const consoleLog: Log = (message) => console.error(`[studio mock] ${message}`);
 
 /**
- * Builds the mock: services first, then fixtures, then the caller's overrides, each registered on a real
- * ServiceRegistry if the served contract declares it. The registry starts at once, so a declared operation with
- * no handler throws here, as the app refuses to start.
+ * Builds the mock: createCore's services first, then the fixtures, then the caller's overrides (an override of a
+ * service's handler replaces it), each registered if the served contract declares it. The registry starts at
+ * once, so a declared operation with no handler throws here, as the app refuses to start.
  */
 export function createMockBackend(
 	options: MockTransportOptions = {},
 ): MockBackend {
 	const log = options.log ?? consoleLog;
 	const served: Contract = options.contract ?? contract;
-	const registry = new ServiceRegistry<OperationMap, StreamMap>({
-		contract: served,
-		log,
-	});
-	const masker = registry.masker;
-	const events = new EventBus({ masker, log });
-	const streams = new StreamHub({ masker, log: (m) => log(masker.mask(m)) });
-	const scopes = new ProjectScopes({ masker, log });
 	const clock = options.clock ?? systemClock;
-	const jobs = new JobService({
-		events,
-		streams,
-		scopes,
-		records: new InMemoryJobRecordStore(),
-		masker,
-		// A job's `startedAt` comes from the same clock as its steps, so a FakeClock freezes its elapsed time too.
-		now: () => clock.now(),
-		log,
-	});
-	const sessions = new SessionService({ events, streams, scopes, masker, log });
-
-	const collected = new HandlerCollector();
-	for (const service of [events, streams, jobs, sessions]) {
-		service.register(collected as never);
-	}
-	// The features' runtime services, over the ports' fakes: commands run nothing, the project folder is the
-	// support-triage fixture in memory, and the watcher reports only what a test announces.
-	const commandRunner = new FakeCommandRunner();
-	const projectFs = new FakeProjectFs(MOCK_PROJECT_ROOT, FIXTURE_FILES);
+	// The ports' fakes: processes run nothing, each project folder is in memory (the support-triage fixture at
+	// MOCK_PROJECT_ROOT), and the watcher reports only what a test announces.
+	const launcher = new FakeProcessLauncher();
+	const folders = new Map<string, FakeProjectFs>();
+	const projectFs = (root: string): FakeProjectFs => {
+		let fs = folders.get(root);
+		if (!fs) {
+			fs = new FakeProjectFs(
+				root,
+				root === MOCK_PROJECT_ROOT ? FIXTURE_FILES : {},
+			);
+			folders.set(root, fs);
+		}
+		return fs;
+	};
 	const watcher = new FakeWatcher();
-	registerFeatureServices(collected, {
+	const core = createCore({
+		...(options.contract === undefined ? {} : { contract: options.contract }),
 		app: { version: MOCK_VERSION, platform: "browser" },
 		clock,
-		commandRunner,
+		log,
+		records: new InMemoryJobRecordStore(),
+		launcher,
 		projectFs,
 		watcher,
-		jobs,
-		sessions,
-		streams,
-		events,
-		scopes,
-		masker,
 	});
+	const registry = core.registry as unknown as ServiceRegistry<
+		OperationMap,
+		StreamMap
+	>;
+	const { scopes } = core;
+	// What createCore's services serve; anything else the mock serves is added, not replaced.
+	const left = new Set(registry.missingHandlers());
 	const mockWindow = createMockWindow();
 	const requests: Record<string, AnyRequestHandler> = {
-		...Object.fromEntries(collected.requests),
 		...(defaultMockHandlers(
 			"system",
 			DEFAULT_SHELL_LAYOUT,
@@ -278,13 +254,13 @@ export function createMockBackend(
 		...(options.handlers as Record<string, AnyRequestHandler> | undefined),
 	};
 	const streamHandlers: Record<string, AnyStreamHandler> = {
-		...Object.fromEntries(collected.streams),
 		...(defaultMockStreams(mockWindow) as Record<string, AnyStreamHandler>),
 		...(options.streams as Record<string, AnyStreamHandler> | undefined),
 	};
 	for (const [name, handler] of Object.entries(requests)) {
-		if (Object.hasOwn(served.operations, name))
-			registry.handle(name, handler as never);
+		if (!Object.hasOwn(served.operations, name)) continue;
+		if (left.has(name)) registry.handle(name, handler as never);
+		else registry.replace(name, handler as never);
 	}
 	for (const [name, handler] of Object.entries(streamHandlers)) {
 		if (Object.hasOwn(served.streams, name))
@@ -300,14 +276,14 @@ export function createMockBackend(
 	return {
 		transport,
 		registry,
-		masker,
-		events,
-		streams,
+		masker: core.masker,
+		events: core.events,
+		streams: core.streams,
 		scopes,
-		jobs,
-		sessions,
+		jobs: core.jobs,
+		sessions: core.sessions,
 		window: mockWindow,
-		commandRunner,
+		launcher,
 		projectFs,
 		watcher,
 	};

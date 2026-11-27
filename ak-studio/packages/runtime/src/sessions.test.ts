@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { EventBus } from "./events";
 import type { Log } from "./host";
+import { FakeProjectFs } from "./ports/fakes";
 import { ServiceRegistry } from "./registry";
 import { ProjectScopes } from "./scope";
 import { SecretMasker } from "./secrets";
@@ -369,8 +370,8 @@ describe("SessionService: start and stop", () => {
 			info: {},
 			stop: async () => {},
 		}));
-		s.scopes.open("p1", { root: "/p1" });
-		s.scopes.open("p2", { root: "/p2" });
+		s.scopes.open("p1", { root: "/p1", fs: new FakeProjectFs("/p1") });
+		s.scopes.open("p2", { root: "/p2", fs: new FakeProjectFs("/p2") });
 		const first = await s.startSession({
 			kind: "t.server",
 			projectId: "p1",
@@ -543,8 +544,8 @@ describe("SessionService: stopping while starting, and scopes", () => {
 		const tick = parked();
 		s.sessions.define("t.server", server.starter);
 		s.sessions.define("t.ticker", tick.starter);
-		s.scopes.open("p1", { root: "/p1" });
-		s.scopes.open("p2", { root: "/p2" });
+		s.scopes.open("p1", { root: "/p1", fs: new FakeProjectFs("/p1") });
+		s.scopes.open("p2", { root: "/p2", fs: new FakeProjectFs("/p2") });
 		const a = await s.startSession({
 			kind: "t.server",
 			projectId: "p1",
@@ -657,7 +658,7 @@ describe("SessionService: the list of sessions", () => {
 describe("SessionService: nothing after the starter can wedge a session", () => {
 	it("stops what it started and fails with bridge.invalidOutput when the info schema's transform throws; the kind can start again", async () => {
 		const s = setup();
-		s.scopes.open("p1", { root: "/p1" });
+		s.scopes.open("p1", { root: "/p1", fs: new FakeProjectFs("/p1") });
 		const stop = vi.fn(async () => {});
 		s.sessions.define("t.broken", async () => ({ info: {}, stop }));
 		const id = await s.startSession({

@@ -5,10 +5,24 @@ import {
 	ERROR_CODES,
 	StudioFailure,
 } from "@ak-studio/contract";
+import {
+	createCore,
+	FakeClock,
+	FakeProcessLauncher,
+	FakeProjectFs,
+	FakeWatcher,
+	InMemoryJobRecordStore,
+} from "@ak-studio/runtime";
 import { describe, expect, it, vi } from "vitest";
+import { desktopFixtureHandlers } from "./desktopFixtures";
+import { FIXTURE_FILES } from "./fixtures";
 import {
 	createMockBackend,
 	createMockTransport,
+	createMockWindow,
+	defaultMockHandlers,
+	defaultMockStreams,
+	MOCK_PROJECT_ROOT,
 	MOCK_VERSION,
 } from "./mockTransport";
 
@@ -194,6 +208,57 @@ describe("mockTransport", () => {
 				)
 			).code,
 		).toBe(ERROR_CODES.sessionUnknownKind);
+	});
+
+	it("builds on createCore: its fixtures fill exactly the handlers createCore leaves to a host, as the desktop's services do", () => {
+		const left = createCore({
+			app: { version: MOCK_VERSION, platform: "browser" },
+			clock: new FakeClock(),
+			log: vi.fn(),
+			records: new InMemoryJobRecordStore(),
+			launcher: new FakeProcessLauncher(),
+			projectFs: (root) => new FakeProjectFs(root),
+			watcher: new FakeWatcher(),
+		}).registry.missingHandlers();
+		const mockWindow = createMockWindow();
+		const fixtures = [
+			...Object.keys(
+				defaultMockHandlers("system", DEFAULT_SHELL_LAYOUT, mockWindow),
+			),
+			...Object.keys(defaultMockStreams(mockWindow)),
+			...Object.keys(desktopFixtureHandlers),
+		].sort();
+		expect(fixtures).toEqual(left);
+		expect(createMockBackend().registry.missingHandlers()).toEqual([]);
+	});
+
+	it("gives the features the ports' fakes: a launcher, one FakeProjectFs per root (the fixture at MOCK_PROJECT_ROOT) and a watcher", async () => {
+		const backend = createMockBackend();
+		expect(backend.launcher).toBeInstanceOf(FakeProcessLauncher);
+		expect(backend.watcher).toBeInstanceOf(FakeWatcher);
+		const fixture = backend.projectFs(MOCK_PROJECT_ROOT);
+		expect(fixture).toBeInstanceOf(FakeProjectFs);
+		expect(backend.projectFs(MOCK_PROJECT_ROOT)).toBe(fixture);
+		expect(fixture.snapshot()).toEqual(
+			new FakeProjectFs(MOCK_PROJECT_ROOT, FIXTURE_FILES).snapshot(),
+		);
+		const other = backend.projectFs("/projects/other");
+		expect(other).not.toBe(fixture);
+		await expect(other.list(".")).resolves.toEqual([]);
+		const scope = backend.scopes.open("support-triage", {
+			root: MOCK_PROJECT_ROOT,
+			fs: fixture,
+		});
+		expect(scope.fs).toBe(fixture);
+	});
+
+	it("serves an override in place of a service's own handler", async () => {
+		const transport = createMockTransport({
+			handlers: { "jobs.list": () => ({ jobs: [] }) },
+		});
+		await expect(transport.request("jobs.list", {})).resolves.toEqual({
+			jobs: [],
+		});
 	});
 
 	it("delivers what the services emit on events, parsed, until unsubscribed", () => {

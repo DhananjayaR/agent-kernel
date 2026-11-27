@@ -1,8 +1,9 @@
 // The job and session operations served end to end: one ServiceRegistry with EventBus, StreamHub, JobService
-// and SessionService registered, as the desktop (Task 6) and the mock transport (Task 7) wire them. Its
-// contract is the app's job and session operations and streams plus a test job kind and session kind (the app's
-// kind maps are empty in P1b). Every operation has a handler, the registry starts, and a job and a session run
-// through the registry with their `job.updated` and `session.updated` events parsed on the `events` stream.
+// and SessionService registered, as createCore wires them for the desktop and the mock transport. Its contract is
+// the app's job and session operations and streams plus a test job kind and session kind of its own (so the test
+// does not depend on which kinds the app declares). Every operation has a handler, the registry starts, and a job
+// and a session run through the registry with their `job.updated` and `session.updated` events parsed on the
+// `events` stream.
 import {
 	defineSessionKind,
 	ERROR_CODES,

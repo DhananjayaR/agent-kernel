@@ -1,0 +1,208 @@
+// createCore's tests: the one factory the desktop and the mock both build their services with (P2-plan ruling 7).
+// It builds each core service once over one masker, registers them and every feature service on the registry it
+// constructs, leaves only the host's own operations (`app.*`, `window.*`, desktop-only services) for the caller,
+// and drops crash records whose kind this app no longer runs before `jobs.interrupted` can list them.
+import {
+	contract,
+	eventsStream,
+	job,
+	jobKinds,
+	jobsInterrupted,
+	jobsList,
+	operations,
+} from "@ak-studio/contract";
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { type CoreOptions, createCore } from "./core";
+import { EventBus } from "./events";
+import { registerFeatureServices } from "./features";
+import { JobService } from "./jobs";
+import {
+	FakeClock,
+	FakeProcessLauncher,
+	FakeProjectFs,
+	FakeWatcher,
+	InMemoryJobRecordStore,
+} from "./ports/fakes";
+import type { JobRecord } from "./ports/jobRecordStore";
+import { ProjectScopes } from "./scope";
+import { SessionService } from "./sessions";
+import { StreamHub } from "./streams";
+
+function options(overrides: Partial<CoreOptions> = {}): CoreOptions {
+	return {
+		app: { version: "1.2.3", platform: "linux" },
+		clock: new FakeClock(1000),
+		log: vi.fn(),
+		records: new InMemoryJobRecordStore(),
+		launcher: new FakeProcessLauncher(),
+		projectFs: (root) => new FakeProjectFs(root),
+		watcher: new FakeWatcher(),
+		...overrides,
+	};
+}
+
+const record = (jobId: string, kind: string): JobRecord => ({
+	jobId,
+	kind,
+	title: "A job",
+	startedAt: 1,
+	commandIds: [],
+});
+
+/** The feature services built again over fresh job and session services, with the names they register. */
+function featuresAgain(core: ReturnType<typeof createCore>) {
+	const { events, streams, scopes, masker } = core;
+	const deps = {
+		...core.deps,
+		jobs: new JobService({
+			events,
+			streams,
+			scopes,
+			masker,
+			records: new InMemoryJobRecordStore(),
+		}),
+		sessions: new SessionService({ events, streams, scopes, masker }),
+	};
+	const names: string[] = [];
+	const recorder = {
+		handle(name: string) {
+			names.push(name);
+			return recorder;
+		},
+	};
+	return { services: registerFeatureServices(recorder, deps), names };
+}
+
+describe("createCore", () => {
+	it("builds each core service once, over the registry's masker, and registers every one", () => {
+		const core = createCore(options());
+		expect(core.masker).toBe(core.registry.masker);
+		expect(core.events).toBeInstanceOf(EventBus);
+		expect(core.streams).toBeInstanceOf(StreamHub);
+		expect(core.scopes).toBeInstanceOf(ProjectScopes);
+		expect(core.jobs).toBeInstanceOf(JobService);
+		expect(core.sessions).toBeInstanceOf(SessionService);
+		// Every feature service is built, once.
+		expect(core.features.map((service) => service.constructor)).toEqual(
+			featuresAgain(core).services.map((service) => service.constructor),
+		);
+		expect(core.features.length).toBeGreaterThan(0);
+		// The registry is not started: the host adds its own handlers first.
+		expect(core.registry.started).toBe(false);
+	});
+
+	it("serves every core and feature operation, leaving the host's own (app.*, window.*, desktop-only) for the caller", () => {
+		const core = createCore(options());
+		const left = core.registry.missingHandlers();
+		const all = [...Object.keys(operations), ...Object.keys(contract.streams)];
+		const served = [
+			"events",
+			"stream.read",
+			"job.cancel",
+			"job.respond",
+			"jobs.dismissInterrupted",
+			"jobs.interrupted",
+			"jobs.list",
+			"session.start",
+			"session.stop",
+			"sessions.list",
+			...featuresAgain(core).names,
+		];
+		for (const name of served) expect(left, name).not.toContain(name);
+		expect([...left, ...served].sort()).toEqual([...all].sort());
+		for (const name of all.filter((n) => /^(app|window)\./.test(n)))
+			expect(left).toContain(name);
+	});
+
+	it("serves a test-local contract: handlers for names it does not declare are skipped", () => {
+		const core = createCore(
+			options({
+				contract: {
+					operations: {
+						"jobs.list": jobsList,
+						"jobs.interrupted": jobsInterrupted,
+					},
+					streams: { events: eventsStream },
+				},
+			}),
+		);
+		expect(core.registry.missingHandlers()).toEqual([]);
+		expect(() => core.registry.start()).not.toThrow();
+	});
+
+	it("does not call the ports while building: a host may pass ones that fail on use", () => {
+		const projectFs = vi.fn(() => {
+			throw new Error("not available");
+		});
+		const launcher = new FakeProcessLauncher();
+		const launch = vi.spyOn(launcher, "launch");
+		const core = createCore(options({ projectFs, launcher }));
+		expect(core.deps.projectFs).toBe(projectFs);
+		expect(projectFs).not.toHaveBeenCalled();
+		expect(launch).not.toHaveBeenCalled();
+	});
+
+	it("drops, at start-up, the crash records of kinds it does not run, logged, before jobs.interrupted lists any", async () => {
+		const records = new InMemoryJobRecordStore();
+		const known = Object.keys(jobKinds)[0];
+		if (!known) throw new Error("the contract declares no job kind");
+		await records.started(record("job-old-1", known));
+		await records.started(record("job-old-2", "gone.renamedJob"));
+		const log = vi.fn();
+		const core = createCore(
+			options({
+				records,
+				log,
+				contract: {
+					operations: { "jobs.interrupted": jobsInterrupted },
+					streams: {},
+				},
+			}),
+		);
+		core.registry.start();
+		// Asked at once: the answer waits for the drop.
+		await expect(
+			core.registry.request("jobs.interrupted", {}),
+		).resolves.toEqual({
+			ok: true,
+			value: { records: [record("job-old-1", known)] },
+		});
+		expect([...records.data.keys()]).toEqual(["job-old-1"]);
+		expect(log).toHaveBeenCalledWith(
+			expect.stringContaining("job-old-2 (gone.renamedJob)"),
+		);
+	});
+
+	it("keeps the records of kinds passed in jobKinds (the desktop's e2e test kind)", async () => {
+		const records = new InMemoryJobRecordStore();
+		await records.started(record("job-old-1", "test.kind"));
+		const core = createCore(
+			options({
+				records,
+				jobKinds: {
+					...jobKinds,
+					"test.kind": job({
+						name: "test.kind",
+						input: z.strictObject({}),
+						result: z.object({}),
+						title: "Test kind",
+						cancellable: true,
+						survivesQuit: false,
+					}),
+				},
+				contract: {
+					operations: { "jobs.interrupted": jobsInterrupted },
+					streams: {},
+				},
+			}),
+		);
+		core.registry.start();
+		await expect(
+			core.registry.request("jobs.interrupted", {}),
+		).resolves.toMatchObject({
+			ok: true,
+			value: { records: [{ jobId: "job-old-1" }] },
+		});
+	});
+});

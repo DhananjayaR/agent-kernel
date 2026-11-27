@@ -12,7 +12,12 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { EventBus } from "../events";
 import { JobService } from "../jobs";
-import { FakeClock, InMemoryJobRecordStore } from "../ports/fakes";
+import {
+	FakeClock,
+	FakeProjectFs,
+	FakeWatcher,
+	InMemoryJobRecordStore,
+} from "../ports/fakes";
 import { ServiceRegistry } from "../registry";
 import { ProjectScopes } from "../scope";
 import { SecretMasker } from "../secrets";
@@ -47,6 +52,8 @@ function serve() {
 	new AboutService({
 		app: { version: "1.2.3", platform: "linux" },
 		clock,
+		projectFs: (root) => new FakeProjectFs(root),
+		watcher: new FakeWatcher(),
 		jobs,
 		sessions,
 		streams,

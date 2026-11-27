@@ -233,16 +233,16 @@ function addFeatureService(text, className) {
 	return text.replace(m[0], () => `${m[1]}\n${list}\n${m[3]}`);
 }
 
-/** Adds `registry.register(new X(featureDeps))` after the desktop's runtime services and earlier desktop ones. */
+/** Adds `registry.register(new X(core.deps))` after the desktop's WindowService and earlier desktop-only ones. */
 function addDesktopService(text, className) {
 	const anchor = find(
 		text,
-		/\tregisterFeatureServices\(registry, featureDeps\);\n(?:\tregistry\.register\(new \w+\(featureDeps\)\);\n)*/,
+		/\tregistry\.register\(window\);\n(?:\tregistry\.register\(new \w+\(core\.deps\)\);\n)*/,
 		REGISTER_SERVICES,
-		"the `registerFeatureServices(registry, featureDeps);` line",
+		"the `registry.register(window);` line",
 	);
 	const at = anchor.index + anchor[0].length;
-	return `${text.slice(0, at)}\tregistry.register(new ${className}(featureDeps));\n${text.slice(at)}`;
+	return `${text.slice(0, at)}\tregistry.register(new ${className}(core.deps));\n${text.slice(at)}`;
 }
 
 /** Refuses a feature whose contract or runtime module name is taken by something that is not the feature's. */
@@ -283,7 +283,7 @@ export function planOperation(plan, featureName, operationName, options) {
 		);
 	if (options.desktop && shape === "job")
 		throw new GeneratorError(
-			"a job is never desktop-only: its runner lives in the feature's runtime service, which reaches Node through the ports in its constructor's deps (commandRunner, projectFs, watcher). Drop --desktop.",
+			"a job is never desktop-only: its runner lives in the feature's runtime service, which reaches Node through the ports in its constructor's deps (projectFs, watcher). Drop --desktop.",
 		);
 	if (shape === "query" && !plan.exists(`${featureDir}/api/keys.ts`))
 		throw new GeneratorError(

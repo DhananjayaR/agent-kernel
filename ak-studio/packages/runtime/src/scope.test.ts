@@ -1,14 +1,18 @@
-// ProjectScopes tests: open, get, require (project.notOpen once closed), and a scope's disposal: disposers run
+// ProjectScopes tests: open (with the project's own ProjectFs), get, require (project.notOpen once closed), and a scope's disposal: disposers run
 // in reverse order, once, even when one fails.
 import { ERROR_CODES, StudioFailure } from "@ak-studio/contract";
 import { describe, expect, it, vi } from "vitest";
+import { FakeProjectFs } from "./ports/fakes";
 import { ProjectScopes } from "./scope";
 import { SecretMasker } from "./secrets";
 
 describe("ProjectScopes", () => {
 	it("opens a scope with its project id and root, and finds it again", () => {
 		const scopes = new ProjectScopes();
-		const scope = scopes.open("p1", { root: "/work/p1" });
+		const scope = scopes.open("p1", {
+			root: "/work/p1",
+			fs: new FakeProjectFs("/work/p1"),
+		});
 		expect(scope.projectId).toBe("p1");
 		expect(scope.root).toBe("/work/p1");
 		expect(scopes.get("p1")).toBe(scope);
@@ -16,12 +20,40 @@ describe("ProjectScopes", () => {
 		expect(scopes.get("p2")).toBeUndefined();
 	});
 
+	it("gives a scope the ProjectFs it was opened with, and starts it writable", () => {
+		const scopes = new ProjectScopes();
+		const fs = new FakeProjectFs("/work/p1");
+		const scope = scopes.open("p1", { root: "/work/p1", fs });
+		expect(scope.fs).toBe(fs);
+		expect(scope.readOnly).toBe(false);
+	});
+
+	it("never lets two open projects share one ProjectFs", async () => {
+		const scopes = new ProjectScopes();
+		const fs = new FakeProjectFs("/work/p1");
+		const a = scopes.open("a", { root: "/work/p1", fs });
+		expect(() => scopes.open("b", { root: "/work/p1", fs })).toThrow(
+			/already belongs to project a/,
+		);
+		const b = scopes.open("b", {
+			root: "/work/p2",
+			fs: new FakeProjectFs("/work/p2"),
+		});
+		expect(b.fs).not.toBe(a.fs);
+		// Once its project is closed, the ProjectFs is free again.
+		await scopes.close("a");
+		expect(scopes.open("c", { root: "/work/p1", fs }).fs).toBe(fs);
+	});
+
 	it("refuses to open a project that is already open", () => {
 		const scopes = new ProjectScopes();
-		scopes.open("p1", { root: "/work/p1" });
-		expect(() => scopes.open("p1", { root: "/work/p1" })).toThrow(
-			/already open/,
-		);
+		scopes.open("p1", { root: "/work/p1", fs: new FakeProjectFs("/work/p1") });
+		expect(() =>
+			scopes.open("p1", {
+				root: "/work/p1",
+				fs: new FakeProjectFs("/work/p1"),
+			}),
+		).toThrow(/already open/);
 	});
 
 	it("require throws project.notOpen for a project never opened, and after close", async () => {
@@ -39,7 +71,7 @@ describe("ProjectScopes", () => {
 			throw new Error("expected project.notOpen");
 		};
 		notOpen(() => scopes.require("p1"));
-		scopes.open("p1", { root: "/work/p1" });
+		scopes.open("p1", { root: "/work/p1", fs: new FakeProjectFs("/work/p1") });
 		await scopes.close("p1");
 		notOpen(() => scopes.require("p1"));
 		expect(scopes.get("p1")).toBeUndefined();
@@ -47,7 +79,10 @@ describe("ProjectScopes", () => {
 
 	it("runs disposers in reverse order, and only once", async () => {
 		const scopes = new ProjectScopes();
-		const scope = scopes.open("p1", { root: "/work/p1" });
+		const scope = scopes.open("p1", {
+			root: "/work/p1",
+			fs: new FakeProjectFs("/work/p1"),
+		});
 		const order: string[] = [];
 		scope.onDispose(() => {
 			order.push("first");
@@ -66,7 +101,10 @@ describe("ProjectScopes", () => {
 	});
 
 	it("waits for each disposer before the next", async () => {
-		const scope = new ProjectScopes().open("p1", { root: "/r" });
+		const scope = new ProjectScopes().open("p1", {
+			root: "/r",
+			fs: new FakeProjectFs("/r"),
+		});
 		const order: string[] = [];
 		let release: () => void = () => {};
 		scope.onDispose(() => {
@@ -91,7 +129,10 @@ describe("ProjectScopes", () => {
 
 	it("keeps disposing when a disposer fails, and logs the failure", async () => {
 		const log = vi.fn();
-		const scope = new ProjectScopes({ log }).open("p1", { root: "/r" });
+		const scope = new ProjectScopes({ log }).open("p1", {
+			root: "/r",
+			fs: new FakeProjectFs("/r"),
+		});
 		const ran = vi.fn();
 		scope.onDispose(ran);
 		scope.onDispose(() => {
@@ -106,7 +147,10 @@ describe("ProjectScopes", () => {
 		const log = vi.fn();
 		const masker = new SecretMasker();
 		masker.add("hunter22");
-		const scope = new ProjectScopes({ log, masker }).open("p1", { root: "/r" });
+		const scope = new ProjectScopes({ log, masker }).open("p1", {
+			root: "/r",
+			fs: new FakeProjectFs("/r"),
+		});
 		scope.onDispose(() => {
 			throw new Error("could not stop hunter22");
 		});
@@ -117,7 +161,10 @@ describe("ProjectScopes", () => {
 	});
 
 	it("unregisters a disposer with the function onDispose returns", async () => {
-		const scope = new ProjectScopes().open("p1", { root: "/r" });
+		const scope = new ProjectScopes().open("p1", {
+			root: "/r",
+			fs: new FakeProjectFs("/r"),
+		});
 		const gone = vi.fn();
 		const off = scope.onDispose(gone);
 		off();
@@ -126,7 +173,10 @@ describe("ProjectScopes", () => {
 	});
 
 	it("runs a disposer added after disposal at once", async () => {
-		const scope = new ProjectScopes().open("p1", { root: "/r" });
+		const scope = new ProjectScopes().open("p1", {
+			root: "/r",
+			fs: new FakeProjectFs("/r"),
+		});
 		await scope.dispose();
 		const late = vi.fn();
 		scope.onDispose(late);
@@ -136,8 +186,8 @@ describe("ProjectScopes", () => {
 
 	it("close disposes one scope; closing an unknown project does nothing", async () => {
 		const scopes = new ProjectScopes();
-		const a = scopes.open("a", { root: "/a" });
-		const b = scopes.open("b", { root: "/b" });
+		const a = scopes.open("a", { root: "/a", fs: new FakeProjectFs("/a") });
+		const b = scopes.open("b", { root: "/b", fs: new FakeProjectFs("/b") });
 		await scopes.close("a");
 		await scopes.close("nope");
 		expect(a.disposed).toBe(true);
@@ -149,13 +199,17 @@ describe("ProjectScopes", () => {
 		const scopes = new ProjectScopes();
 		const order: string[] = [];
 		for (const id of ["a", "b", "c"]) {
-			scopes.open(id, { root: `/${id}` }).onDispose(() => {
-				order.push(id);
-			});
+			scopes
+				.open(id, { root: `/${id}`, fs: new FakeProjectFs(`/${id}`) })
+				.onDispose(() => {
+					order.push(id);
+				});
 		}
 		await scopes.closeAll();
 		expect(order).toEqual(["c", "b", "a"]);
 		expect(scopes.get("a")).toBeUndefined();
-		expect(scopes.open("a", { root: "/a" }).disposed).toBe(false);
+		expect(
+			scopes.open("a", { root: "/a", fs: new FakeProjectFs("/a") }).disposed,
+		).toBe(false);
 	});
 });

@@ -1,13 +1,16 @@
 // ProjectScopes: one scope per open project. Anything that belongs to a project (a job, a session, a watcher)
 // registers a disposer on the project's scope, so closing the project stops all of it. `require` is how a
-// handler refuses an operation for a project that is not open (`project.notOpen`). ProjectService opens and
-// closes scopes from P2; in P1b only tests do (ruling 10).
+// handler refuses an operation for a project that is not open (`project.notOpen`). Each scope holds the project's
+// own ProjectFs (P2-plan ruling 6; handlers read `scopes.require(projectId).fs`), never shared with another open
+// project, and its `readOnly` flag (false until P2 Task 9 sets it for a project below the version floor).
+// ProjectService opens and closes scopes from P2 Task 8; until then only tests do.
 import {
 	ERROR_CODES,
 	type ProjectId,
 	StudioFailure,
 } from "@ak-studio/contract";
 import { defaultLog, type Log, maskedLog } from "./host";
+import type { ProjectFs } from "./ports/projectFs";
 import { SecretMasker } from "./secrets";
 import { strings } from "./strings";
 
@@ -17,11 +20,17 @@ export type Disposer = () => void | Promise<void>;
 export interface ProjectScopeOptions {
 	/** The project's folder. */
 	root: string;
+	/** The project's own ProjectFs, rooted at `root` (built by the host's factory). */
+	fs: ProjectFs;
 }
 
 export class ProjectScope {
 	readonly projectId: ProjectId;
 	readonly root: string;
+	/** The only way a service touches this project's files. */
+	readonly fs: ProjectFs;
+	/** True when the project is open read-only (below the version floor; set from P2 Task 9). */
+	readOnly = false;
 	readonly #log: Log;
 	readonly #disposers = new Set<Disposer>();
 	#disposing: Promise<void> | undefined;
@@ -29,6 +38,7 @@ export class ProjectScope {
 	constructor(projectId: ProjectId, options: ProjectScopeOptions, log: Log) {
 		this.projectId = projectId;
 		this.root = options.root;
+		this.fs = options.fs;
 		this.#log = log;
 	}
 
@@ -92,10 +102,20 @@ export class ProjectScopes {
 		);
 	}
 
-	/** Opens the project's scope. Throws (a bug in the caller) if the project is already open. */
+	/**
+	 * Opens the project's scope. Throws (a bug in the caller) if the project is already open, or if its ProjectFs
+	 * belongs to another open project.
+	 */
 	open(projectId: ProjectId, options: ProjectScopeOptions): ProjectScope {
 		if (this.#scopes.has(projectId)) {
 			throw new Error(`project ${projectId} is already open`);
+		}
+		for (const scope of this.#scopes.values()) {
+			if (scope.fs === options.fs) {
+				throw new Error(
+					`the ProjectFs for ${projectId} already belongs to project ${scope.projectId}`,
+				);
+			}
 		}
 		const scope = new ProjectScope(projectId, options, this.#log);
 		this.#scopes.set(projectId, scope);

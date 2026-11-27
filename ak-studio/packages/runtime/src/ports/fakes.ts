@@ -3,19 +3,21 @@
 // and stale writes) so a service tested against them behaves the same against the desktop's Node versions.
 import type { JobId, JobState, Revision } from "@ak-studio/contract";
 import type { Clock } from "./clock";
-import type {
-	CommandOutputChannel,
-	CommandRequest,
-	CommandResult,
-	CommandRunner,
-} from "./commandRunner";
 import type { JobRecord, JobRecordStore } from "./jobRecordStore";
+import type {
+	LaunchOutputChannel,
+	LaunchRequest,
+	LaunchResult,
+	ProcessLauncher,
+} from "./processLauncher";
 import {
 	FileChangedOnDiskFailure,
 	type FileSnapshot,
+	type FsEntry,
 	fileNotFound,
 	outsideProject,
 	type ProjectFs,
+	UnreadablePathError,
 } from "./projectFs";
 import type { Watcher } from "./watcher";
 
@@ -62,26 +64,32 @@ function normalize(parts: string[]): string[] | undefined {
 	return out;
 }
 
+/** `path`'s parts relative to `root` (none for the root itself), or undefined when it resolves outside it. */
+function partsInRoot(root: string, path: string): string[] | undefined {
+	const rootParts = normalize(root.split(SEPARATORS)) ?? [];
+	if (!isAbsolute(path)) return normalize(path.split(SEPARATORS));
+	const absolute = normalize(path.split(SEPARATORS));
+	if (!absolute || absolute.length < rootParts.length) return undefined;
+	if (rootParts.some((part, i) => absolute[i] !== part)) return undefined;
+	return absolute.slice(rootParts.length);
+}
+
 /** `path` as a normalised path relative to `root`, or undefined when it resolves outside it (or to it). */
 export function resolveInRoot(root: string, path: string): string | undefined {
-	const rootParts = normalize(root.split(SEPARATORS)) ?? [];
-	let parts: string[] | undefined;
-	if (isAbsolute(path)) {
-		const absolute = normalize(path.split(SEPARATORS));
-		if (!absolute || absolute.length <= rootParts.length) return undefined;
-		if (rootParts.some((part, i) => absolute[i] !== part)) return undefined;
-		parts = absolute.slice(rootParts.length);
-	} else {
-		parts = normalize(path.split(SEPARATORS));
-	}
+	const parts = partsInRoot(root, path);
 	if (!parts || parts.length === 0) return undefined;
 	return parts.join("/");
 }
 
-/** A project folder in memory: files by path relative to `root`. */
+/**
+ * A project folder in memory: files by path relative to `root`. Folders are implied by the files under them (an
+ * empty project lists nothing). `setUnreadable` makes a path, and everything under it, fail to read or list.
+ */
 export class FakeProjectFs implements ProjectFs {
 	readonly root: string;
 	readonly #files = new Map<string, string>();
+	/** Unreadable paths relative to the root; "" is the root itself. */
+	readonly #unreadable = new Set<string>();
 
 	constructor(root: string, files: Readonly<Record<string, string>> = {}) {
 		// A relative root would make every relative path resolve against nothing: a bug in the caller.
@@ -96,6 +104,7 @@ export class FakeProjectFs implements ProjectFs {
 
 	async read(path: string): Promise<FileSnapshot> {
 		const key = this.#resolve(path);
+		this.#checkReadable(key);
 		const content = this.#files.get(key);
 		if (content === undefined) throw fileNotFound(key);
 		return { content, revision: fakeRevision(content) };
@@ -124,6 +133,35 @@ export class FakeProjectFs implements ProjectFs {
 		return { revision: fakeRevision(content) };
 	}
 
+	async list(path: string): Promise<FsEntry[]> {
+		const key = this.#resolveAny(path);
+		this.#checkReadable(key);
+		const prefix = key === "" ? "" : `${key}/`;
+		const entries = new Map<string, FsEntry>();
+		for (const file of this.#files.keys()) {
+			if (!file.startsWith(prefix)) continue;
+			const [name = "", ...rest] = file.slice(prefix.length).split("/");
+			entries.set(name, { name, kind: rest.length > 0 ? "folder" : "file" });
+		}
+		if (entries.size === 0 && key !== "") throw fileNotFound(key);
+		return [...entries.values()].sort((a, b) =>
+			a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+		);
+	}
+
+	async exists(path: string): Promise<boolean> {
+		const key = this.#resolveAny(path);
+		if (key === "" || this.#files.has(key)) return true;
+		for (const file of this.#files.keys())
+			if (file.startsWith(`${key}/`)) return true;
+		return false;
+	}
+
+	/** From now on, reading or listing `path` (or anything under it) fails with UnreadablePathError. */
+	setUnreadable(path: string): void {
+		this.#unreadable.add(this.#resolveAny(path));
+	}
+
 	/** Changes a file as something outside the app would (no revision check). */
 	setFile(path: string, content: string): void {
 		this.#files.set(this.#resolve(path), content);
@@ -144,48 +182,76 @@ export class FakeProjectFs implements ProjectFs {
 		if (key === undefined) throw outsideProject(path);
 		return key;
 	}
+
+	/** Like #resolve, but the root itself is allowed (as ""). */
+	#resolveAny(path: string): string {
+		const parts = partsInRoot(this.root, path);
+		if (parts === undefined) throw outsideProject(path);
+		return parts.join("/");
+	}
+
+	#checkReadable(key: string): void {
+		for (const path of this.#unreadable) {
+			if (path === "" || key === path || key.startsWith(`${path}/`)) {
+				throw new UnreadablePathError(key);
+			}
+		}
+	}
 }
 
-// ---- CommandRunner ----
+// ---- ProcessLauncher ----
 
-/** What a fake run does: the output it writes, then how it exits. */
-export interface FakeCommandScript {
-	output?: ReadonlyArray<readonly [CommandOutputChannel, string]>;
+/** What a fake launch does: the output it writes, then how it ends. */
+export interface FakeLaunchScript {
+	/** The executable is missing: nothing is written and the launch answers `notFound`. */
+	notFound?: boolean;
+	output?: ReadonlyArray<readonly [LaunchOutputChannel, string]>;
 	exitCode?: number | null;
-	durationMs?: number;
+	/** After its output the process runs until the signal aborts (a server, a watch). */
+	hang?: boolean;
 }
 
-/** Runs nothing: answers what `script` says for each request (it may wait, to hold a run open). */
-export class FakeCommandRunner implements CommandRunner {
-	readonly calls: CommandRequest[] = [];
+/**
+ * Starts nothing: answers what `script` says for each request (the script may wait, to hold a launch open). It
+ * honours the signal as a real process does: aborted before or while it runs, the launch answers a null exit
+ * code. Every request is kept in `calls`; durations are 0.
+ */
+export class FakeProcessLauncher implements ProcessLauncher {
+	readonly calls: LaunchRequest[] = [];
 	readonly #script: (
-		request: CommandRequest,
-	) => FakeCommandScript | Promise<FakeCommandScript>;
-	#count = 0;
+		request: LaunchRequest,
+	) => FakeLaunchScript | Promise<FakeLaunchScript>;
 
 	constructor(
 		script: (
-			request: CommandRequest,
-		) => FakeCommandScript | Promise<FakeCommandScript> = () => ({}),
+			request: LaunchRequest,
+		) => FakeLaunchScript | Promise<FakeLaunchScript> = () => ({}),
 	) {
 		this.#script = script;
 	}
 
-	async run(request: CommandRequest): Promise<CommandResult> {
-		this.#count += 1;
-		const commandId = `cmd-${this.#count}`;
+	async launch(request: LaunchRequest): Promise<LaunchResult> {
 		this.calls.push(request);
-		const script = request.signal.aborted ? {} : await this.#script(request);
-		if (request.signal.aborted) {
-			return { commandId, exitCode: null, durationMs: script.durationMs ?? 0 };
+		const { signal } = request;
+		if (signal.aborted) return { exitCode: null, durationMs: 0 };
+		const script = await this.#script(request);
+		if (signal.aborted) return { exitCode: null, durationMs: 0 };
+		if (script.notFound) {
+			return { exitCode: null, durationMs: 0, notFound: true };
 		}
 		for (const [channel, text] of script.output ?? []) {
 			request.onOutput?.(channel, text);
 		}
+		if (script.hang) {
+			await new Promise<void>((resolve) => {
+				if (signal.aborted) resolve();
+				else signal.addEventListener("abort", () => resolve(), { once: true });
+			});
+		}
+		if (signal.aborted) return { exitCode: null, durationMs: 0 };
 		return {
-			commandId,
 			exitCode: script.exitCode === undefined ? 0 : script.exitCode,
-			durationMs: script.durationMs ?? 0,
+			durationMs: 0,
 		};
 	}
 }

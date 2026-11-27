@@ -31,7 +31,7 @@ import {
 	type JobRunner,
 	JobService,
 } from "./jobs";
-import { InMemoryJobRecordStore } from "./ports/fakes";
+import { FakeProjectFs, InMemoryJobRecordStore } from "./ports/fakes";
 import type { JobRecordStore } from "./ports/jobRecordStore";
 import { ServiceRegistry } from "./registry";
 import { ProjectScopes } from "./scope";
@@ -984,8 +984,8 @@ describe("JobService: queueing", () => {
 		const applyRuns = parked();
 		s.jobs.define("t.demo", demoRuns.runner);
 		s.jobs.define("t.apply", applyRuns.runner);
-		s.scopes.open("p1", { root: "/p1" });
-		s.scopes.open("p2", { root: "/p2" });
+		s.scopes.open("p1", { root: "/p1", fs: new FakeProjectFs("/p1") });
+		s.scopes.open("p2", { root: "/p2", fs: new FakeProjectFs("/p2") });
 		serve(s);
 		const a = await start(s, "t.demo", { projectId: "p1", n: 1 });
 		const b = await start(s, "t.demo", { projectId: "p1", n: 2 });
@@ -1038,8 +1038,8 @@ describe("JobService: project scopes and quitting", () => {
 		const applyRuns = parked();
 		s.jobs.define("t.demo", demoRuns.runner);
 		s.jobs.define("t.apply", applyRuns.runner);
-		s.scopes.open("p1", { root: "/p1" });
-		s.scopes.open("p2", { root: "/p2" });
+		s.scopes.open("p1", { root: "/p1", fs: new FakeProjectFs("/p1") });
+		s.scopes.open("p2", { root: "/p2", fs: new FakeProjectFs("/p2") });
 		serve(s);
 		const running = await start(s, "t.demo", { projectId: "p1" });
 		const queued = await start(s, "t.demo", { projectId: "p1" });
@@ -1413,7 +1413,7 @@ describe("JobService: nothing after the runner can wedge a job", () => {
 		const s = setup();
 		const { runner, calls } = parked();
 		s.jobs.define("t.demo", runner);
-		s.scopes.open("p1", { root: "/p1" });
+		s.scopes.open("p1", { root: "/p1", fs: new FakeProjectFs("/p1") });
 		serve(s);
 		const first = await start(s, "t.demo", { projectId: "p1" });
 		const second = await start(s, "t.demo", { projectId: "p1" });

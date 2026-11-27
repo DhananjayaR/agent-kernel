@@ -1,23 +1,30 @@
-// Every service the app serves, registered against one ServiceRegistry. index.ts builds the app's registry with
-// this, and the contract test (registerServices.test.ts) uses the same function, so a service dropped here
-// fails the test and not only the app's start-up. No Electron import: index.ts passes Electron's values in.
-// Feature services join here: the runtime's through registerFeatureServices (packages/runtime/src/features.ts),
-// a desktop-only one (it needs Node) on its own line, added by `pnpm new:operation --desktop`.
+// Every service the app serves, on one ServiceRegistry. The core services and the runtime's feature services come
+// from createCore (packages/runtime/src/core.ts), the same factory the browser's mock builds on, so the two cannot
+// drift (P2-plan ruling 7); this adds only the desktop's own parts: the crash-record store on disk, AppService,
+// WindowService and (with `pnpm new:operation --desktop`) desktop-only feature services, each on its own line.
+// index.ts serves the registry this returns, and the contract test (registerServices.test.ts) uses the same
+// function, so a service dropped here fails the test and not only the app's start-up. No Electron import: index.ts
+// passes Electron's values in.
 
-import type { JobKindMap, JobKinds } from "@ak-studio/contract";
+import type { JobKindMap } from "@ak-studio/contract";
 import {
-	EventBus,
-	JobService,
+	createCore,
+	type EventBus,
+	type JobService,
 	type Log,
-	ProjectScopes,
-	registerFeatureServices,
+	type ProjectScopes,
 	type SecretMasker,
 	type ServiceRegistry,
-	SessionService,
-	StreamHub,
+	type SessionService,
+	type StreamHub,
 	systemClock,
 } from "@ak-studio/runtime";
 import { NodeJobRecordStore } from "../infra/NodeJobRecordStore";
+import {
+	unavailableLauncher,
+	unavailableProjectFs,
+	unavailableWatcher,
+} from "../infra/unavailablePorts";
 import { AppService, type AppServiceOptions } from "./AppService";
 import { type ControlledWindow, WindowService } from "./WindowService";
 
@@ -28,7 +35,7 @@ export interface ServiceDeps {
 	window: () => ControlledWindow | null;
 	/** The crash records' folder: `<userData>/jobs` (JOB_RECORDS_FOLDER). */
 	jobRecordsDir: string;
-	/** The main process's log, the one the registry was given; the services' lines reach it masked. */
+	/** The main process's log: the registry's and every service's; their lines reach it masked. */
 	log: Log;
 	/**
 	 * The job kinds JobService runs; the contract's by default. Only the e2e test hooks pass more (testJobs.ts: the
@@ -37,8 +44,12 @@ export interface ServiceDeps {
 	jobKinds?: JobKindMap;
 }
 
-/** The registered services, for index.ts to read start-up state from (the stored theme) and to quit with. */
+/**
+ * The registry (index.ts starts it and serves it over IPC) and the registered services, for index.ts to read
+ * start-up state from (the stored theme) and to quit with.
+ */
 export interface Services {
+	registry: ServiceRegistry;
 	app: AppService;
 	window: WindowService;
 	masker: SecretMasker;
@@ -49,55 +60,43 @@ export interface Services {
 	sessions: SessionService;
 }
 
-/** Registers every service on `registry` and returns them. Call before `registry.start()`. */
-export function registerServices(
-	registry: ServiceRegistry,
-	deps: ServiceDeps,
-): Services {
-	// One masker, the registry's: errors, stream output, job and session errors and every log line share it, so a
-	// secret added once is hidden everywhere.
-	const masker = registry.masker;
-	// The services that mask their own lines get the plain log; the hub and the record store get it masked.
-	const log = deps.log;
-	const maskedLog: Log = (message) => log(masker.mask(message));
-	const app = new AppService(deps.app);
-	registry.register(app);
-	const window = new WindowService(deps.window);
-	registry.register(window);
-	const events = new EventBus({ masker, log });
-	registry.register(events);
-	const streams = new StreamHub({ masker, log: maskedLog });
-	registry.register(streams);
-	const scopes = new ProjectScopes({ masker, log });
-	const jobs = new JobService({
-		events,
-		streams,
-		scopes,
-		records: new NodeJobRecordStore(deps.jobRecordsDir, { log: maskedLog }),
-		masker,
-		log,
-		// Typed as the contract's kinds: the extra test kind is reached only through testJobs.ts.
-		...(deps.jobKinds === undefined
-			? {}
-			: { jobKinds: deps.jobKinds as JobKinds }),
+/** Builds the registry and registers every service on it. The caller starts it (`registry.start()`). */
+export function registerServices(deps: ServiceDeps): Services {
+	const { log } = deps;
+	// The record store logs a corrupt file's name: masked with the registry's masker, which createCore makes, so
+	// it is bound once the core exists (the store logs nothing before a request reaches it).
+	let masker: SecretMasker | undefined;
+	const records = new NodeJobRecordStore(deps.jobRecordsDir, {
+		log: (message) => log(masker ? masker.mask(message) : message),
 	});
-	registry.register(jobs);
-	const sessions = new SessionService({ events, streams, scopes, masker, log });
-	registry.register(sessions);
-	// The features' services: the runtime's (browser-safe, also served by the mock transport), built from these
-	// dependencies (the ports join them in P2), then the desktop-only ones (`pnpm new:operation --desktop` adds
-	// each below the call).
+	const app = new AppService(deps.app);
 	const { version, platform } = app.info();
-	const featureDeps = {
+	const core = createCore({
 		app: { version, platform },
 		clock: systemClock,
-		jobs,
-		sessions,
-		streams,
-		events,
-		scopes,
-		masker,
+		log,
+		records,
+		launcher: unavailableLauncher,
+		projectFs: unavailableProjectFs,
+		watcher: unavailableWatcher,
+		...(deps.jobKinds === undefined ? {} : { jobKinds: deps.jobKinds }),
+	});
+	masker = core.masker;
+	const { registry } = core;
+	registry.register(app);
+	const window = new WindowService(deps.window);
+	// Desktop-only feature services follow WindowService, each built from the runtime's feature dependencies,
+	// `registry.register(new XService(core.deps))` (`pnpm new:operation --desktop` adds the line).
+	registry.register(window);
+	return {
+		registry,
+		app,
+		window,
+		masker: core.masker,
+		events: core.events,
+		streams: core.streams,
+		scopes: core.scopes,
+		jobs: core.jobs,
+		sessions: core.sessions,
 	};
-	registerFeatureServices(registry, featureDeps);
-	return { app, window, masker, events, streams, scopes, jobs, sessions };
 }

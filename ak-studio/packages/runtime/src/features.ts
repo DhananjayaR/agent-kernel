@@ -10,7 +10,6 @@ import { AboutService } from "./about/AboutService";
 import type { EventBus } from "./events";
 import type { JobService } from "./jobs";
 import type { Clock } from "./ports/clock";
-import type { CommandRunner } from "./ports/commandRunner";
 import type { ProjectFs } from "./ports/projectFs";
 import type { Watcher } from "./ports/watcher";
 import type { RequestRegistrar } from "./registry";
@@ -27,16 +26,17 @@ export interface AppIdentity {
 
 /**
  * What a feature service is built with: the app it runs in, the clock (every wait goes through it, so tests run
- * at full speed), the ports (the only way to run a process, touch the project folder or watch it; optional until
- * P2 provides the real ones) and the core services. A job kind's runner is given with
+ * at full speed), the ports (`projectFs` is a factory: one ProjectFs per open project, held by its scope, so a
+ * handler reads `scopes.require(projectId).fs`; `watcher` watches a project folder) and the core services. The
+ * process runner joins in P2 Task 4 (`commandRunner`, a runtime class over the ProcessLauncher port). A job kind's runner is given with
  * `jobs.define(name, runner)` and served with `handle(name, jobs.handler(name))`.
  */
 export interface FeatureDeps {
 	readonly app: AppIdentity;
 	readonly clock: Clock;
-	readonly commandRunner?: CommandRunner;
-	readonly projectFs?: ProjectFs;
-	readonly watcher?: Watcher;
+	/** Builds the ProjectFs for a project folder; ProjectService calls it when it opens a scope. */
+	readonly projectFs: (root: string) => ProjectFs;
+	readonly watcher: Watcher;
 	readonly jobs: JobService;
 	readonly sessions: SessionService;
 	readonly streams: StreamHub;

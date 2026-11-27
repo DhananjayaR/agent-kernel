@@ -83,6 +83,25 @@ describe("ServiceRegistry start-up", () => {
 		);
 	});
 
+	it("replaces a request's handler before start (the mock's overrides), and only one that is registered", async () => {
+		const { registry } = testRegistry();
+		expect(() => registry.replace("t.echo", () => ({ text: "x" }))).toThrow(
+			/has no handler to replace/,
+		);
+		registry
+			.handle("t.echo", (input) => input)
+			.handleStream("t.ticks", () => () => {});
+		registry.replace("t.echo", () => ({ text: "replaced" }));
+		registry.start();
+		await expect(registry.request("t.echo", { text: "a" })).resolves.toEqual({
+			ok: true,
+			value: { text: "replaced" },
+		});
+		expect(() => registry.replace("t.echo", (input) => input)).toThrow(
+			/has started/,
+		);
+	});
+
 	it("defaults to the app's contract", () => {
 		const registry = new ServiceRegistry();
 		expect(registry.missingHandlers()).toEqual(

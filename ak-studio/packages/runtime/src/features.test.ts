@@ -1,13 +1,18 @@
 // The list of runtime feature services: registerFeatureServices creates each one and registers its handlers on
 // the registry it is given, every name a declared operation and none twice. The app's own wiring (desktop and
-// mock) is checked whole by registerServices.test.ts and mockTransport.test.ts, which start a registry over the
-// real contract.
+// mock, both through createCore) is checked whole by core.test.ts, registerServices.test.ts and
+// mockTransport.test.ts, which start a registry over the real contract.
 import { operations } from "@ak-studio/contract";
 import { describe, expect, it, vi } from "vitest";
 import { EventBus } from "./events";
 import { registerFeatureServices } from "./features";
 import { JobService } from "./jobs";
-import { FakeClock, InMemoryJobRecordStore } from "./ports/fakes";
+import {
+	FakeClock,
+	FakeProjectFs,
+	FakeWatcher,
+	InMemoryJobRecordStore,
+} from "./ports/fakes";
 import { ProjectScopes } from "./scope";
 import { SecretMasker } from "./secrets";
 import { SessionService } from "./sessions";
@@ -31,6 +36,8 @@ function deps() {
 	return {
 		app: { version: "1.2.3", platform: "linux" as const },
 		clock: new FakeClock(),
+		projectFs: (root: string) => new FakeProjectFs(root),
+		watcher: new FakeWatcher(),
 		jobs,
 		sessions,
 		streams,

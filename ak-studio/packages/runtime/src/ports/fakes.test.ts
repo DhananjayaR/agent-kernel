@@ -1,17 +1,18 @@
 // Tests of the port fakes, which later tasks and the browser's mock transport build on: FakeProjectFs keeps
-// every path inside the project and refuses a stale write; FakeClock moves only when told; the others record and
-// replay what they are given.
+// every path inside the project, refuses a stale write, lists folders and can be told a path is unreadable;
+// FakeProcessLauncher replays a script and honours its signal; FakeClock moves only when told; the others record
+// and replay what they are given.
 import { ERROR_CODES, Revision, StudioFailure } from "@ak-studio/contract";
 import { describe, expect, it, vi } from "vitest";
 import {
 	FakeClock,
-	FakeCommandRunner,
+	FakeProcessLauncher,
 	FakeProjectFs,
 	FakeWatcher,
 	fakeRevision,
 	InMemoryJobRecordStore,
 } from "./fakes";
-import { FileChangedOnDiskFailure } from "./projectFs";
+import { FileChangedOnDiskFailure, UnreadablePathError } from "./projectFs";
 
 async function failure(promise: Promise<unknown>): Promise<StudioFailure> {
 	try {
@@ -119,52 +120,156 @@ describe("FakeProjectFs", () => {
 		);
 		expect(gone.error.code).toBe(ERROR_CODES.fileNotFound);
 	});
+
+	it('lists a folder\'s files and folders by name, the root by "", "." or its absolute path', async () => {
+		const files = new FakeProjectFs(root, {
+			"pyproject.toml": "[project]\n",
+			"src/app.py": "",
+			"src/lib/util.py": "",
+			"README.md": "",
+		});
+		const top = [
+			{ name: "README.md", kind: "file" },
+			{ name: "pyproject.toml", kind: "file" },
+			{ name: "src", kind: "folder" },
+		];
+		await expect(files.list("")).resolves.toEqual(top);
+		await expect(files.list(".")).resolves.toEqual(top);
+		await expect(files.list(root)).resolves.toEqual(top);
+		await expect(files.list("src")).resolves.toEqual([
+			{ name: "app.py", kind: "file" },
+			{ name: "lib", kind: "folder" },
+		]);
+		await expect(new FakeProjectFs(root).list(".")).resolves.toEqual([]);
+	});
+
+	it("refuses to list a missing folder or a file (file.notFound), or a path outside the root", async () => {
+		const files = fs();
+		expect((await failure(files.list("missing"))).error.code).toBe(
+			ERROR_CODES.fileNotFound,
+		);
+		expect((await failure(files.list("notes/a.md"))).error.code).toBe(
+			ERROR_CODES.fileNotFound,
+		);
+		expect((await failure(files.list("../x"))).error.code).toBe(
+			ERROR_CODES.fileOutsideProject,
+		);
+	});
+
+	it("answers whether a file or a folder exists, the root included", async () => {
+		const files = fs();
+		await expect(files.exists("notes/a.md")).resolves.toBe(true);
+		await expect(files.exists("notes")).resolves.toBe(true);
+		await expect(files.exists(`${root}/notes`)).resolves.toBe(true);
+		await expect(files.exists(".")).resolves.toBe(true);
+		await expect(files.exists("notes/b.md")).resolves.toBe(false);
+		await expect(files.exists("note")).resolves.toBe(false);
+		expect((await failure(files.exists("/etc/passwd"))).error.code).toBe(
+			ERROR_CODES.fileOutsideProject,
+		);
+	});
+
+	it("refuses to read or list a path it was told is unreadable, or anything under it", async () => {
+		const files = new FakeProjectFs(root, {
+			"secret/a.md": "a",
+			"open.md": "o",
+		});
+		files.setUnreadable("secret");
+		await expect(files.list("secret")).rejects.toBeInstanceOf(
+			UnreadablePathError,
+		);
+		await expect(files.read("secret/a.md")).rejects.toMatchObject({
+			path: "secret/a.md",
+		});
+		await expect(files.read("open.md")).resolves.toMatchObject({
+			content: "o",
+		});
+		await expect(files.exists("secret")).resolves.toBe(true);
+		files.setUnreadable(".");
+		await expect(files.list("")).rejects.toBeInstanceOf(UnreadablePathError);
+	});
 });
 
-describe("FakeCommandRunner", () => {
-	it("records each run, replays its scripted output and answers the exit code", async () => {
-		const runner = new FakeCommandRunner(() => ({
+describe("FakeProcessLauncher", () => {
+	const request = (signal = new AbortController().signal) => ({
+		executable: "oak",
+		args: ["--version"],
+		cwd: "/work/p1",
+		signal,
+	});
+
+	it("records each launch, replays its scripted output and answers the exit code", async () => {
+		const launcher = new FakeProcessLauncher(() => ({
 			output: [
 				["stdout", "hello\n"],
 				["stderr", "warn\n"],
 			],
 			exitCode: 3,
-			durationMs: 12,
 		}));
 		const output: string[] = [];
-		const result = await runner.run({
-			executable: "oak",
-			args: ["--version"],
-			cwd: "/work/p1",
-			signal: new AbortController().signal,
+		const result = await launcher.launch({
+			...request(),
 			onOutput: (channel, text) => output.push(`${channel}:${text}`),
 		});
-		expect(result).toEqual({ commandId: "cmd-1", exitCode: 3, durationMs: 12 });
+		expect(result).toEqual({ exitCode: 3, durationMs: 0 });
 		expect(output).toEqual(["stdout:hello\n", "stderr:warn\n"]);
-		expect(runner.calls).toEqual([
+		expect(launcher.calls).toEqual([
 			expect.objectContaining({ executable: "oak", args: ["--version"] }),
 		]);
 	});
 
-	it("exits 0 with no output by default, and with a null exit code when aborted", async () => {
-		const runner = new FakeCommandRunner();
-		const signal = new AbortController().signal;
-		await expect(
-			runner.run({ executable: "x", args: [], cwd: "/", signal }),
-		).resolves.toMatchObject({ commandId: "cmd-1", exitCode: 0 });
+	it("exits 0 with no output by default, and answers notFound for a missing executable", async () => {
+		await expect(new FakeProcessLauncher().launch(request())).resolves.toEqual({
+			exitCode: 0,
+			durationMs: 0,
+		});
+		const onOutput = vi.fn();
+		const missing = new FakeProcessLauncher(() => ({
+			notFound: true,
+			output: [["stdout", "never\n"]],
+		}));
+		await expect(missing.launch({ ...request(), onOutput })).resolves.toEqual({
+			exitCode: null,
+			durationMs: 0,
+			notFound: true,
+		});
+		expect(onOutput).not.toHaveBeenCalled();
+	});
+
+	it("answers a null exit code at once, writing nothing, when the signal has already aborted", async () => {
+		const script = vi.fn(() => ({ output: [["stdout", "x"]] as const }));
+		const launcher = new FakeProcessLauncher(script);
 		const aborted = new AbortController();
 		aborted.abort();
 		const onOutput = vi.fn();
 		await expect(
-			runner.run({
-				executable: "x",
-				args: [],
-				cwd: "/",
-				signal: aborted.signal,
-				onOutput,
-			}),
-		).resolves.toMatchObject({ commandId: "cmd-2", exitCode: null });
+			launcher.launch({ ...request(aborted.signal), onOutput }),
+		).resolves.toEqual({ exitCode: null, durationMs: 0 });
 		expect(onOutput).not.toHaveBeenCalled();
+		expect(launcher.calls).toHaveLength(1);
+	});
+
+	it("holds a hanging process open after its output until the signal aborts, then answers a null exit code", async () => {
+		const launcher = new FakeProcessLauncher(() => ({
+			output: [["stdout", "serving\n"]],
+			hang: true,
+		}));
+		const controller = new AbortController();
+		const output: string[] = [];
+		let settled = false;
+		const running = launcher
+			.launch({
+				...request(controller.signal),
+				onOutput: (_channel, text) => output.push(text),
+			})
+			.finally(() => {
+				settled = true;
+			});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(output).toEqual(["serving\n"]);
+		expect(settled).toBe(false);
+		controller.abort();
+		await expect(running).resolves.toEqual({ exitCode: null, durationMs: 0 });
 	});
 });
 

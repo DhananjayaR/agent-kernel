@@ -2,7 +2,7 @@
 // native quit and unload prompts (P1b ruling 11; their logic is in quit.ts).
 // The only file in src/main that imports Electron values; the others take Electron objects as arguments.
 import { join } from "node:path";
-import { type Log, ServiceRegistry } from "@ak-studio/runtime";
+import type { Log } from "@ak-studio/runtime";
 import {
 	app,
 	BrowserWindow,
@@ -248,10 +248,9 @@ function createWindow(): BrowserWindow {
  * handler, so the app refuses to start.
  */
 function startBridge(): void {
-	// registerServices hands the registry's masker to the services, so errors and stream output share it, and
-	// the registry's log, so every service reports to the same place.
-	const registry = new ServiceRegistry({ log });
-	const registered = registerServices(registry, {
+	// registerServices builds the registry (createCore) with this log, so every service reports to the same place,
+	// and hands the registry's masker to the services, so errors and stream output share it.
+	const registered = registerServices({
 		window: () => mainWindow,
 		jobRecordsDir: join(app.getPath("userData"), JOB_RECORDS_FOLDER),
 		log,
@@ -267,6 +266,7 @@ function startBridge(): void {
 		},
 	});
 	services = registered;
+	const { registry } = registered;
 	if (__STUDIO_DEV__ && testHooksOn) testJobs = defineTestJobs(registered.jobs);
 	nativeTheme.themeSource = registered.app.theme;
 	registry.start();

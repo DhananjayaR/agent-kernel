@@ -32,7 +32,7 @@ rules, patterns and `packages/ui`).
 | Member                    | What it is                                                                                                                                                                                                                                                                                                       |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/contract`       | Every operation and stream, its shape and schemas, the domain types and the error catalog. Imports only zod.                                                                                                                                                                                                     |
-| `packages/runtime`        | The browser-safe services core: `ServiceRegistry`, `ProjectScopes`, `SecretMasker`, `EventBus`, `StreamHub`, `JobService`, `SessionService`, the ports (`CommandRunner`, `ProjectFs`, `Watcher`, `JobRecordStore`, `Clock`) with in-memory fakes, and the feature services (`packages/runtime/src/features.ts`). |
+| `packages/runtime`        | The browser-safe services core: `ServiceRegistry`, `ProjectScopes`, `SecretMasker`, `EventBus`, `StreamHub`, `JobService`, `SessionService`, the ports (`ProcessLauncher`, `ProjectFs`, `Watcher`, `JobRecordStore`, `Clock`) with in-memory fakes, the feature services (`packages/runtime/src/features.ts`) and `createCore` (`packages/runtime/src/core.ts`), the one factory the desktop and the mock build them with. |
 | `packages/kernel-catalog` | The capability catalog types (`Capability`, `CapabilityStatus`, `CapabilityCatalog`, `EMPTY_CATALOG`). Empty until P2.                                                                                                                                                                                           |
 | `packages/ui`             | The design system: presentational components only. See `ak-studio-ui`.                                                                                                                                                                                                                                           |
 | `apps/desktop`            | The Electron main process and preload: the IPC server, `AppService`, `WindowService`, the Node implementations of the ports (`NodeJobRecordStore`), desktop-only feature services, the quit rule.                                                                                                                |
@@ -108,8 +108,10 @@ Rules:
   sessions and jobs.
 - A handler for a project-scoped operation calls `this.#deps.scopes.require(projectId)`, which throws
   `project.notOpen`. JobService does it for a job whose input has `projectId`.
+- Each scope holds its project's own `ProjectFs` (`scope.fs`, built by the host's factory `deps.projectFs(root)`;
+  two open projects never share one) and a `readOnly` flag (false until P2 Task 9 sets it).
 - `ProjectService` opens and closes scopes from P2; until then only tests open them
-  (`scopes.open("support-triage", { root: "/projects/support-triage" })`).
+  (`scopes.open("support-triage", { root: "/projects/support-triage", fs: new FakeProjectFs("/projects/support-triage") })`).
 
 ## The contract
 
@@ -185,7 +187,7 @@ A feature's operations are served by one class: `packages/runtime/src/<feature>/
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `app`                                                       | `{ version, platform }`: the app's identity (`"browser"` under the mock)                      |
 | `clock`                                                     | `Clock` (`now()`, `sleep(ms, signal?)`). Every wait goes through it, so tests use `FakeClock` |
-| `commandRunner`, `projectFs`, `watcher`                     | The ports. Optional until P2: the mock passes fakes, the desktop passes none yet              |
+| `projectFs`, `watcher`                                      | The ports. `projectFs` is a factory, `(root) => ProjectFs`: a handler reads `scopes.require(projectId).fs`. The mock passes fakes; the desktop's real ones come in P2 Task 5 (until then placeholders that fail on use). The process runner joins in P2 Task 4 |
 | `jobs`, `sessions`, `streams`, `events`, `scopes`, `masker` | The core services                                                                             |
 
 ```ts
@@ -238,8 +240,10 @@ import {
 	registry.handle("about.setNote", (input) => this.setNote(input));
 ```
 - The service's factory, `(deps) => new XService(deps)`, is listed in `FEATURE_SERVICES` in
-  `packages/runtime/src/features.ts`. The desktop's `registerServices` (`apps/desktop/src/main/services/registerServices.ts`)
-  and the mock transport both call `registerFeatureServices`, so the browser serves exactly what the app serves.
+  `packages/runtime/src/features.ts`. `createCore` (`packages/runtime/src/core.ts`) builds the registry, the core
+  services and every feature service; the desktop's `registerServices` (`apps/desktop/src/main/services/registerServices.ts`)
+  and the mock transport both build on it and add only their own handlers, so the browser serves exactly what the
+  app serves.
 - To fail with a code, throw `new StudioFailure({ code: ERROR_CODES.x, message })`; `StudioFailure` and
   `ERROR_CODES` are imported from `@ak-studio/contract`. Anything else thrown becomes `internal.unexpected`.
   Exceptions never cross the bridge: the registry converts them.
@@ -247,7 +251,7 @@ import {
   `AboutService` does. Processes, files and watching go through the ports.
 - A query or command whose handler needs Node or Electron goes in a desktop-only service,
   `apps/desktop/src/main/services/<Feature>Service.ts` (`pnpm new:operation ... --desktop`), registered in
-  `registerServices.ts` with `registry.register(new XService(featureDeps))`. The mock answers it from a fixture in
+  `registerServices.ts` with `registry.register(new XService(core.deps))`. The mock answers it from a fixture in
   `apps/renderer/src/shared/bridge/desktopFixtures.ts`. A job is never desktop-only.
 - Copy a service needs (error messages, step labels, output lines, a job's question) lives in
   `packages/runtime/src/<feature>/strings.ts`, exporting `<featureCamel>Strings` (`scratchPadStrings`). About does
@@ -296,7 +300,7 @@ A runner is `(input, ctx: JobContext) => Promise<result>`. `JobContext`:
 | `confirm({ title, summary, affects?, destructive?, expectedName?, approveLabel?, denyLabel? })` | Asks approve or deny; resolves `true` or `false`. With `expectedName` it is `confirm-by-name`; `destructive` needs it. Labels say what happens ("Apply plan") |
 | `ask(request)`                                                                                  | Any `UserRequest` (`permission`, `choice`); one open at a time                                                                                                |
 | `cancel()`                                                                                      | Ends the job `cancelled` from inside the runner (a denied confirm). It throws, so nothing after it runs                                                       |
-| `addCommand(commandId)`                                                                         | Notes a `CommandRunner` record; it is written to the crash record                                                                                             |
+| `addCommand(commandId)`                                                                         | Notes a recorded command (P2 Task 4's `CommandRunner`); it is written to the crash record                                                                     |
 
 ```ts
 async demoJob(ctx: JobContext): Promise<JobResultOf<"about.demoJob">> {
@@ -437,10 +441,12 @@ export const EMPTY_PAD_REVISION: Revision =
 
 ## The mock transport
 
-`apps/renderer/src/shared/bridge/mockTransport.ts` runs a real `ServiceRegistry` from `@ak-studio/runtime` over the
-same services the desktop registers: the runtime feature services (with the ports' fakes), JobService and
-SessionService over `InMemoryJobRecordStore`, fixtures for `app.*` and `window.*`, and `desktopFixtureHandlers` for
-desktop-only operations. Inputs and outputs are parsed as in the app. So:
+`apps/renderer/src/shared/bridge/mockTransport.ts` runs a real `ServiceRegistry` from `@ak-studio/runtime`, built by
+`createCore` as the desktop's is: the runtime feature services (over the ports' fakes: `backend.launcher`, the
+factory `backend.projectFs(root)`, the support-triage fixture at `MOCK_PROJECT_ROOT`, and `backend.watcher`),
+JobService and SessionService over `InMemoryJobRecordStore`; then fixtures for `app.*` and `window.*`, and
+`desktopFixtureHandlers` for desktop-only operations. Inputs and outputs are parsed as in the app. The app's
+renderer loads this module only when there is no `window.studio` (`client.ts` imports it lazily). So:
 
 - The renderer runs in a browser (`pnpm --filter @ak-studio/renderer dev`, the browser e2e project, Storybook)
   with no Electron and no Python.

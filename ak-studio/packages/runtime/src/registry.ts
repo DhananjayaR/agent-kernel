@@ -128,6 +128,25 @@ export class ServiceRegistry<
 		return this;
 	}
 
+	/**
+	 * Replaces a registered request handler, before start. For a host that serves a stand-in in place of a service's
+	 * own (the browser mock's `handlers` option, for tests and stories); the app never does. Throws (a start-up bug)
+	 * if the name has no handler yet or the registry has started.
+	 */
+	replace<N extends keyof Ops & string>(
+		name: N,
+		handler: RequestHandler<Ops[N]>,
+	): this {
+		if (this.#started) {
+			throw new Error(`cannot replace ${name}: the registry has started`);
+		}
+		if (!this.#requests.has(name)) {
+			throw new Error(`${name} has no handler to replace`);
+		}
+		this.#requests.set(name, handler as (input: unknown) => unknown);
+		return this;
+	}
+
 	/** Registers the handler for a declared stream. Throws (a start-up bug) if undeclared or registered twice. */
 	handleStream<N extends keyof S & string>(
 		name: N,

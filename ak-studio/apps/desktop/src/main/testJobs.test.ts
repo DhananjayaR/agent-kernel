@@ -4,7 +4,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ServiceRegistry } from "@ak-studio/runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerServices } from "./services/registerServices";
 import { defineTestJobs, testJobKinds } from "./testJobs";
@@ -18,8 +17,7 @@ afterEach(() => {
 function services(withTestKinds: boolean) {
 	const root = mkdtempSync(join(tmpdir(), "ak-studio-test-jobs-"));
 	roots.push(root);
-	const registry = new ServiceRegistry({ log: vi.fn() });
-	return registerServices(registry, {
+	return registerServices({
 		window: () => null,
 		app: {
 			version: "1.0.0",
