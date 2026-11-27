@@ -10,11 +10,7 @@
 // The launch answers when the child has exited and its output has been read to the end, or OUTPUT_DRAIN_MS after the
 // exit when something the child started still holds its output open (a server it left running): the launch must
 // not wait on a process that is no longer the command.
-import {
-	type ChildProcess,
-	type SpawnOptions,
-	spawn,
-} from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
@@ -30,22 +26,17 @@ import { resolveExecutable } from "./resolveExecutable";
 /** How long the launch waits for the output to close after the child has exited. */
 export const OUTPUT_DRAIN_MS = 1000;
 
-export type SpawnFunction = (
-	file: string,
-	args: readonly string[],
-	options: SpawnOptions,
-) => ChildProcess;
-
-/** Node's spawn, for a test that wraps it (through the `spawn` option) without importing node:child_process. */
-export const systemSpawn: SpawnFunction = spawn;
-
 export interface NodeProcessLauncherOptions {
 	/** The app's environment, under the request's variables. Defaults to `process.env`. */
 	env?: NodeJS.ProcessEnv;
 	platform?: NodeJS.Platform;
 	/** Whether a file is an executable file. Defaults to a check on disk. */
 	exists?: (file: string) => Promise<boolean>;
-	spawn?: SpawnFunction;
+	/**
+	 * Tests: called with the child's pid right after the spawn, before the abort listener is attached (to abort
+	 * in that gap). Nothing else may start a process, so the launcher exposes no spawn of its own.
+	 */
+	onSpawned?: (pid: number | undefined) => void;
 	killTree?: (child: ChildProcess, options: KillTreeOptions) => void;
 }
 
@@ -53,7 +44,7 @@ export class NodeProcessLauncher implements ProcessLauncher {
 	readonly #env: NodeJS.ProcessEnv;
 	readonly #platform: NodeJS.Platform;
 	readonly #exists: (file: string) => Promise<boolean>;
-	readonly #spawn: SpawnFunction;
+	readonly #onSpawned: ((pid: number | undefined) => void) | undefined;
 	readonly #killTree: (child: ChildProcess, options: KillTreeOptions) => void;
 
 	constructor(options: NodeProcessLauncherOptions = {}) {
@@ -62,7 +53,7 @@ export class NodeProcessLauncher implements ProcessLauncher {
 		this.#exists =
 			options.exists ??
 			((file) => isExecutableFile(file, this.#platform === "win32"));
-		this.#spawn = options.spawn ?? spawn;
+		this.#onSpawned = options.onSpawned;
 		this.#killTree = options.killTree ?? defaultKillTree;
 	}
 
@@ -79,7 +70,7 @@ export class NodeProcessLauncher implements ProcessLauncher {
 		// The lookup awaited: an abort meanwhile means nothing starts.
 		if (signal.aborted) return { exitCode: null, durationMs: elapsed() };
 
-		const child = this.#spawn(file, [...request.args], {
+		const child = spawn(file, [...request.args], {
 			cwd: request.cwd,
 			env,
 			shell: false,
@@ -88,6 +79,7 @@ export class NodeProcessLauncher implements ProcessLauncher {
 			detached: this.#platform !== "win32",
 			windowsHide: true,
 		});
+		this.#onSpawned?.(child.pid);
 		return new Promise<LaunchResult>((resolve, reject) => {
 			let settled = false;
 			let drain: NodeJS.Timeout | undefined;

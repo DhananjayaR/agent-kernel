@@ -14,11 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LaunchOutputChannel, LaunchRequest } from "@ak-studio/runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-	NodeProcessLauncher,
-	OUTPUT_DRAIN_MS,
-	systemSpawn,
-} from "./NodeProcessLauncher";
+import { NodeProcessLauncher, OUTPUT_DRAIN_MS } from "./NodeProcessLauncher";
 
 const linux = process.platform === "linux";
 const PATH = process.env.PATH ?? "/usr/bin:/bin";
@@ -247,11 +243,9 @@ describe.skipIf(!linux)(
 			const controller = new AbortController();
 			let pid = 0;
 			const launcher = new NodeProcessLauncher({
-				spawn: (file, args, options) => {
-					const child = systemSpawn(file, args, options);
-					pid = child.pid ?? 0;
+				onSpawned: (spawned) => {
+					pid = spawned ?? 0;
 					controller.abort();
-					return child;
 				},
 			});
 			const { request } = shell("sleep 60", { signal: controller.signal });
