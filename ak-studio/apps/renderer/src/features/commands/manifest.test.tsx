@@ -13,4 +13,8 @@ describe("commandsFeature", () => {
 		expect(commandsFeature.routes ?? []).toEqual([]);
 		expect(commandsFeature.slots?.commandsPanel).toBe(CommandsPanel);
 	});
+
+	it("shows through the shell's shell.showCommands (the registry test resolves it)", () => {
+		expect(commandsFeature.show).toBe("shell.showCommands");
+	});
 });

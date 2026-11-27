@@ -232,3 +232,27 @@ describe("appendBatch", () => {
 		expect(appendBatch(view, batch(2, 0, { ended: true })).ended).toBe(true);
 	});
 });
+
+describe("useStream: a bound per stream (P2 ruling 18)", () => {
+	it("keeps the bound the view asks for, not the default, and counts what it evicts", async () => {
+		const { backend } = setup();
+		const streamId = backend.streams.create({ backlogLines: 12_000 });
+		const { result } = renderHook(() => useStream(streamId, 10_000));
+		backend.streams.write(streamId, "stdout", lines(0, 12_500));
+		await flushAll();
+		expect(result.current.lines).toHaveLength(10_000);
+		expect(result.current.lines[0]?.text).toBe("line 2500");
+		expect(result.current.dropped).toBe(2_500);
+	});
+
+	it("keeps the largest bound any view of a stream asks for", async () => {
+		const { backend } = setup();
+		const streamId = backend.streams.create({ backlogLines: 12_000 });
+		const small = renderHook(() => useStream(streamId, 100));
+		const large = renderHook(() => useStream(streamId, 8_000));
+		backend.streams.write(streamId, "stdout", lines(0, 9_000));
+		await flushAll();
+		expect(small.result.current.lines).toHaveLength(8_000);
+		expect(large.result.current.lines).toHaveLength(8_000);
+	});
+});

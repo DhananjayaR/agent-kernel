@@ -294,9 +294,12 @@ describe("Job ownership and show commands", () => {
 		expect(registry.ownerOfJob("about.somethingElse")).toBeUndefined();
 		expect(registry.showCommand("about")).toBe("about.show");
 		expect(registry.showCommand("canvas")).toBeUndefined();
+		// The Commands feature has no screen: its show command is the shell's, which the registry resolves.
+		expect(registry.showCommand("commands")).toBe("shell.showCommands");
+		expect(registry.command("shell.showCommands").title).toBe("Show commands");
 	});
 
-	it("are refused when two features own one kind, or a show command is not the feature's", () => {
+	it("are refused when two features own one kind, or a show command is one no feature declares", () => {
 		const show = defineCommand({
 			id: "a.show",
 			title: "Show A",
@@ -319,27 +322,32 @@ describe("Job ownership and show commands", () => {
 		expect(() => feature("a", { jobs: ["x.run", "x.run"] })).toThrow(
 			/listed twice/,
 		);
-		expect(() => feature("a", { show: "a.show" })).toThrow(
-			/a\.show is not one of its commands/,
-		);
-		expect(() => feature("b", { show: "a.show", commands: [] })).toThrow(
-			/not one of its commands/,
-		);
+		// `show` names a command some feature declares, its own or another's (the Commands feature's is the shell's
+		// `shell.showCommands`); a name nobody declares fails when the registry is built.
 		expect(feature("a", { show: "a.show", commands: [show] }).show).toBe(
 			"a.show",
 		);
-		// A manifest not made by defineFeature is checked by the registry as well.
+		expect(
+			buildRegistry([
+				feature("a", { show: "b.show" }),
+				feature("b", {
+					tab: { label: "B", path: "/b", order: 1 },
+					routes: [{ path: "/b", component: () => null }],
+					commands: [
+						defineCommand({ id: "b.show", title: "Show B", run: () => {} }),
+					],
+				}),
+			]).showCommand("a"),
+		).toBe("b.show");
 		expect(() =>
 			buildRegistry([
-				{
-					id: "a",
-					title: "A",
-					commands: [],
-					capabilities: [],
+				feature("a", {
+					tab: { label: "A", path: "/a", order: 1 },
+					routes: [{ path: "/a", component: () => null }],
 					show: "a.show",
-				},
+				}),
 			]),
-		).toThrow(/show command a\.show is not one of its commands/);
+		).toThrow(/show command a\.show is not a command any feature declares/);
 	});
 });
 

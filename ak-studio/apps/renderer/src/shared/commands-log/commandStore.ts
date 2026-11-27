@@ -25,6 +25,9 @@ import type { StreamView } from "../streams/streamStore";
 /** How many records the store keeps (the main process's COMMAND_RECORDS_KEPT; a test keeps them equal). */
 export const COMMAND_RECORDS_LIMIT = 500;
 
+/** How many lines of a command's output the view keeps (the main process's COMMAND_BACKLOG_LINES; P2 ruling 18). */
+export const COMMAND_OUTPUT_LINES = 10_000;
+
 export interface CommandStoreState {
 	readonly records: Readonly<Record<string, CommandRecord>>;
 	/** The command the Commands view shows; a new command never takes the selection. */

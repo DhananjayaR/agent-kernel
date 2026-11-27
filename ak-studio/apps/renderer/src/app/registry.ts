@@ -122,14 +122,7 @@ export function buildRegistry(
 				);
 			jobOwners.set(kind, manifest.id);
 		}
-		if (manifest.show !== undefined) {
-			// defineFeature checks this too; a manifest built another way is checked here.
-			if (!manifest.commands.some((command) => command.id === manifest.show))
-				throw new Error(
-					`feature ${manifest.id}'s show command ${manifest.show} is not one of its commands`,
-				);
-			shows.set(manifest.id, manifest.show);
-		}
+		if (manifest.show !== undefined) shows.set(manifest.id, manifest.show);
 		for (const [name, slot] of Object.entries(manifest.slots ?? {}) as [
 			SlotName,
 			FeatureSlots[SlotName],
@@ -144,6 +137,12 @@ export function buildRegistry(
 			slots[name] = slot;
 		}
 	}
+	// A show command may be another feature's (a feature with no screen), so it is checked once all are known.
+	for (const [featureId, show] of shows)
+		if (!commandIds.has(show))
+			throw new Error(
+				`feature ${featureId}'s show command ${show} is not a command any feature declares`,
+			);
 	tabs.sort((a, b) => a.order - b.order);
 	const defaultTab = tabs[0];
 	if (!defaultTab) throw new Error("no feature has a tab");

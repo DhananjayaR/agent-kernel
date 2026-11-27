@@ -74,6 +74,8 @@ export function appendBatch(
 
 interface OpenStream {
 	views: number;
+	/** The bound the buffer keeps: the largest any view of the stream asked for. */
+	limit: number;
 	close: () => void;
 }
 
@@ -90,13 +92,14 @@ function update(streamId: StreamId, next: (view: StreamView) => StreamView) {
 }
 
 /** A view of `streamId` mounted: the first one opens the subscription. */
-function acquire(streamId: StreamId): void {
+function acquire(streamId: StreamId, limit: number): void {
 	const existing = openStreams.get(streamId);
 	if (existing) {
 		existing.views += 1;
+		existing.limit = Math.max(existing.limit, limit);
 		return;
 	}
-	const entry: OpenStream = { views: 1, close: () => {} };
+	const entry: OpenStream = { views: 1, limit, close: () => {} };
 	openStreams.set(streamId, entry);
 	// Callbacks of a subscription that has since closed (and perhaps reopened) are ignored.
 	const current = () => openStreams.get(streamId) === entry;
@@ -104,7 +107,8 @@ function acquire(streamId: StreamId): void {
 		"stream.read",
 		{ streamId },
 		(batch) => {
-			if (current()) update(streamId, (view) => appendBatch(view, batch));
+			if (current())
+				update(streamId, (view) => appendBatch(view, batch, entry.limit));
 		},
 		(error) => {
 			if (current())
@@ -130,14 +134,19 @@ function release(streamId: StreamId): void {
 
 /**
  * The lines of one stream, for as long as the calling view is mounted: the backlog first, then new output. No
- * stream (`undefined`, e.g. a job without one) shows nothing and subscribes to nothing.
+ * stream (`undefined`, e.g. a job without one) shows nothing and subscribes to nothing. `limit` is how many lines
+ * the buffer keeps (STREAM_BUFFER_LINES by default; the Commands view keeps 10,000, as the main process does,
+ * P2 ruling 18); views of one stream share one buffer, which keeps the largest bound any of them asks for.
  */
-export function useStream(streamId: StreamId | undefined): StreamView {
+export function useStream(
+	streamId: StreamId | undefined,
+	limit: number = STREAM_BUFFER_LINES,
+): StreamView {
 	useEffect(() => {
 		if (streamId === undefined) return;
-		acquire(streamId);
+		acquire(streamId, limit);
 		return () => release(streamId);
-	}, [streamId]);
+	}, [streamId, limit]);
 	return useStreamStore((state) =>
 		streamId === undefined
 			? EMPTY_STREAM

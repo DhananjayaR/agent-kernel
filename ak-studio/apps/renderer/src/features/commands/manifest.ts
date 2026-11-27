@@ -16,5 +16,7 @@ export const commandsFeature = defineFeature({
 	title: commandsStrings.title,
 	commands: [],
 	capabilities: [],
+	// No screen of its own to bring up: showing it is the shell opening its Commands panel (or Welcome's dialog).
+	show: "shell.showCommands",
 	slots: { commandsPanel: CommandsPanel },
 });

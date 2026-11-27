@@ -2,10 +2,14 @@
 // turns an ended record back into a running one), bounded like the main process's list, cleared per project when it
 // closes, with the selection and the job filter beside the records.
 import type { CommandRecord } from "@ak-studio/contract";
-import { COMMAND_RECORDS_KEPT } from "@ak-studio/runtime";
+import {
+	COMMAND_BACKLOG_LINES,
+	COMMAND_RECORDS_KEPT,
+} from "@ak-studio/runtime";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
 	applyCommands,
+	COMMAND_OUTPUT_LINES,
 	COMMAND_RECORDS_LIMIT,
 	commandsFor,
 	dropProjectCommands,
@@ -61,6 +65,11 @@ describe("applyCommands", () => {
 		applyCommands([record("c1", "ended", 2000)]);
 		applyCommands([record("c1", "ended", 1000, { exitCode: 3 })]);
 		expect(records().c1?.exitCode).toBe(0);
+	});
+
+	it("keeps as many lines of a command's output as the main process does (ruling 18)", () => {
+		expect(COMMAND_OUTPUT_LINES).toBe(COMMAND_BACKLOG_LINES);
+		expect(COMMAND_OUTPUT_LINES).toBe(10_000);
 	});
 
 	it(`keeps the newest ${COMMAND_RECORDS_LIMIT} records, as the main process does`, () => {

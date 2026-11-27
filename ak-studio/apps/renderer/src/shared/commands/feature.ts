@@ -59,7 +59,11 @@ export interface FeatureManifest {
 	 * exactly one feature (a registry test).
 	 */
 	jobs?: readonly JobKindName[];
-	/** The id of one of its commands that brings the feature on screen (the background job notice's "Show"). */
+	/**
+	 * The id of the command that brings the feature on screen (the background job notice's "Show"): one of its own
+	 * commands, or another feature's when it has no screen of its own (the Commands feature's is the shell's
+	 * `shell.showCommands`). The registry checks that some feature declares it.
+	 */
 	show?: string;
 	/** Every kernel capability (catalog id) the feature uses; a test checks each is in the catalog. */
 	capabilities: readonly string[];
@@ -81,11 +85,6 @@ export function defineFeature(manifest: FeatureManifest): FeatureManifest {
 	for (const path of paths)
 		if (!ROUTE_PATH.test(path)) fail(`route path ${path} is not /kebab-case`);
 	if (new Set(paths).size !== paths.length) fail("a route path is repeated");
-	if (
-		manifest.show !== undefined &&
-		!manifest.commands.some((command) => command.id === manifest.show)
-	)
-		fail(`its show command ${manifest.show} is not one of its commands`);
 	if (new Set(manifest.jobs ?? []).size !== (manifest.jobs ?? []).length)
 		fail("a job kind is listed twice");
 	if (manifest.tab) {
