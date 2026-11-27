@@ -57,8 +57,10 @@ export type RecentVersionNote = z.infer<typeof RecentVersionNote>;
 
 /**
  * One entry of the recent-projects list. `lastOpenedAt` is milliseconds since the epoch. `version`, `versionNote` and
- * `frameworks` are what the last open found (unset, and `[]`, until P2 Task 9 writes them). `missing` is true when
- * the folder is no longer there: the only thing checked on disk, since Welcome reads no project's files.
+ * `frameworks` are what the last open found (unset, and `[]`, until P2 Task 9 writes them); `constraint` is the
+ * dependency's specifier (`>=0.10`) when the version came from it alone (nothing installed or locked), which Welcome
+ * shows instead of the lower bound. `missing` is true when the folder is no longer there: the only thing checked on
+ * disk, since Welcome reads no project's files.
  */
 export const recentProjectSchema = z.object({
 	root: z.string(),
@@ -66,6 +68,7 @@ export const recentProjectSchema = z.object({
 	lastOpenedAt: z.number().int().nonnegative(),
 	version: z.string().optional(),
 	versionNote: RecentVersionNote.optional(),
+	constraint: z.string().optional(),
 	frameworks: z.array(z.string()),
 	missing: z.boolean(),
 });

@@ -57,7 +57,7 @@ export const Found: Story = {
 		await expect(el.querySelector("[data-slot=path-chip]")).toHaveTextContent(
 			"~/.local/bin/uv",
 		);
-		await expect(within(el).queryByRole("button")).toBeNull();
+		await expect(within(el).queryByRole("link")).toBeNull();
 	},
 };
 
@@ -70,7 +70,7 @@ export const RequiredMissing: Story = {
 		await expect(chip(el)).toHaveTextContent("Missing");
 		await expect(el.querySelector("[data-slot=tool-location]")).toBeNull();
 		await userEvent.click(
-			within(el).getByRole("button", { name: "How to install uv" }),
+			within(el).getByRole("link", { name: "How to install uv" }),
 		);
 		await expect(onInstall).toHaveBeenCalledOnce();
 	},
@@ -90,7 +90,7 @@ export const RequiredWrongVersion: Story = {
 		await expect(chip(el)).toHaveTextContent("Wrong version");
 		await expect(el).toHaveTextContent("3.11.9");
 		await expect(
-			within(el).getByRole("button", {
+			within(el).getByRole("link", {
 				name: "How to install Python 3.12 or 3.13",
 			}),
 		).toBeVisible();
@@ -113,7 +113,7 @@ export const FeatureMissing: Story = {
 		await expect(chip(el)).toHaveTextContent("Not installed");
 		await expect(el).toHaveTextContent("Only deploying is affected.");
 		await expect(
-			within(el).getByRole("button", { name: "How to install Terraform" }),
+			within(el).getByRole("link", { name: "How to install Terraform" }),
 		).toBeVisible();
 	},
 };
@@ -166,7 +166,7 @@ export const Checking: Story = {
 		await expect(chip(el)).toHaveAttribute("data-status", "running");
 		await expect(chip(el)).toHaveTextContent("Checking");
 		await expect(el.querySelector("[data-slot=tool-location]")).toBeNull();
-		await expect(within(el).queryByRole("button")).toBeNull();
+		await expect(within(el).queryByRole("link")).toBeNull();
 	},
 };
 
@@ -369,7 +369,7 @@ export const CardNothingInstalled: Story = {
 				.length,
 		).toBe(2);
 		await expect(
-			within(card).getAllByRole("button", { name: /^How to install / }),
+			within(card).getAllByRole("link", { name: /^How to install / }),
 		).toHaveLength(ROWS.length);
 	},
 };
@@ -390,8 +390,8 @@ export const Keyboard: Story = {
 		const order = [
 			canvas.getByRole("button", { name: "Show commands" }),
 			canvas.getByRole("button", { name: "Recheck" }),
-			canvas.getByRole("button", { name: "How to install Terraform" }),
-			canvas.getByRole("button", { name: "How to install Azure CLI" }),
+			canvas.getByRole("link", { name: "How to install Terraform" }),
+			canvas.getByRole("link", { name: "How to install Azure CLI" }),
 		];
 		await tabTo(order[0] as HTMLElement);
 		for (const el of order.slice(1)) {

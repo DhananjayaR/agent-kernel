@@ -441,6 +441,27 @@ describe("ProjectService", () => {
 		});
 	});
 
+	it("writes the constraint's text into the recent entry when the version seam found one", async () => {
+		const s = serve({
+			folders: { [ALPHA]: OAK },
+			resolveVersion: async () => ({
+				version: "0.10",
+				versionNote: "notInstalled",
+				constraint: ">=0.10",
+				frameworks: [],
+			}),
+		});
+		await s.openTo(ALPHA);
+		expect(await s.registry.request("project.recent", {})).toMatchObject({
+			ok: true,
+			value: {
+				projects: [
+					{ root: ALPHA, versionNote: "notInstalled", constraint: ">=0.10" },
+				],
+			},
+		});
+	});
+
 	it("takes the version seam later, through setVersionResolver (the route P2 Task 9 wires)", async () => {
 		const s = serve({ folders: { [ALPHA]: OAK } });
 		const resolve = vi.fn(async () => undefined);

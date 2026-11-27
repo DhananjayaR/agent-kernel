@@ -86,6 +86,8 @@ export type ResolveVersion = (
 export interface VersionFound {
 	version?: string;
 	versionNote?: RecentVersionNote;
+	/** The dependency's specifier, when the version came from it alone. */
+	constraint?: string;
 	frameworks: readonly string[];
 }
 
@@ -295,6 +297,9 @@ export class ProjectService implements FeatureService {
 					...(found?.versionNote === undefined
 						? {}
 						: { versionNote: found.versionNote }),
+					...(found?.constraint === undefined
+						? {}
+						: { constraint: found.constraint }),
 					frameworks: [...(found?.frameworks ?? [])],
 				}),
 			);

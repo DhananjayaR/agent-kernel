@@ -9,7 +9,8 @@
 // record (never opened far enough to read one): nothing is shown.
 //
 // "Folder not found": the row keeps its place, the name is no longer pressable, and the error family's banner form
-// (StateMessage) says so inside the row with "Remove from list".
+// (StateMessage) says so inside the row with "Remove from list". The banner is static (no live role): it is there
+// when Welcome shows, so a list of stale rows is not read out on load (P2 Task 13).
 //
 // The row itself is not a button: the PathChip's own actions sit inside it, and a button may not hold buttons.
 import type { HTMLAttributes } from "react";
@@ -128,6 +129,7 @@ export function RecentProjectRow({
 				<StateMessage
 					kind="error"
 					frame="banner"
+					bannerRole="none"
 					title={text.folderMissing}
 					description={text.folderMissingDetail}
 					action={

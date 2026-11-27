@@ -57,6 +57,11 @@ export type StateMessageProps = Omit<ErrorSlots, "description"> & {
 	actions?: ReactNode;
 	/** The centred frame's heading level (default 2). */
 	headingLevel?: 2 | 3 | 4;
+	/**
+	 * The banner frame's live role (InlineBanner's): announced by default; "none" for a banner that is already there
+	 * when its view shows and must not be read out on load (a recent folder that is gone).
+	 */
+	bannerRole?: "alert" | "status" | "none";
 	strings?: Partial<StateMessageStrings>;
 	className?: string;
 };
@@ -150,6 +155,7 @@ export function StateMessage({
 	actions,
 	icon,
 	headingLevel,
+	bannerRole,
 	strings,
 	className,
 }: StateMessageProps) {
@@ -172,6 +178,7 @@ export function StateMessage({
 			<InlineBanner
 				data-kind={kind}
 				tone={failed ? "danger" : "info"}
+				role={bannerRole}
 				title={title}
 				actions={buttons}
 				className={className}

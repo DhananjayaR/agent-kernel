@@ -137,8 +137,11 @@ export const FolderMissing: Story = {
 	play: async ({ canvasElement }) => {
 		const el = row(canvasElement);
 		await expect(el).toHaveAttribute("data-missing");
-		const banner = within(el).getByRole("alert");
+		// A static banner: there on load, so not announced (no alert or status role).
+		const banner = el.querySelector("[data-slot=inline-banner]") as HTMLElement;
 		await expect(banner).toHaveTextContent("Folder not found");
+		await expect(banner).not.toHaveAttribute("role");
+		await expect(banner).toHaveAttribute("data-tone", "danger");
 		// The name no longer opens anything.
 		await expect(
 			within(el).queryByRole("button", { name: /^Open / }),

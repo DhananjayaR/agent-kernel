@@ -81,11 +81,13 @@ export function interpreterOf(root: string, platform: string): string {
 
 /**
  * What the recent-projects list keeps of a reading: the version shown, a note (read-only below the floor, then newer
- * than the Studio knows, then not installed) and the installed frameworks. Nothing but frameworks when unknown.
+ * than the Studio knows, then not installed), the constraint's text when the version came from it alone, and the
+ * installed frameworks. Nothing but frameworks when unknown.
  */
 export function recentVersionOf(reading: KernelReading): {
 	version?: string;
 	versionNote?: RecentVersionNote;
+	constraint?: string;
 	frameworks: string[];
 } {
 	const frameworks = [...reading.frameworks];
@@ -102,6 +104,10 @@ export function recentVersionOf(reading: KernelReading): {
 	return {
 		version: state.version,
 		...(note === undefined ? {} : { versionNote: note }),
+		// From the constraint alone, its text (">=0.10") says what the lower bound cannot.
+		...(state.source === "constraint" && state.constraint !== undefined
+			? { constraint: state.constraint }
+			: {}),
 		frameworks,
 	};
 }

@@ -237,6 +237,7 @@ export {
 	type TabsProps,
 } from "./components/tabs";
 export { Tag, type TagProps } from "./components/tag";
+export { TextLink, type TextLinkProps } from "./components/text-link";
 export { Textarea, type TextareaProps } from "./components/textarea";
 export {
 	type BackgroundResult,

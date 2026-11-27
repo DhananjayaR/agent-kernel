@@ -894,5 +894,25 @@ describe("KernelService", () => {
 				frameworks: [],
 			});
 		});
+
+		it("keeps the constraint's text when the version came from the constraint alone (Welcome shows it)", async () => {
+			const b = serve();
+			b.open({ "pyproject.toml": PYPROJECT("agentkernel[openai]>=0.10") });
+			expect(recentVersionOf(await b.kernel.resolve(PID))).toEqual({
+				version: "0.10.0",
+				versionNote: "notInstalled",
+				constraint: ">=0.10",
+				frameworks: [],
+			});
+			// From the lock, the locked version says more than the constraint: none is kept.
+			const a = serve();
+			a.open({
+				"pyproject.toml": PYPROJECT("agentkernel[openai]>=0.10"),
+				"uv.lock": LOCK("0.10.2"),
+			});
+			expect(recentVersionOf(await a.kernel.resolve(PID))).not.toHaveProperty(
+				"constraint",
+			);
+		});
 	});
 });

@@ -20,6 +20,7 @@ const recentEntrySchema = z.object({
 	lastOpenedAt: z.number().int().nonnegative(),
 	version: z.string().max(100).optional(),
 	versionNote: RecentVersionNote.optional(),
+	constraint: z.string().max(100).optional(),
 	frameworks: z.array(z.string().max(100)).max(50),
 });
 

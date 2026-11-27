@@ -3,7 +3,8 @@
 // cannot work).
 //
 // A row: the tool, what it is needed for, where it was found (the path as a PathChip and the version in monospace),
-// its state as a StatusChip, and an install link only when action is needed (missing or the wrong version):
+// its state as a StatusChip, and an install link (TextLink: link semantics, it opens a page) only when action is
+// needed (missing or the wrong version):
 //
 // | State         | Needed for everything ("required") | Needed by some features, or optional |
 // | ------------- | ---------------------------------- | ------------------------------------ |
@@ -32,6 +33,7 @@ import { Button } from "./button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "./card";
 import { PathChip } from "./path-chip";
 import { type Status, StatusChip } from "./status-chip";
+import { TextLink } from "./text-link";
 
 /** Which features need the tool: everything (Python, uv), some features (Terraform, Docker, ...), or none. */
 export type ToolTier = "required" | "feature" | "optional";
@@ -144,14 +146,13 @@ export function ToolchainRow({
 				) : null}
 				{needsAction && onInstall ? (
 					<div>
-						<Button
-							variant="ghost"
+						<TextLink
 							aria-label={fillString(text.installName, { tool })}
-							className="-ms-3"
 							onPress={onInstall}
+							className="text-ui-sm"
 						>
 							{text.install}
-						</Button>
+						</TextLink>
 					</div>
 				) : null}
 			</div>
