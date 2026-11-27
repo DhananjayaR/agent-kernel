@@ -64,7 +64,7 @@ function renderWelcome({ folders, prepare, ...options }: Setup = {}) {
 	const asked: string[] = [];
 	const answers = folders ? [...folders] : undefined;
 	let backend: MockBackend | undefined;
-	render(
+	const app = (key: string) => (
 		<MockApp
 			options={{
 				project: null,
@@ -85,9 +85,12 @@ function renderWelcome({ folders, prepare, ...options }: Setup = {}) {
 				prepare?.(made);
 			}}
 		>
-			<WelcomeScreen />
-		</MockApp>,
+			<WelcomeScreen key={key} />
+		</MockApp>
 	);
+	const view = render(app("first"));
+	/** Welcome again on the same backend (the project closed and Welcome came back). */
+	const remount = () => view.rerender(app("again"));
 	const mock = () => {
 		if (!backend) throw new Error("no backend");
 		return backend;
@@ -107,7 +110,15 @@ function renderWelcome({ folders, prepare, ...options }: Setup = {}) {
 					),
 			).toBe(true),
 		);
-	return { clock, asked, mock, kinds, checked, user: userEvent.setup() };
+	return {
+		clock,
+		asked,
+		mock,
+		kinds,
+		checked,
+		remount,
+		user: userEvent.setup(),
+	};
 }
 
 const openFolder = () =>
@@ -144,20 +155,18 @@ describe("WelcomeScreen: the toolchain check", () => {
 	});
 
 	it("does not check again on a second Welcome once a result is known", async () => {
-		const first = renderWelcome();
-		await first.checked();
-		const backend = first.mock();
-		// A second Welcome on the same backend (the project closed and Welcome came back).
-		render(
-			<MockApp options={{ project: null }} onReady={() => {}}>
-				<WelcomeScreen />
-			</MockApp>,
-		);
+		const { checked, kinds, remount } = renderWelcome();
+		await checked();
 		await waitFor(() =>
-			expect(
-				backend.jobs.list().filter((j) => j.kind === "toolchain.detect"),
-			).toHaveLength(1),
+			expect(screen.getAllByText("Found").length).toBeGreaterThanOrEqual(9),
 		);
+		remount();
+		// The new Welcome shows the known result at once, and starts nothing.
+		await waitFor(() =>
+			expect(screen.getAllByText("Found").length).toBeGreaterThanOrEqual(9),
+		);
+		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		expect(kinds()).toEqual(["toolchain.detect"]);
 	});
 
 	it("shows every tool as checking while the first check runs", async () => {

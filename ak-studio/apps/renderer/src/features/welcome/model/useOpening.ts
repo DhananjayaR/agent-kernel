@@ -24,7 +24,7 @@ import { useCallback, useEffect, useState } from "react";
 import { startJob, useJob } from "../../../shared/jobs/jobStore";
 import { failureOf } from "../../../shared/patterns/presentError";
 import { projectKeys } from "../../../shared/project/api/keys";
-import { requestStudio } from "../../../shared/query/hooks";
+import { chooseAndOpenFolder } from "../../../shared/project/openFolder";
 
 /** Which not-an-OAK-project modal: the job's `notAProject` kinds, and an unreadable folder. */
 export type NotAProjectKind = "python" | "empty" | "other" | "unreadable";
@@ -98,17 +98,16 @@ export function useOpening(): Opening {
 		}
 	}, []);
 
+	// The same path as the shell's Open folder (shell.openFolder): one helper for both.
 	const openFolder = useCallback(async () => {
 		setError(undefined);
-		let path: string | undefined;
 		try {
-			({ path } = await requestStudio("project.chooseFolder", {}));
+			const started = await chooseAndOpenFolder();
+			if (started) setAttempt(started);
 		} catch (reason) {
 			setError(failureOf(reason));
-			return;
 		}
-		if (path !== undefined) await open(path);
-	}, [open]);
+	}, []);
 
 	const kind = modalKindOf(job);
 	return {

@@ -409,3 +409,33 @@ export const Settings = {
 		);
 	},
 };
+
+/** The missing-tool banner and its link at 1000 px, the window's minimum. */
+export const FirstLaunchToolMissing1000 = {
+	...FirstLaunchToolMissing,
+	...atViewport("studio1000"),
+};
+
+/** "Folder not found" and "Remove from list" in the row at 1000 px, the window's minimum. */
+export const RecentListFolderMissing1000 = {
+	...RecentListFolderMissing,
+	...atViewport("studio1000"),
+};
+
+/** The five version forms at 1000 px, the window's minimum. */
+export const RecentListVersions1000 = {
+	...RecentListVersions,
+	...atViewport("studio1000"),
+};
+
+/** The opening job at 1000 px, the window's minimum. */
+export const Opening1000 = {
+	...Opening,
+	...atViewport("studio1000"),
+};
+
+/** The Commands dialog (1080 px, narrowed to the window less its margin) at 1000 px, the window's minimum. */
+export const CommandsDialog1000 = {
+	...CommandsDialog,
+	...atViewport("studio1000"),
+};

@@ -41,7 +41,7 @@ const LIVE: ReadonlySet<Job["state"]> = new Set([
 ]);
 
 /** Whether the opening job shows inline: running for a second, or ended in a way no modal or shell shows. */
-function showOpening(job: Job | undefined, now: number): boolean {
+export function showOpening(job: Job | undefined, now: number): boolean {
 	if (!job) return false;
 	if (LIVE.has(job.state))
 		return (
