@@ -78,7 +78,11 @@ hook or screen test goes through the real services.
   render a hook with `{ wrapper }`; dispose it in `afterEach`. `MockApp` (`apps/renderer/src/test/MockApp.tsx`) is the
   same for a screen, inside a router, with the patterns' clock set to the mock's.
 - Both start with `support-triage` open (`TEST_START_PROJECT`), opened by the real `project.open` job before the first
-  answer, so a shell screen sees a project. `project: null` starts at Welcome; `"older-minor"` (OAK 0.9.3, below the
+  answer, so a shell screen sees a project. That project's id is derived from its folder, not its name: read it with
+  `(await backend.transport.request("project.current", {})).project?.id`, as `StatusBarSlot.test.tsx` does. A
+  generated `--project` hook test does it the other way: `createMockBackend()` (no project open) and a scope opened
+  by hand under the id `"support-triage"` at `MOCK_PROJECT_ROOT`; pass that backend its options
+  (`createMockBackend({ launcherScript })`) and keep the generated scope. `project: null` starts at Welcome; `"older-minor"` (OAK 0.9.3, below the
   floor) and `"no-environment"` (a constraint only) stage the other version states.
 - The other options (`MockTransportOptions` in `apps/renderer/src/shared/bridge/mockTransport.ts`):
 

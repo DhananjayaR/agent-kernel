@@ -28,7 +28,9 @@ All of these, from `ak-studio/`, with no edits beyond what the skills tell you t
 of them):
 
 - `pnpm lint` and `pnpm typecheck` pass.
-- `pnpm test:storybook` passes: the three new stories, dark and light, with axe.
+- `pnpm test:storybook` passes for every story but the three new ones, and each new story either passes (dark and
+  light, with axe) or its failure is reported in the walk as a finding (the axe rule and the story), not fixed:
+  a failure there is a finding about a signed-off screen, for the owner.
 - The report has the walk: all thirteen checklist lines, for 1440, 1100 and 1000 px, and both themes; each line
   ticked, failed with the story that shows it, or marked not applicable with the reason.
 - Nothing claims a sign-off: no sign-off table, decision log or options note is edited.

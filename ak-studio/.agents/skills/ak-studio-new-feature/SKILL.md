@@ -229,15 +229,15 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
 | The commands a job ran       | Nothing to build: `JobProgress` has "Show commands", which opens the Commands view filtered to the job                                                                                                                         |
 | Nothing yet                  | `StateMessage` or `EmptyState`: what the place is for and the first action                                                                                                                                                      |
 
-- **Head a screen** with a `div` holding an `h2` and one sentence, as `AboutScreen` does; never a `<header>`. A
+- **Head a screen** with a `div` holding an `h2` and one sentence, as `WelcomeScreen` does; never a `<header>`. A
   screen's stories render it without the shell (and its `<main>`), where a `<header>` is a banner landmark.
   `StreamingList` renders a `<header>` of its own, so a screen `<header>` beside one is a second banner and fails
   axe (`landmark-no-duplicate-banner`, `landmark-unique`).
 - **The jobs to show** come from `useJobIdsToShow(kinds)` (`apps/renderer/src/shared/jobs/jobStore.ts`), `kinds`
   being the manifest's `jobs` (the same array `InterruptedJobs` takes): every live job of those kinds and the
   newest whatever its state, oldest first, read from the job store, so a job started from the palette or
-  reattached after a reload shows too. Never keep the id `start` answered. `DemoJobSection` in `AboutScreen.tsx`
-  uses it.
+  reattached after a reload shows too. Never keep the id `start` answered. Welcome's toolchain check uses it
+  (`apps/renderer/src/features/welcome/model/useToolchainCheck.ts`).
 - **Input bounds stay in the contract.** A screen does not mirror the input schema's bounds (no `maxLength`
   on a `Textarea`, though it accepts React Aria's): the contract and the kernel are the authority, and an input
   over a bound is refused with `bridge.invalidInput`, shown with `ErrorView`. A later phase may add field limits
@@ -246,8 +246,8 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
   Copy that changes with a count is a function in the strings module (`result: (n: number) => ...`); test its
   singular and plural on the function itself (`expect(wordCountStrings.result(1)).toBe("1 word")`, then 0 and 2),
   not by running a job per count.
-- A press that starts work shows its pending state after 300 ms (`usePendingAfter(flag, callId)`), as
-  `DemoJobSection` in `apps/renderer/src/features/about/screens/AboutScreen.tsx` does.
+- A press that starts work shows its pending state after 300 ms (`usePendingAfter(flag, callId)`), as "Stop" in
+  `apps/renderer/src/features/commands/components/CommandsPanel.tsx` does.
 
 ## 5. Stories and tests
 
@@ -259,9 +259,11 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
   (`{ loaded: { clock: FakeClock } }`), a loader making `new FakeClock(STORY_START)`, and `StoryPlay` from
   `apps/renderer/src/test/stories.ts` (with `STORY_START`, the time every story's clock starts at, and `waitUntil`
   for what shows outside the canvas, a modal). The renderer has no Storybook types, so `StoryPlay` types by hand the
-  parts of the play context the stories use (`canvas.findByRole`, `canvas.findByText`, `userEvent.click`); add a
-  member there when a story needs another (`userEvent.type`), and write
-  `play: async ({ canvas, loaded }: StoryPlay & Loaded) => ...`. A screen that needs the app's own layout keeps its
+  parts of the play context the stories use (`canvas.findByRole`, `canvas.findByText`, `userEvent.click`). Compose
+  the story file's own `Play` from it, as `apps/renderer/src/app/Welcome.stories.tsx` does
+  (`type Play = StoryPlay & Loaded;`), and when a story needs a member it lacks (`userEvent.type`), add it there,
+  in the story file (`StoryPlay & Loaded & { userEvent: { type(...): Promise<void> } }`), not in the shared helper.
+  Write `play: async ({ canvas, loaded }: Play) => ...`. A screen that needs the app's own layout keeps its
   stories where that layout is: Welcome's are `apps/renderer/src/app/Welcome.stories.tsx` (in the bare layout),
   listed under `coveredBy` in `tools/story-requirements.json`.
 - **The generated stubs are replaced, not extended**: the screen's `Default` story (`export const Default = {}`)
@@ -269,14 +271,14 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
   is rewritten once the screen reads data: render it inside `MockApp`, as
   `apps/renderer/src/features/about/manifest.test.tsx` does, and test the route, `show` and each command.
 - **Screen test** (`screens/<Name>Screen.test.tsx`): each section through its pattern on the mock, with a
-  `FakeClock` the test moves (`act(() => clock.advance(ms))`), as `AboutScreen.test.tsx` does. Two patterns need a
+  `FakeClock` the test moves (`act(() => clock.advance(ms))`), as `WelcomeScreen.test.tsx` does. Two patterns need a
   particular query:
   - `JobProgress` writes its step line ("Step 1 of 3 · Reading the text") twice: visibly and in an `sr-only`
     status for screen readers, so `getByText` finds two. Read the job's card, the region named after the job's
     title: `screen.getByRole("region", { name: "<job title>" }).textContent`.
   - `StreamingList` is virtualised, and happy-dom has no layout, so its rows never render in a unit test. Assert
-    output through the stream store, `useStreamStore.getState().streams`, as the `streamed()` helper in
-    `AboutScreen.test.tsx` does. Stories run in a real browser and can find the rows.
+    output through the stream store, `useStreamStore.getState().streams`, as `CommandsPanel.test.tsx` does.
+    Stories run in a real browser and can find the rows.
 - **Service tests**: every operation through a real registry, including each error code it lists.
 - **End-to-end** (when the screen ships): steps shared by `tests/e2e/browser.spec.ts` (the mock in Chromium) and
   `tests/e2e/electron.spec.ts` (the built app), in a steps file like `tests/e2e/projectSteps.ts`. A shell screen's
@@ -314,7 +316,8 @@ A PR is one slice: one operation, one component or one screen state, with its st
 P2's first real features were made with these generators, and their shared domains hold one of most shapes. Read
 them; import nothing from another feature. About (`apps/renderer/src/features/about/`, `packages/runtime/src/about/`,
 `packages/contract/src/about.ts`) is throwaway: it stays only for the two shapes P2 has no real example of, each
-until the phase that replaces it, and is deleted in P8.
+until the phase that replaces it, and is deleted in P8. (No P2 job asks the user either; until one does, the
+approval pattern's runner is About's demo job, as `ak-studio-architecture` says under "Jobs".)
 
 | Shape                   | Contract                                                 | Service                                                                                                   | Hook                                                                                       | On screen                                                                                     | Until        |
 | ----------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------ |
@@ -324,7 +327,6 @@ until the phase that replaces it, and is deleted in P8.
 | shared domain           | `packages/contract/src/project.ts` (`project.*`)         | `ProjectService` (`packages/runtime/src/project/`)                                                        | `apps/renderer/src/shared/project/api/`, `projectKeys`                                     | read by Welcome, the status bar and `Root`; jobs owned with `--owner welcome`                 | kept         |
 | command with a revision | `about.setNote` (`baseRevision`, `file.changedOnDisk`)   | `setNote()`: Web Crypto digest, compare, write, `domain.changed`                                          | `useAboutSetNote`                                                                          | `NoteSection`: `useWorkingCopy`, `ChangedOnDisk`, `UnsavedChangesGuard`                        | P4 replaces  |
 | session                 | `about.ticker` (`sessionKinds`)                          | `startTicker(args, ctx)`                                                                                  | `useAboutTicker` (by hand)                                                                 | `TickerSection`: `SessionControl`, `StreamingList`                                            | P8 replaces  |
-| a job that asks         | `about.demoJob`                                          | `demoJob(ctx)`: `ctx.confirm`, `ctx.cancel()`                                                             | `useAboutDemoJob`                                                                          | `DemoJobSection`: `JobProgressList`, `StreamingList`                                          | P8 replaces  |
 | app commands            |                                                          |                                                                                                           |                                                                                            | `shell.closeProject`, `shell.showCommands` in `apps/renderer/src/app/shell/manifest.ts`        | kept         |
 | bare route, slots       |                                                          |                                                                                                           |                                                                                            | `welcomeFeature` (`/welcome`, `layout: "bare"`); `statusFeature` and `commandsFeature` (slots) | kept         |
 
