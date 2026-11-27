@@ -14,6 +14,7 @@ import {
 	protocol,
 	screen,
 	session,
+	shell,
 	type WebContents,
 } from "electron";
 import { BridgeServer, trustedOrigins } from "./bridge/ipcServer";
@@ -271,6 +272,8 @@ function startBridge(): void {
 		jobRecordsDir: join(app.getPath("userData"), JOB_RECORDS_FOLDER),
 		recentFile: join(app.getPath("userData"), RECENT_PROJECTS_FILE),
 		chooseFolder,
+		// app.openExternal: LinkService opens only an https page on security.ts's host list.
+		openExternal: (url) => shell.openExternal(url),
 		log,
 		...(__STUDIO_DEV__ && testHooksOn ? { jobKinds: testJobKinds() } : {}),
 		app: {

@@ -1,0 +1,348 @@
+// KernelService (P2 spec 2.4 and 2.5; P2-plan Task 9, rulings 10, 11 and 15): which OAK version an open project uses,
+// where that answer came from, its Python and frameworks, and the command that upgrades it. Browser-safe, like the
+// rest of packages/runtime, so the desktop app and the browser's mock serve it alike; ../features.ts lists its
+// factory and hands `resolve` to ProjectService as `project.open`'s version step.
+//
+// `resolve` answers fast first, then with the truth (ruling 15). It reads `pyproject.toml` and `uv.lock` through the
+// scope's ProjectFs (milliseconds) and publishes that answer; then it runs the project's own interpreter
+// (`.venv/bin/python -I -c PROBE_SCRIPT`, `.venv\Scripts\python.exe` on Windows; never `uv run`, `uv sync` or pip)
+// through CommandRunner, visibly, with a 15-second limit, and publishes again. The final precedence is the spec's:
+// the installed package, then `uv.lock`, then the constraint's lower bound. An interpreter that is not there, exits
+// with an error, is stopped, or prints nothing usable gives no answer, and the lock or constraint stands. A
+// `pyproject.toml` that cannot be read or parsed is `unknown` naming the file, the interpreter is not asked, and what
+// the environment said last is kept.
+//
+// Each answer is published three ways: into the capability checker (gates compare `gateVersion`), into the scope's
+// `readOnly` flag (set below the floor, cleared otherwise: ruling 11), and as `domain.changed` for `kernel` with the
+// project's id. `kernel.version` answers the last one (`resolving` before the first). When the project's scope is
+// disposed its answer is forgotten and the checker cleared.
+import type {
+	HandlerInputOf,
+	JobResultOf,
+	KernelReading,
+	KernelVersionState,
+	Operations,
+	ProjectId,
+	PythonEnvironment,
+	RecentVersionNote,
+} from "@ak-studio/contract";
+import {
+	effectiveVersion,
+	FLOOR,
+	KNOWN_UP_TO,
+	lowerBound,
+	parseVersion,
+	supportOf,
+} from "@ak-studio/kernel-catalog";
+import type { CommandResult } from "../commands/CommandRunner";
+import type { FeatureDeps, FeatureService } from "../features";
+import type { JobContext } from "../jobs";
+import type { ProjectFs } from "../ports/projectFs";
+import type { RequestRegistrar } from "../registry";
+import type { ProjectScope } from "../scope";
+import { readLockedVersion } from "./lockfile";
+import { PROBE_SCRIPT, type ProbeAnswer, parseProbe } from "./probe";
+import { type Dependency, readDependency } from "./pyproject";
+import { kernelStrings } from "./strings";
+import { upgradeCommand } from "./upgradeCommand";
+
+/** How long the project's interpreter may take to answer (ruling 15). */
+export const PROBE_TIMEOUT_MS = 15_000;
+
+/** The largest `pyproject.toml` read; a bigger one reads as unreadable. */
+const MAX_PYPROJECT_BYTES = 1024 * 1024;
+/** The largest `uv.lock` read; a bigger one is passed over (the constraint answers). */
+const MAX_LOCK_BYTES = 16 * 1024 * 1024;
+
+/** What the project's files say, or that `pyproject.toml` cannot be read. */
+type Files =
+	| { unreadable: true }
+	| { unreadable: false; dependency?: Dependency; locked?: string };
+
+/** What the interpreter said: whether there is one that answered, and its answer. */
+interface Probe {
+	environment: PythonEnvironment;
+	answer?: ProbeAnswer;
+}
+
+/** The interpreter of the project's `.venv`, as an absolute path on the app's platform. */
+export function interpreterOf(root: string, platform: string): string {
+	const windows = platform === "win32";
+	const separator = windows ? "\\" : "/";
+	const tail = windows ? ".venv\\Scripts\\python.exe" : ".venv/bin/python";
+	return root.endsWith(separator)
+		? `${root}${tail}`
+		: `${root}${separator}${tail}`;
+}
+
+/**
+ * What the recent-projects list keeps of a reading: the version shown, a note (read-only below the floor, then newer
+ * than the Studio knows, then not installed) and the installed frameworks. Nothing but frameworks when unknown.
+ */
+export function recentVersionOf(reading: KernelReading): {
+	version?: string;
+	versionNote?: RecentVersionNote;
+	frameworks: string[];
+} {
+	const frameworks = [...reading.frameworks];
+	const state = reading.version;
+	if (state.state !== "resolved") return { frameworks };
+	const note: RecentVersionNote | undefined =
+		state.support === "belowFloor"
+			? "readOnly"
+			: state.support === "newer"
+				? "newer"
+				: state.installed
+					? undefined
+					: "notInstalled";
+	return {
+		version: state.version,
+		...(note === undefined ? {} : { versionNote: note }),
+		frameworks,
+	};
+}
+
+export class KernelService implements FeatureService {
+	readonly #deps: FeatureDeps;
+	/** Each open project's last reading. */
+	readonly #readings = new Map<ProjectId, KernelReading>();
+	/** The scopes whose disposal already forgets their reading. */
+	readonly #watched = new WeakSet<ProjectScope>();
+
+	constructor(deps: FeatureDeps) {
+		this.#deps = deps;
+	}
+
+	/** Answers `kernel.version` for an open project (`project.notOpen` otherwise): the last reading, or resolving. */
+	version({
+		projectId,
+	}: HandlerInputOf<Operations["kernel.version"]>): KernelReading {
+		this.#deps.scopes.require(projectId);
+		return copyOf(this.#readings.get(projectId) ?? RESOLVING);
+	}
+
+	/**
+	 * Finds the OAK version of the open project `projectId` (ruling 15): publishes the answer of `uv.lock` and
+	 * `pyproject.toml`, then the environment's, and answers the last. With a job's `ctx` the interpreter runs as the
+	 * job's command (stopped with it, and a cancel ends the job); without one it runs as the project's own.
+	 */
+	async resolve(
+		projectId: ProjectId,
+		ctx?: JobContext,
+	): Promise<KernelReading> {
+		const scope = this.#deps.scopes.require(projectId);
+		this.#forgetOnDispose(scope);
+		const previous = this.#readings.get(projectId) ?? RESOLVING;
+		const files = await readFiles(scope.fs);
+		if (files.unreadable) {
+			const reading: KernelReading = {
+				...previous,
+				version: unknown(
+					"unreadable",
+					kernelStrings.reasons.unreadable("pyproject.toml"),
+				),
+			};
+			this.#publish(scope, reading);
+			return copyOf(reading);
+		}
+		const base = {
+			extras: [...(files.dependency?.extras ?? [])],
+			upgradeCommand: upgradeCommand(files.dependency, KNOWN_UP_TO),
+			knownUpTo: KNOWN_UP_TO,
+			floor: FLOOR,
+		};
+		this.#publish(scope, {
+			...previous,
+			...base,
+			version: versionFrom(files, undefined),
+		});
+
+		const probe = await this.#probe(scope, ctx);
+		if (ctx?.signal.aborted) ctx.cancel();
+		const reading: KernelReading = {
+			...base,
+			version: versionFrom(files, probe.answer),
+			pythonEnvironment: probe.environment,
+			frameworks: [...(probe.answer?.frameworks ?? [])],
+			...(probe.answer === undefined
+				? {}
+				: { pythonVersion: probe.answer.python }),
+		};
+		this.#publish(scope, reading);
+		return copyOf(reading);
+	}
+
+	/** Runs one `kernel.resolve` job: reads the version again; its result is the last answer. */
+	async resolveJob(
+		{ projectId }: HandlerInputOf<Operations["kernel.resolve"]>,
+		ctx: JobContext,
+	): Promise<JobResultOf<"kernel.resolve">> {
+		const reading = await this.resolve(projectId, ctx);
+		return { version: reading.version };
+	}
+
+	/** Asks the project's interpreter; no interpreter, a failure, a stop or unusable output is no answer. */
+	async #probe(
+		scope: ProjectScope,
+		ctx: JobContext | undefined,
+	): Promise<Probe> {
+		const request = {
+			executable: interpreterOf(scope.root, this.#deps.app.platform),
+			args: ["-I", "-c", PROBE_SCRIPT],
+			cwd: scope.root,
+			timeoutMs: PROBE_TIMEOUT_MS,
+		};
+		const result: CommandResult = ctx
+			? await ctx.run(request)
+			: await this.#deps.commandRunner.run({
+					...request,
+					projectId: scope.projectId,
+				});
+		if (result.notFound) return { environment: "none" };
+		if (result.stopped || result.exitCode !== 0)
+			return { environment: "unreadable" };
+		const answer = parseProbe(result.stdout);
+		return answer === undefined
+			? { environment: "unreadable" }
+			: { environment: "ready", answer };
+	}
+
+	/** Records a reading and announces it: the checker, the read-only flag, `domain.changed`. */
+	#publish(scope: ProjectScope, reading: KernelReading): void {
+		// A scope closed meanwhile (a cancelled open) keeps nothing.
+		if (scope.disposed) return;
+		const { projectId } = scope;
+		this.#readings.set(projectId, reading);
+		this.#deps.capabilities.set(projectId, reading.version);
+		scope.readOnly =
+			reading.version.state === "resolved" &&
+			reading.version.support === "belowFloor";
+		this.#deps.events.emit({
+			type: "domain.changed",
+			domain: "kernel",
+			projectId,
+		});
+	}
+
+	/** Forgets the project's reading, and clears the checker, when its scope is disposed (once per scope). */
+	#forgetOnDispose(scope: ProjectScope): void {
+		if (this.#watched.has(scope)) return;
+		this.#watched.add(scope);
+		scope.onDispose(() => {
+			this.#readings.delete(scope.projectId);
+			this.#deps.capabilities.clear(scope.projectId);
+		});
+	}
+
+	register(registry: RequestRegistrar<Operations>): void {
+		registry.handle("kernel.version", (input) => this.version(input));
+		this.#deps.jobs.define("kernel.resolve", (input, ctx) =>
+			this.resolveJob(input, ctx),
+		);
+		registry.handle(
+			"kernel.resolve",
+			this.#deps.jobs.handler("kernel.resolve"),
+		);
+	}
+}
+
+/** The reading before the first answer. */
+const RESOLVING: KernelReading = {
+	version: { state: "resolving" },
+	pythonEnvironment: "none",
+	frameworks: [],
+	extras: [],
+	knownUpTo: KNOWN_UP_TO,
+	floor: FLOOR,
+};
+
+function copyOf(reading: KernelReading): KernelReading {
+	return {
+		...reading,
+		version: { ...reading.version },
+		frameworks: [...reading.frameworks],
+		extras: [...reading.extras],
+	};
+}
+
+function unknown(
+	cause: "noDependency" | "noLowerBound" | "unreadable",
+	reason: string,
+): KernelVersionState {
+	return { state: "unknown", cause, reason };
+}
+
+/**
+ * The version state from what was found, in the spec's order: the installed package, `uv.lock`, the constraint's
+ * lower bound. A version that does not parse is no answer from its source.
+ */
+function versionFrom(
+	files: Extract<Files, { unreadable: false }>,
+	answer: ProbeAnswer | undefined,
+): KernelVersionState {
+	const constraint =
+		files.dependency?.specifier === undefined ||
+		files.dependency.specifier === ""
+			? {}
+			: { constraint: files.dependency.specifier };
+	const resolved = (
+		version: string | undefined,
+		source: "environment" | "lock" | "constraint",
+	): KernelVersionState | undefined => {
+		if (version === undefined || parseVersion(version) === undefined)
+			return undefined;
+		return {
+			state: "resolved",
+			version,
+			source,
+			installed: source === "environment",
+			...constraint,
+			support: supportOf(version),
+			gateVersion: effectiveVersion(version),
+		};
+	};
+	const found =
+		resolved(answer?.version, "environment") ?? resolved(files.locked, "lock");
+	if (found) return found;
+	if (files.dependency === undefined) {
+		return unknown("noDependency", kernelStrings.reasons.noDependency);
+	}
+	return (
+		resolved(lowerBound(files.dependency.specifier), "constraint") ??
+		unknown("noLowerBound", kernelStrings.reasons.noLowerBound)
+	);
+}
+
+/**
+ * Reads `pyproject.toml` (its agentkernel line) and `uv.lock` (agentkernel's locked version). A missing
+ * `pyproject.toml` has no line; one that cannot be read, is too big or is not TOML is unreadable. A `uv.lock` that
+ * is missing, unreadable, too big or not TOML is passed over.
+ */
+async function readFiles(fs: ProjectFs): Promise<Files> {
+	let dependency: Dependency | undefined;
+	try {
+		if (await fs.exists("pyproject.toml")) {
+			if ((await fs.stat("pyproject.toml")).size > MAX_PYPROJECT_BYTES)
+				return { unreadable: true };
+			dependency = readDependency((await fs.read("pyproject.toml")).content);
+		}
+	} catch {
+		return { unreadable: true };
+	}
+	let locked: string | undefined;
+	try {
+		if (
+			(await fs.exists("uv.lock")) &&
+			(await fs.stat("uv.lock")).size <= MAX_LOCK_BYTES
+		) {
+			locked = readLockedVersion((await fs.read("uv.lock")).content);
+		}
+	} catch {
+		locked = undefined;
+	}
+	return {
+		unreadable: false,
+		...(dependency === undefined ? {} : { dependency }),
+		...(locked === undefined ? {} : { locked }),
+	};
+}

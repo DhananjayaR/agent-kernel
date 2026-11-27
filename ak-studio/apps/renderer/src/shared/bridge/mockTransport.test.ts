@@ -258,7 +258,7 @@ describe("mockTransport", () => {
 			root: MOCK_PROJECT_ROOT,
 			fs: fixture,
 		});
-		expect(scope.fs).toBe(fixture);
+		expect(scope.holds(fixture)).toBe(true);
 	});
 
 	it("serves an override in place of a service's own handler", async () => {

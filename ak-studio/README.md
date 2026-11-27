@@ -40,6 +40,7 @@ pnpm check-palette        # no default-palette class, arbitrary value or colour 
 pnpm check-classes        # no arbitrary value (p-[13px], gap-(--x)) or inline colour style in their .ts/.tsx
 pnpm check-stories        # every component and screen has a stories file with its required stories
 pnpm check-fixture        # the support-triage fixture against agentkernel (ak-py/.venv when present)
+pnpm check-kernel-probe   # the OAK version probe against agentkernel (ak-py/.venv when present; not part of lint)
 pnpm make-app-icon        # render apps/desktop/build/icon.png from branding/logo-mark/oak-mark-orange.svg
 pnpm third-party-notices  # rewrite the bundled-code licences in apps/desktop/resources/THIRD-PARTY-NOTICES.txt
 pnpm storybook            # Storybook dev server for packages/ui on 127.0.0.1:6006

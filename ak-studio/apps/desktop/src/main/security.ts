@@ -1,5 +1,6 @@
 // Security baseline helpers. Only `import type` from electron here: index.ts owns every Electron value, so this
 // file stays unit-testable in plain Node.
+import { INSTALL_HOSTS } from "@ak-studio/runtime";
 import type { Session, WebContents } from "electron";
 
 /** The app's own origin. The renderer is served from here in every build that is not the dev server. */
@@ -224,7 +225,7 @@ export function isNavigationAllowed(
 
 /**
  * Navigation (except, in development, within the dev server), redirects, new windows and webviews are refused.
- * External links are not opened in P1a.
+ * External links open only through `app.openExternal` (LinkService, on the host list below), never from the page.
  */
 export function hardenWebContents(
 	contents: WebContents,
@@ -238,4 +239,46 @@ export function hardenWebContents(
 	contents.on("will-redirect", (event) => event.preventDefault());
 	contents.on("will-attach-webview", (event) => event.preventDefault());
 	contents.setWindowOpenHandler(() => ({ action: "deny" }));
+}
+
+// ---- Links the app opens in the person's browser (app.openExternal, P2 Task 9) ----
+
+/** The OAK docs (`Documentation` in ak-py/pyproject.toml, and every catalog entry's `docs`). */
+export const OAK_DOCS_HOST = "kernel.yaala.ai";
+/** The release notes (`Changelog` in ak-py/pyproject.toml) and the repository's releases. */
+export const RELEASE_NOTES_HOST = "github.com";
+/** On github.com, only pages under the OAK repository: the host alone would allow any repository. */
+export const RELEASE_NOTES_PATH = "/yaalalabs/agent-kernel/";
+
+/**
+ * The hosts a link may open on, compared exactly: the OAK docs, the release notes, and the toolchain's install pages
+ * (INSTALL_HOSTS, the list ToolchainService's install links are checked against, imported rather than copied).
+ */
+export const EXTERNAL_LINK_HOSTS: readonly string[] = [
+	OAK_DOCS_HOST,
+	RELEASE_NOTES_HOST,
+	...INSTALL_HOSTS,
+];
+
+const externalHosts: ReadonlySet<string> = new Set(EXTERNAL_LINK_HOSTS);
+
+/**
+ * Whether `rawUrl` may be opened in the person's browser: an https URL with no user name, password or port, whose
+ * host is on EXTERNAL_LINK_HOSTS exactly (so `kernel.yaala.ai.evil.example` and `evil-kernel.yaala.ai` are refused),
+ * and on github.com under the OAK repository only. Anything that does not parse is refused.
+ */
+export function isExternalLinkAllowed(rawUrl: string): boolean {
+	let url: URL;
+	try {
+		url = new URL(rawUrl);
+	} catch {
+		return false;
+	}
+	if (url.protocol !== "https:") return false;
+	if (url.username !== "" || url.password !== "" || url.port !== "")
+		return false;
+	if (!externalHosts.has(url.hostname)) return false;
+	if (url.hostname === RELEASE_NOTES_HOST)
+		return url.pathname.startsWith(RELEASE_NOTES_PATH);
+	return true;
 }

@@ -12,9 +12,11 @@ import type {
 import type { ProjectScopes } from "@ak-studio/runtime";
 import { MOCK_PROJECT_ROOT } from "./fixtures";
 
-/** What a fixture answer may use from the mock: its project scopes. */
+/** What a fixture answer may use from the mock: its project scopes, and where it records the links it was asked to open. */
 export interface FixtureDeps {
 	scopes: ProjectScopes;
+	/** `app.openExternal`'s record (MockBackend.openedLinks). */
+	openedLinks: string[];
 }
 
 /** A fixture answer for some operations, typed from the contract. */
@@ -28,4 +30,10 @@ export type FixtureHandlers = {
 export const desktopFixtureHandlers: FixtureHandlers = {
 	// The folder dialog: the mock's fixture project, as if the person chose it.
 	"project.chooseFolder": () => ({ path: MOCK_PROJECT_ROOT }),
+	// The link opener: the mock records the address and opens nothing. It does not check the desktop's host list
+	// (security.ts, which the renderer cannot import): a refused link is proved in LinkService's tests.
+	"app.openExternal": ({ url }, { openedLinks }) => {
+		openedLinks.push(url);
+		return {};
+	},
 };

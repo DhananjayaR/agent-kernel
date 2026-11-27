@@ -217,6 +217,63 @@ describe("createCore", () => {
 		expect(toolPath).not.toHaveBeenCalled();
 	});
 
+	it("wires project.open's version step to KernelService (P2 Task 9): the version, the checker and the recent entry", async () => {
+		const root = "/projects/old";
+		const files = {
+			"pyproject.toml":
+				'[project]\nname = "old"\ndependencies = ["agentkernel[openai]==0.9.3"]\n',
+			"uv.lock":
+				'version = 1\n\n[[package]]\nname = "agentkernel"\nversion = "0.9.3"\n',
+		};
+		const folders = new Map<string, FakeProjectFs>();
+		const core = createCore(
+			options({
+				launcher: new FakeProcessLauncher(() => ({ notFound: true })),
+				projectFs: (at) => {
+					const fs =
+						folders.get(at) ?? new FakeProjectFs(at, at === root ? files : {});
+					folders.set(at, fs);
+					return fs;
+				},
+				contract: {
+					operations: {
+						"project.open": contract.operations["project.open"],
+						"project.recent": contract.operations["project.recent"],
+						"kernel.version": contract.operations["kernel.version"],
+					},
+					streams: {},
+				},
+			}),
+		);
+		core.registry.start();
+		await core.registry.request("project.open", { path: root });
+		await vi.waitFor(() =>
+			expect(core.jobs.list()[0]?.state).toBe("succeeded"),
+		);
+		const result = core.jobs.list()[0]?.result as
+			| { project: { id: string } }
+			| undefined;
+		const id = result?.project.id ?? "";
+		expect(
+			await core.registry.request("kernel.version", { projectId: id }),
+		).toMatchObject({
+			ok: true,
+			value: {
+				version: { source: "lock", version: "0.9.3", support: "belowFloor" },
+			},
+		});
+		expect(core.scopes.require(id).readOnly).toBe(true);
+		expect(core.capabilities.status("t.capability", id)).toBe("needs-upgrade");
+		expect(await core.registry.request("project.recent", {})).toMatchObject({
+			ok: true,
+			value: {
+				projects: [
+					{ root, version: "0.9.3", versionNote: "readOnly", frameworks: [] },
+				],
+			},
+		});
+	});
+
 	it("runs commands over the host's launcher with its tool PATH, and serves their records", async () => {
 		const launcher = new FakeProcessLauncher(() => ({ exitCode: 0 }));
 		const core = createCore(

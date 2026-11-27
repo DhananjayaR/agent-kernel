@@ -5,7 +5,8 @@
 // `project.open` has two steps. "Reading the folder" builds the folder's ProjectFs with the host's factory and asks
 // detectProject what it is (reads only; never a process, never a write). A folder that is not an OAK project
 // answers `notAProject` and changes nothing. "Finding the OAK version" opens the new project's scope with that same
-// ProjectFs and calls the version seam (`resolveVersion`, P2 Task 9's KernelService.resolve; a no-op until then).
+// ProjectFs and calls the version seam (`resolveVersion`: KernelService.resolve, wired in ../features.ts), whose
+// answer (the version, a note and the frameworks) the recent entry keeps.
 // Only once both steps are done does the job commit (its point of no return: `job.cancel` is refused from there).
 // Then the project that was open is closed (its scope disposed, its recorded commands dropped), the new one made
 // current, its recent entry written (best effort: a failed write is logged, never a failed open) and
@@ -25,6 +26,7 @@ import {
 	type Project,
 	type ProjectId,
 	RECENT_PROJECTS_LIMIT,
+	type RecentVersionNote,
 } from "@ak-studio/contract";
 import type { FeatureDeps, FeatureService } from "../features";
 import type { JobContext } from "../jobs";
@@ -52,10 +54,17 @@ import { projectStrings } from "./strings";
 export type ResolveVersion = (
 	projectId: ProjectId,
 	ctx: JobContext,
-) => Promise<void>;
+) => Promise<VersionFound | undefined>;
 
-/** The version seam until P2 Task 9: finds nothing. */
-export const NO_VERSION_RESOLVER: ResolveVersion = async () => {};
+/** What the version step found, as the recent entry keeps it (KernelService's `recentVersionOf`). */
+export interface VersionFound {
+	version?: string;
+	versionNote?: RecentVersionNote;
+	frameworks: readonly string[];
+}
+
+/** A version seam that finds nothing (tests; the app's is KernelService.resolve, wired in ../features.ts). */
+export const NO_VERSION_RESOLVER: ResolveVersion = async () => undefined;
 
 export interface ProjectServiceOptions {
 	/** `project.open`'s second step (default: NO_VERSION_RESOLVER). */
@@ -147,8 +156,9 @@ export class ProjectService implements FeatureService {
 		const previous = this.#current;
 		const reopening = previous?.id === project.id;
 		if (!reopening) scopes.open(project.id, { root, fs });
+		let found: VersionFound | undefined;
 		try {
-			await this.#resolveVersion(project.id, ctx);
+			found = await this.#resolveVersion(project.id, ctx);
 			// P2 Task 10's "close this project while jobs run?" prompt goes here, before the point of no return: a
 			// "no" ends the job cancelled with the new scope closed again, as a cancel does.
 			// The point of no return: a job cancelled before it throws here, and from here `job.cancel` is refused,
@@ -168,7 +178,11 @@ export class ProjectService implements FeatureService {
 					root,
 					name: project.name,
 					lastOpenedAt: this.#deps.clock.now(),
-					frameworks: [],
+					...(found?.version === undefined ? {} : { version: found.version }),
+					...(found?.versionNote === undefined
+						? {}
+						: { versionNote: found.versionNote }),
+					frameworks: [...(found?.frameworks ?? [])],
 				}),
 			);
 		} catch (err) {

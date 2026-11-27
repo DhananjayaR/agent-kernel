@@ -20,12 +20,47 @@ describe("ProjectScopes", () => {
 		expect(scopes.get("p2")).toBeUndefined();
 	});
 
-	it("gives a scope the ProjectFs it was opened with, and starts it writable", () => {
+	it("gives a scope the ProjectFs it was opened with, and starts it writable", async () => {
 		const scopes = new ProjectScopes();
-		const fs = new FakeProjectFs("/work/p1");
+		const fs = new FakeProjectFs("/work/p1", { "a.txt": "one" });
 		const scope = scopes.open("p1", { root: "/work/p1", fs });
-		expect(scope.fs).toBe(fs);
+		// The scope's fs is a guard over the one it was opened with: every call reaches that ProjectFs.
+		expect(scope.holds(fs)).toBe(true);
+		expect(scope.holds(new FakeProjectFs("/work/p1"))).toBe(false);
+		expect(scope.fs.root).toBe("/work/p1");
+		expect((await scope.fs.read("a.txt")).content).toBe("one");
 		expect(scope.readOnly).toBe(false);
+		const { revision } = await scope.fs.read("a.txt");
+		await scope.fs.write("a.txt", "two", revision);
+		expect((await fs.read("a.txt")).content).toBe("two");
+	});
+
+	it("refuses every write on a read-only scope with project.readOnly, and still reads (ruling 11)", async () => {
+		const scopes = new ProjectScopes();
+		const fs = new FakeProjectFs("/work/p1", { "a.txt": "one" });
+		const scope = scopes.open("p1", { root: "/work/p1", fs });
+		const { revision } = await scope.fs.read("a.txt");
+		scope.readOnly = true;
+		await expect(scope.fs.write("a.txt", "two", revision)).rejects.toSatisfy(
+			(err) =>
+				err instanceof StudioFailure &&
+				err.error.code === ERROR_CODES.projectReadOnly &&
+				err.error.file === "a.txt",
+		);
+		await expect(scope.fs.write("b.txt", "new", null)).rejects.toBeInstanceOf(
+			StudioFailure,
+		);
+		expect((await fs.read("a.txt")).content).toBe("one");
+		expect(await fs.exists("b.txt")).toBe(false);
+		// Reads, lists and checks are not writes.
+		expect((await scope.fs.read("a.txt")).content).toBe("one");
+		expect(await scope.fs.list("")).toEqual([{ name: "a.txt", kind: "file" }]);
+		expect(await scope.fs.exists("a.txt")).toBe(true);
+		expect((await scope.fs.stat("a.txt")).kind).toBe("file");
+		// Lifted again (a newer version was found): writes go through.
+		scope.readOnly = false;
+		await scope.fs.write("a.txt", "two", revision);
+		expect((await fs.read("a.txt")).content).toBe("two");
 	});
 
 	it("never lets two open projects share one ProjectFs", async () => {
@@ -42,7 +77,7 @@ describe("ProjectScopes", () => {
 		expect(b.fs).not.toBe(a.fs);
 		// Once its project is closed, the ProjectFs is free again.
 		await scopes.close("a");
-		expect(scopes.open("c", { root: "/work/p1", fs }).fs).toBe(fs);
+		expect(scopes.open("c", { root: "/work/p1", fs }).fs.root).toBe("/work/p1");
 	});
 
 	it("refuses to open a project that is already open", () => {

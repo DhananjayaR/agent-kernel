@@ -68,6 +68,18 @@ describe("errorPresentation", () => {
 		}
 	});
 
+	it("presents a read-only project and a refused link with their own titles (P2 Task 9)", () => {
+		const internal = errorPresentation("internal.unexpected").title;
+		expect(errorPresentation("project.readOnly")).toMatchObject({
+			placement: "banner",
+		});
+		expect(errorPresentation("project.readOnly").title).not.toBe(internal);
+		expect(errorPresentation("app.linkNotAllowed")).toMatchObject({
+			placement: "inline",
+		});
+		expect(errorPresentation("app.linkNotAllowed").title).not.toBe(internal);
+	});
+
 	it("places a changed file as a banner over the view, and a background save as a toast", () => {
 		expect(errorPresentation("file.changedOnDisk").placement).toBe("banner");
 		expect(errorPresentation("app.preferencesNotSaved").placement).toBe(

@@ -32,6 +32,10 @@ export const ERROR_PRESENTATIONS: Readonly<
 	// Opening a folder fails on Welcome, beside the folder that was chosen.
 	[C.projectNotFound]: { title: t.projectNotFound, placement: "inline" },
 	[C.projectUnreadable]: { title: t.projectUnreadable, placement: "inline" },
+	// A write refused below the version floor: the view that tried it says so, over the view (ruling 11).
+	[C.projectReadOnly]: { title: t.projectReadOnly, placement: "banner" },
+	// A press on a link: shown beside it.
+	[C.linkNotAllowed]: { title: t.linkNotAllowed, placement: "inline" },
 	// The changed-on-disk pattern: a non-blocking banner over the view, the working copy kept.
 	[C.fileChangedOnDisk]: { title: t.fileChangedOnDisk, placement: "banner" },
 	[C.fileOutsideProject]: { title: t.fileOutsideProject, placement: "inline" },

@@ -223,15 +223,34 @@ export type CommandRecord = z.infer<typeof commandRecordSchema>;
 // ---- The project's OAK version ----
 
 /**
+ * Why a project's OAK version is unknown, for the renderer to choose its copy (the `reason` is the runtime's words):
+ * `pyproject.toml` does not list agentkernel and nothing else answered (`noDependency`); it lists agentkernel with no
+ * lower bound and nothing is installed or locked (`noLowerBound`: add a lower bound, or install); or it cannot be
+ * read or parsed (`unreadable`).
+ */
+export const kernelUnknownCauseSchema = z.enum([
+	"noDependency",
+	"noLowerBound",
+	"unreadable",
+]);
+export type KernelUnknownCause = z.infer<typeof kernelUnknownCauseSchema>;
+
+/**
  * What the Studio knows of an open project's OAK version (P2 rulings 10 and 15): still being read, unknown (with
- * why), or resolved from the installed package (`environment`), `uv.lock` (`lock`) or the dependency's constraint
- * (`constraint`, not installed yet). `support` places it against the catalog's floor and KNOWN_UP_TO.
- * `gateVersion` is the version capability gates compare with: the version itself, a constraint's lower bound, or
- * KNOWN_UP_TO for a newer one. Absent (a constraint with no lower bound) means gates treat the version as unknown.
+ * why, in words and as a `cause`), or resolved from the installed package (`environment`), `uv.lock` (`lock`) or the
+ * dependency's constraint (`constraint`, not installed yet; `version` is its lower bound). `version` is what the
+ * project uses, for display; `gateVersion` is what capability gates compare with: the version itself, or
+ * KNOWN_UP_TO for a newer one. Never collapse the two. `support` places the version against the catalog's floor and
+ * KNOWN_UP_TO. A constraint with no lower bound is `unknown` (`noLowerBound`), so KernelService always writes a
+ * `gateVersion` on a resolved state; absent, gates would treat the version as unknown.
  */
 export const kernelVersionStateSchema = z.discriminatedUnion("state", [
 	z.object({ state: z.literal("resolving") }),
-	z.object({ state: z.literal("unknown"), reason: z.string() }),
+	z.object({
+		state: z.literal("unknown"),
+		reason: z.string(),
+		cause: kernelUnknownCauseSchema.optional(),
+	}),
 	z.object({
 		state: z.literal("resolved"),
 		version: z.string(),

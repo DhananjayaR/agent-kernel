@@ -501,6 +501,41 @@ describe("ServiceRegistry capability refusal", () => {
 		expect(registry.started).toBe(false);
 	});
 
+	it("fails start-up when an operation names a capability and has no projectId in its input (P2 Task 9)", () => {
+		// A gated operation without a project cannot be checked against any version: it would always answer
+		// kernel.versionUnknown, so it is refused at start-up, not on first use.
+		const unscoped = command({
+			name: "t.unscoped",
+			input: z.strictObject({ text: z.string() }),
+			output: z.object({}),
+			capability: "t.capability",
+		});
+		const registry = new ServiceRegistry({
+			contract: { operations: { "t.unscoped": unscoped }, streams: {} },
+			log: vi.fn(),
+			capabilities: { status: () => "available" },
+		});
+		registry.handle("t.unscoped", () => ({}));
+		expect(() => registry.start()).toThrow(
+			/t\.unscoped names a capability \(t\.capability\) but its input has no projectId/,
+		);
+		expect(registry.started).toBe(false);
+		// The same operation with a projectId starts.
+		const scoped = command({
+			name: "t.scoped",
+			input: z.strictObject({ projectId: z.string(), text: z.string() }),
+			output: z.object({}),
+			capability: "t.capability",
+		});
+		const ok = new ServiceRegistry({
+			contract: { operations: { "t.scoped": scoped }, streams: {} },
+			log: vi.fn(),
+			capabilities: { status: () => "available" },
+		});
+		ok.handle("t.scoped", () => ({}));
+		expect(() => ok.start()).not.toThrow();
+	});
+
 	it("starts with no checker when no operation names a capability", () => {
 		const registry = new ServiceRegistry({
 			contract: testContract,

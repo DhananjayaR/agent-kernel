@@ -3,7 +3,9 @@
 // mock, both through createCore) is checked whole by core.test.ts, registerServices.test.ts and
 // mockTransport.test.ts, which start a registry over the real contract.
 import { operations } from "@ak-studio/contract";
+import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
 import { describe, expect, it, vi } from "vitest";
+import { CatalogCapabilityChecker } from "./capabilities";
 import { CommandRunner } from "./commands/CommandRunner";
 import { EventBus } from "./events";
 import { registerFeatureServices } from "./features";
@@ -62,6 +64,7 @@ function deps() {
 		events,
 		scopes,
 		masker,
+		capabilities: new CatalogCapabilityChecker({ catalog: KERNEL_CATALOG }),
 	};
 }
 

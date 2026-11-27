@@ -4,11 +4,13 @@
 import "./zodConfig";
 
 export * from "./about";
+export * from "./app";
 export * from "./commands";
 export * from "./domain";
 export * from "./errors";
 export * from "./events";
 export * from "./jobs";
+export * from "./kernel";
 export * from "./operations";
 export * from "./project";
 export * from "./sessions";

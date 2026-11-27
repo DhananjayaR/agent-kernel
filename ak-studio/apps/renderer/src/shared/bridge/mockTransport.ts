@@ -82,10 +82,13 @@ export type MockStreamHandlers = {
 	) => () => void;
 };
 
-/** The operations the mock answers from fixtures: the app's own and the window's. The services serve the rest. */
-export type MockFixtureName = Extract<
-	OperationName,
-	`app.${string}` | `window.${string}`
+/**
+ * The operations the mock answers from fixtures here: the app's own and the window's. The services serve the rest,
+ * and desktopFixtures.ts answers the desktop-only services' (`app.openExternal` among them).
+ */
+export type MockFixtureName = Exclude<
+	Extract<OperationName, `app.${string}` | `window.${string}`>,
+	"app.openExternal"
 >;
 
 /**
@@ -214,6 +217,8 @@ export interface MockBackend {
 	/** The recent-projects list, in memory (`recent.data.entries`). */
 	recent: InMemoryRecentStore;
 	watcher: FakeWatcher;
+	/** Every address `app.openExternal` was asked to open, in order: the mock opens nothing. */
+	openedLinks: string[];
 }
 
 type AnyRequestHandler = (input: unknown) => unknown;
@@ -281,6 +286,7 @@ export function createMockBackend(
 	// What createCore's services serve; anything else the mock serves is added, not replaced.
 	const left = new Set(registry.missingHandlers());
 	const mockWindow = createMockWindow();
+	const openedLinks: string[] = [];
 	const requests: Record<string, AnyRequestHandler> = {
 		...(defaultMockHandlers(
 			"system",
@@ -293,6 +299,7 @@ export function createMockBackend(
 				(input: unknown) =>
 					(answer as (input: unknown, deps: FixtureDeps) => unknown)(input, {
 						scopes,
+						openedLinks,
 					}),
 			]),
 		),
@@ -334,6 +341,7 @@ export function createMockBackend(
 		projectFs,
 		recent,
 		watcher,
+		openedLinks,
 	};
 }
 

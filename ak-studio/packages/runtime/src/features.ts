@@ -7,11 +7,13 @@
 // apps/desktop instead (`pnpm new:operation --desktop`).
 import type { Operations, Platform } from "@ak-studio/contract";
 import { AboutService } from "./about/AboutService";
+import type { CatalogCapabilityChecker } from "./capabilities";
 import type { CommandRunner } from "./commands/CommandRunner";
 import { CommandsService } from "./commands/CommandsService";
 import type { EventBus } from "./events";
 import type { Log } from "./host";
 import type { JobService } from "./jobs";
+import { KernelService, recentVersionOf } from "./kernel/KernelService";
 import type { Clock } from "./ports/clock";
 import type { ProjectFs } from "./ports/projectFs";
 import type { RecentStore } from "./ports/recentStore";
@@ -58,6 +60,11 @@ export interface FeatureDeps {
 	readonly events: EventBus;
 	readonly scopes: ProjectScopes;
 	readonly masker: SecretMasker;
+	/**
+	 * The registry's capability checker (createCore builds it): KernelService writes each open project's
+	 * KernelVersionState into it, and clears it when the project closes.
+	 */
+	readonly capabilities: CatalogCapabilityChecker;
 	/** Where a service reports a failure it carries on from (a recent-list write); masked by createCore. */
 	readonly log: Log;
 }
@@ -71,6 +78,7 @@ export interface FeatureService {
 const FEATURE_SERVICES: readonly ((deps: FeatureDeps) => FeatureService)[] = [
 	(deps) => new AboutService(deps),
 	(deps) => new CommandsService(deps),
+	(deps) => new KernelService(deps),
 	(deps) => new ProjectService(deps),
 	(deps) => new ToolchainService(deps),
 ];
@@ -83,9 +91,19 @@ export function registerFeatureServices(
 	registry: RequestRegistrar<Operations>,
 	deps: FeatureDeps,
 ): FeatureService[] {
-	return FEATURE_SERVICES.map((create) => {
+	const services = FEATURE_SERVICES.map((create) => {
 		const service = create(deps);
 		service.register(registry);
 		return service;
 	});
+	// `project.open`'s second step finds the OAK version (P2 Task 9): ProjectService's seam is KernelService.resolve,
+	// and the recent entry keeps what it found.
+	const project = services.find((s) => s instanceof ProjectService);
+	const kernel = services.find((s) => s instanceof KernelService);
+	if (project && kernel) {
+		project.setVersionResolver(async (projectId, ctx) =>
+			recentVersionOf(await kernel.resolve(projectId, ctx)),
+		);
+	}
+	return services;
 }

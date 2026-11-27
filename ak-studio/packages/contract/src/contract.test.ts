@@ -7,7 +7,12 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ERROR_CODES } from "./errors";
 import { jobKinds, operations, sessionKinds, streams } from "./operations";
-import type { JobKindMap, SessionKindMap, ShapedOperation } from "./shapes";
+import {
+	type JobKindMap,
+	job,
+	type SessionKindMap,
+	type ShapedOperation,
+} from "./shapes";
 
 // ---- A recursive walk over zod 4 schemas (test-only) ----
 
@@ -195,6 +200,26 @@ describe("the schema walk (self-test)", () => {
 const allOperations = Object.values(operations) as ShapedOperation[];
 // Typed views of the kind maps (the About slice's demo job and ticker are their first entries).
 const allJobKinds = Object.entries(jobKinds as JobKindMap);
+
+/** Whether a job kind's input has a `projectId` field. */
+function takesProjectId(op: { input: unknown }): boolean {
+	const shape = (op.input as { shape?: Record<string, unknown> }).shape;
+	return shape !== undefined && "projectId" in shape;
+}
+
+/** The job kinds whose input has a projectId but whose errors omit project.notOpen. */
+function jobsWithoutNotOpen(
+	kinds: ReadonlyArray<
+		readonly [string, { input: unknown; errors: readonly string[] }]
+	>,
+): string[] {
+	return kinds
+		.filter(
+			([, op]) =>
+				takesProjectId(op) && !op.errors.includes(ERROR_CODES.projectNotOpen),
+		)
+		.map(([name]) => name);
+}
 const allSessionKinds = Object.entries(sessionKinds as SessionKindMap);
 
 describe("the contract's maps", () => {
@@ -257,12 +282,45 @@ describe("error codes", () => {
 	});
 
 	it("lists project.notOpen for every job kind whose input has a projectId (JobService refuses a closed project)", () => {
-		for (const [name, op] of allJobKinds) {
-			const shape = (op.input as { shape?: Record<string, unknown> }).shape;
-			if (shape && "projectId" in shape) {
-				expect(op.errors, name).toContain(ERROR_CODES.projectNotOpen);
-			}
-		}
+		const subjects = allJobKinds.filter(([, op]) => takesProjectId(op));
+		// The rule has real subjects (kernel.resolve from P2 Task 9), so it checks something.
+		expect(subjects.map(([name]) => name)).toContain("kernel.resolve");
+		expect(jobsWithoutNotOpen(allJobKinds)).toEqual([]);
+	});
+
+	it("the project.notOpen rule catches a job kind with a projectId that omits it (self-test)", () => {
+		const forgot = job({
+			name: "t.forgot",
+			input: z.strictObject({ projectId: z.string() }),
+			result: z.object({}),
+			title: "Forgot",
+			cancellable: true,
+			survivesQuit: false,
+		});
+		const listed = job({
+			name: "t.listed",
+			input: z.strictObject({ projectId: z.string() }),
+			result: z.object({}),
+			title: "Listed",
+			cancellable: true,
+			survivesQuit: false,
+			errors: [ERROR_CODES.projectNotOpen],
+		});
+		const noProject = job({
+			name: "t.noProject",
+			input: z.strictObject({}),
+			result: z.object({}),
+			title: "No project",
+			cancellable: true,
+			survivesQuit: false,
+		});
+		expect(
+			jobsWithoutNotOpen([
+				["t.forgot", forgot],
+				["t.listed", listed],
+				["t.noProject", noProject],
+			]),
+		).toEqual(["t.forgot"]);
 	});
 
 	it("lists only domain codes: the bridge's own codes and internal.unexpected are implicit for every operation", () => {

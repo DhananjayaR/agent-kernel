@@ -1,7 +1,7 @@
 // The main process's user-facing copy, in one place (the copy rules: sentence case, OAK's words, what happened
 // and then what to do): the native quit and unload dialogs (P1b ruling 11), shown by index.ts and built in
-// quit.ts, and the folder dialog's title (project.chooseFolder). The services' error messages live with the
-// runtime's strings.
+// quit.ts, the folder dialog's title (project.chooseFolder), and the desktop-only services' error messages
+// (`serviceStrings`). The runtime services' messages live with the runtime's strings.
 
 const plural = (n: number, one: string, many: string) =>
 	n === 1 ? `1 ${one}` : `${n} ${many}`;
@@ -53,4 +53,11 @@ export const dialogStrings = {
 	chooseFolder: {
 		title: "Open a project folder",
 	},
+} as const;
+
+/** The desktop-only services' error messages. */
+export const serviceStrings = {
+	/** `app.linkNotAllowed` (LinkService). */
+	linkNotAllowed:
+		"This link is not on the list of pages the Studio opens: the OAK docs and release notes, and the install pages of the tools it checks. Open it in your browser yourself if you trust it.",
 } as const;

@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { cruise } from "../cruise-lib.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const EXPECTED_MODULES = 53;
+// Each planted file, and each package a planted file imports (unresolved here: the fixture has no node_modules).
+const EXPECTED_MODULES = 55;
 const expected = [
 	["renderer-ui-no-electron", "apps/renderer/src/violation.ts"], // resolves via fixture node_modules
 	["renderer-ui-no-electron", "apps/renderer/src/required.ts"], // require()
@@ -59,6 +60,7 @@ const unexpected = [
 	["contract-only-zod", "packages/contract/src/violation.test.ts"],
 	["*", "packages/runtime/src/allowed.ts"], // contract, zod and itself
 	["*", "packages/runtime/src/usesCatalog.ts"], // @ak-studio/kernel-catalog (the capability checker)
+	["*", "packages/runtime/src/usesToml.ts"], // smol-toml (ruling 12)
 	["runtime-only-contract-zod", "packages/runtime/src/violation.test.ts"],
 	["*", "apps/renderer/src/features/a/index.ts"], // a feature's own files
 	["renderer-feature-isolation", "apps/renderer/src/features/a/usesApp.ts"], // judged by the app rule only

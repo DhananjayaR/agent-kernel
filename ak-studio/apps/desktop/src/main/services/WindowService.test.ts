@@ -121,9 +121,15 @@ describe("WindowService", () => {
 				}),
 			)
 			.register(new SessionService({ events, streams, scopes, masker }));
-		// The app's own requests are AppService's; the features' are their services'.
+		// The app's own requests are AppService's and LinkService's; the features' are their services'.
 		expect(
 			registry.missingHandlers().filter((name) => /^(app|window)\./.test(name)),
-		).toEqual(["app.info", "app.setLayout", "app.setTheme", "app.setUnsaved"]);
+		).toEqual([
+			"app.info",
+			"app.openExternal",
+			"app.setLayout",
+			"app.setTheme",
+			"app.setUnsaved",
+		]);
 	});
 });

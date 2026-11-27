@@ -15,6 +15,8 @@ export const errorStrings = {
 		projectNotOpen: "No project is open",
 		projectNotFound: "The folder is not there",
 		projectUnreadable: "The folder cannot be read",
+		projectReadOnly: "This project is open read-only",
+		linkNotAllowed: "This link cannot be opened from the app",
 		fileChangedOnDisk: "The file changed on disk",
 		fileOutsideProject: "The path is outside the project folder",
 		fileNotFound: "The file is not in the project folder",

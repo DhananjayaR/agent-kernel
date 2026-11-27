@@ -54,6 +54,7 @@ describe("the operations map", () => {
 			);
 		expect(names.filter((n) => core.test(n))).toEqual([
 			"app.info",
+			"app.openExternal",
 			"app.setLayout",
 			"app.setTheme",
 			"app.setUnsaved",

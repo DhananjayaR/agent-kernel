@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { INSTALL_HOSTS } from "@ak-studio/runtime";
 import type { WebContents } from "electron";
 import { describe, expect, it } from "vitest";
 import {
@@ -7,7 +8,9 @@ import {
 	buildCsp,
 	DEV_REACT_PREAMBLE_HASH,
 	describeOrigin,
+	EXTERNAL_LINK_HOSTS,
 	hardenWebContents,
+	isExternalLinkAllowed,
 	isLoopbackDevServerUrl,
 	isNavigationAllowed,
 	isRequestAllowed,
@@ -260,5 +263,60 @@ describe("hardenWebContents", () => {
 		expect(open("https://example.com/")).toEqual({ action: "deny" });
 		expect(open(APP_URL)).toEqual({ action: "deny" });
 		expect(open(`${DEV}/`)).toEqual({ action: "deny" });
+	});
+});
+
+describe("isExternalLinkAllowed (app.openExternal, P2 Task 9)", () => {
+	it("allows an https page on the OAK docs, the release notes and every install host", () => {
+		expect(
+			isExternalLinkAllowed("https://kernel.yaala.ai/docs/installation"),
+		).toBe(true);
+		expect(
+			isExternalLinkAllowed(
+				"https://github.com/yaalalabs/agent-kernel/blob/develop/CHANGELOG.md",
+			),
+		).toBe(true);
+		expect(
+			isExternalLinkAllowed(
+				"https://github.com/yaalalabs/agent-kernel/releases",
+			),
+		).toBe(true);
+		for (const host of INSTALL_HOSTS) {
+			expect(isExternalLinkAllowed(`https://${host}/install`), host).toBe(true);
+		}
+	});
+
+	it("takes the install hosts from the toolchain's list, not a copy", () => {
+		for (const host of INSTALL_HOSTS)
+			expect(EXTERNAL_LINK_HOSTS).toContain(host);
+	});
+
+	it("refuses http:, another host, a javascript: URL and an allowed host inside a longer name", () => {
+		for (const url of [
+			"http://kernel.yaala.ai/docs",
+			"https://example.com/",
+			"javascript:alert(1)",
+			"https://kernel.yaala.ai.evil.example/docs",
+			"https://evil-kernel.yaala.ai/docs",
+			"https://evilkernel.yaala.ai/",
+			"https://docs.astral.sh.evil.example/uv",
+			"https://user@evil.example/kernel.yaala.ai",
+			"file:///etc/passwd",
+			"https://kernel.yaala.ai:8443/docs",
+			"not a url",
+			"",
+		]) {
+			expect(isExternalLinkAllowed(url), url).toBe(false);
+		}
+	});
+
+	it("allows github.com only under the OAK repository", () => {
+		expect(isExternalLinkAllowed("https://github.com/someone/else")).toBe(
+			false,
+		);
+		expect(
+			isExternalLinkAllowed("https://github.com/yaalalabs/agent-kernel-evil"),
+		).toBe(false);
+		expect(isExternalLinkAllowed("https://github.com/")).toBe(false);
 	});
 });

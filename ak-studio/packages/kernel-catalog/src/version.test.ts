@@ -63,6 +63,12 @@ describe("lowerBound", () => {
 		["", undefined],
 		["!=0.10.1", undefined],
 		["==0.9.*", undefined],
+		// A release with two parts is its X.Y.0 (PEP 440: 0.10 == 0.10.0), as no-environment's `>=0.10` writes it.
+		[">=0.10", "0.10.0"],
+		["~=0.10", "0.10.0"],
+		[">=0.10,<0.11", "0.10.0"],
+		[">=0.9,>=0.10.2", "0.10.2"],
+		[">=1", undefined],
 	] as const)("%j gives %j", (specifier, expected) => {
 		expect(lowerBound(specifier)).toBe(expected);
 	});

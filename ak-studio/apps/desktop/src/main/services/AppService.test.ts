@@ -30,6 +30,7 @@ import {
 	readPreferences,
 	toPlatform,
 } from "./AppService";
+import { LinkService } from "./LinkService";
 import { WindowService } from "./WindowService";
 
 let dir: string;
@@ -46,7 +47,7 @@ function notUnderTest(): never {
 }
 
 function serve(service: AppService) {
-	// The window, event, stream, job and session services serve the rest, and the features' operations get a
+	// The window, link, event, stream, job and session services serve the rest, and the features' operations get a
 	// handler that is never called, so the registry (which needs every handler) can start.
 	const masker = new SecretMasker();
 	const events = new EventBus({ masker });
@@ -55,6 +56,7 @@ function serve(service: AppService) {
 	const registry = new ServiceRegistry({ masker })
 		.register(service)
 		.register(new WindowService(() => null))
+		.register(new LinkService({ openExternal: async () => {} }))
 		.register(events)
 		.register(streams)
 		.register(

@@ -14,6 +14,7 @@ import {
 	aboutSetNote,
 	aboutTicker,
 } from "./about";
+import { appOpenExternal } from "./app";
 import { commandsList, commandsStop } from "./commands";
 import { platformSchema } from "./domain";
 import { ERROR_CODES, isStudioFailure, type StudioError } from "./errors";
@@ -25,6 +26,7 @@ import {
 	jobsInterrupted,
 	jobsList,
 } from "./jobs";
+import { kernelResolve, kernelVersion } from "./kernel";
 import {
 	projectChooseFolder,
 	projectCurrent,
@@ -170,6 +172,7 @@ export const operations = {
 	"about.note": aboutNote,
 	"about.setNote": aboutSetNote,
 	"app.info": appInfo,
+	"app.openExternal": appOpenExternal,
 	"app.setLayout": appSetLayout,
 	"app.setTheme": appSetTheme,
 	"app.setUnsaved": appSetUnsaved,
@@ -180,6 +183,8 @@ export const operations = {
 	"jobs.dismissInterrupted": jobsDismissInterrupted,
 	"jobs.interrupted": jobsInterrupted,
 	"jobs.list": jobsList,
+	"kernel.resolve": kernelResolve,
+	"kernel.version": kernelVersion,
 	"project.chooseFolder": projectChooseFolder,
 	"project.current": projectCurrent,
 	"project.open": projectOpen,

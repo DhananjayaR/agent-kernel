@@ -18,7 +18,7 @@ const CONTRACT_ALLOWED = [
 ];
 
 // What runtime source may import: itself, @ak-studio/contract, @ak-studio/kernel-catalog (P2-plan ruling 9: the
-// capability checker lives in the runtime) and zod (unresolved or resolved).
+// capability checker lives in the runtime), zod and smol-toml (unresolved or resolved).
 const RUNTIME_ALLOWED = [
 	"^packages/runtime/src/",
 	"^@ak-studio/contract($|/)",
@@ -27,6 +27,9 @@ const RUNTIME_ALLOWED = [
 	"^packages/kernel-catalog/",
 	"^zod($|/)",
 	"(^|/)node_modules/zod/",
+	// TOML (pyproject.toml, uv.lock), P2-plan ruling 12: pure JavaScript, no dependencies, runs in the browser.
+	"^smol-toml($|/)",
+	"(^|/)node_modules/smol-toml/",
 ];
 
 // The renderer's layers (apps/renderer/src): app/ composes features/, which build on shared/. main.tsx is the
@@ -92,7 +95,7 @@ module.exports = {
 		{
 			name: "runtime-only-contract-zod",
 			comment:
-				"packages/runtime is browser-safe: it imports only @ak-studio/contract, @ak-studio/kernel-catalog, zod and itself (no Node built-in, no electron).",
+				"packages/runtime is browser-safe: it imports only @ak-studio/contract, @ak-studio/kernel-catalog, zod, smol-toml and itself (no Node built-in, no electron).",
 			severity: "error",
 			from: { path: "^packages/runtime/src/", pathNot: "\\.test\\.ts$" },
 			to: { pathNot: RUNTIME_ALLOWED },

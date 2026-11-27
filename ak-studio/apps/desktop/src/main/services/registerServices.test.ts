@@ -54,6 +54,7 @@ beforeEach(() => {
 		jobRecordsDir: join(root, "jobs"),
 		recentFile: join(root, "recent-projects.json"),
 		chooseFolder: async () => undefined,
+		openExternal: async () => {},
 		log,
 	};
 });

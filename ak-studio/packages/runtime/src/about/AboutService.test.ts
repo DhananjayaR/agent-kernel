@@ -9,7 +9,9 @@ import {
 	type OperationMap,
 	type StreamChunk,
 } from "@ak-studio/contract";
+import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
 import { describe, expect, it, vi } from "vitest";
+import { CatalogCapabilityChecker } from "../capabilities";
 import { CommandRunner } from "../commands/CommandRunner";
 import { EventBus } from "../events";
 import { JobService } from "../jobs";
@@ -80,6 +82,7 @@ function serve() {
 		events,
 		scopes,
 		masker,
+		capabilities: new CatalogCapabilityChecker({ catalog: KERNEL_CATALOG }),
 	}).register({
 		handle: (name, handler) => {
 			handlers.set(name, handler as (input: never) => unknown);

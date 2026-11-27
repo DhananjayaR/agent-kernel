@@ -38,14 +38,16 @@ export function compareVersions(a: Version, b: Version): -1 | 0 | 1 {
 
 /**
  * The lowest version a PEP 440 specifier allows: `">=0.10.2,<0.11"` gives `"0.10.2"`, `"==0.9.3"` gives `"0.9.3"`.
- * Only `>=`, `==`, `===` and `~=` set a lower bound; when none does, or the version is a wildcard, `undefined`.
+ * Only `>=`, `==`, `===` and `~=` set a lower bound; when none does, or the version is a wildcard, `undefined`. A
+ * release written with two parts is its `X.Y.0` (PEP 440 pads with zeros: `>=0.10` gives `"0.10.0"`).
  */
 export function lowerBound(specifier: string): string | undefined {
 	let best: string | undefined;
 	for (const clause of specifier.split(",")) {
 		const m = /^\s*(?:>=|===|==|~=)\s*(\S+)\s*$/.exec(clause);
-		const text = m?.[1];
-		if (text === undefined) continue;
+		const written = m?.[1];
+		if (written === undefined) continue;
+		const text = /^\d+\.\d+$/.test(written) ? `${written}.0` : written;
 		const parsed = parseVersion(text);
 		if (parsed === undefined) continue;
 		const bestParsed = best === undefined ? undefined : parseVersion(best);

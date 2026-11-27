@@ -27,6 +27,7 @@ function services(withTestKinds: boolean) {
 		jobRecordsDir: join(root, "jobs"),
 		recentFile: join(root, "recent-projects.json"),
 		chooseFolder: async () => undefined,
+		openExternal: async () => {},
 		log: vi.fn(),
 		...(withTestKinds ? { jobKinds: testJobKinds() } : {}),
 	});

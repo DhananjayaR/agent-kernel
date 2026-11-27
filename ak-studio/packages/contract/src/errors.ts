@@ -44,12 +44,22 @@ export const ERROR_CODES = {
 	internal: "internal.unexpected",
 	/** AppService could not write the preferences file in the app's data folder. */
 	preferencesNotSaved: "app.preferencesNotSaved",
+	/**
+	 * `app.openExternal` was asked to open an address that is not an https page on the fixed list of hosts (the OAK
+	 * docs and release notes, the toolchain's install pages): nothing was opened.
+	 */
+	linkNotAllowed: "app.linkNotAllowed",
 	/** The operation names a project that has no open scope in this window. */
 	projectNotOpen: "project.notOpen",
 	/** The folder to open is not there (it was moved or deleted, or the path names a file). */
 	projectNotFound: "project.notFound",
 	/** The folder to open is there, but the app may not list it (its permissions). */
 	projectUnreadable: "project.unreadable",
+	/**
+	 * The project is open read-only (its OAK version is below the Studio's floor, P2 ruling 11): the Studio writes
+	 * nothing into it. Reads still work.
+	 */
+	projectReadOnly: "project.readOnly",
 	/**
 	 * A write's `baseRevision` is not the file's current revision. The error carries no content: the caller re-reads
 	 * the resource for the new content, and keeps its working copy as conflicting.

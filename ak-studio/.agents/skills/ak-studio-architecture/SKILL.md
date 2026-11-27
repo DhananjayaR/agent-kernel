@@ -47,7 +47,7 @@ runtime services → `contract`; desktop → `runtime`, `contract`.
 | -------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `packages/ui`                    | React, React Aria, Tailwind, its own `lib/`                                   | `@ak-studio/contract`, `@ak-studio/runtime`, `@ak-studio/kernel-catalog`, anything under `apps/`, anything that fetches data |
 | `packages/contract`              | zod                                                                           | anything else, `@ak-studio/kernel-catalog` included (tests may also import vitest) |
-| `packages/runtime`               | `@ak-studio/contract`, `@ak-studio/kernel-catalog`, zod, itself               | Node built-ins, `electron`, the renderer, `apps/desktop`                  |
+| `packages/runtime`               | `@ak-studio/contract`, `@ak-studio/kernel-catalog`, zod, `smol-toml`, itself  | Node built-ins, `electron`, the renderer, `apps/desktop`                  |
 | `apps/renderer/src/shared`       | `contract`, `ui`, `kernel-catalog`; `runtime` only inside `shared/bridge/` (the mock transport) | `features/`, `app/`                                                       |
 | `apps/renderer/src/features/<a>` | `shared`, `ui`, `contract`                                                    | any other feature, `app/`, `electron`, Node built-ins, `runtime`          |
 | `apps/renderer/src/app`          | everything in the renderer                                                    | `electron`, Node built-ins                                                |
@@ -109,7 +109,10 @@ Rules:
 - A handler for a project-scoped operation calls `this.#deps.scopes.require(projectId)`, which throws
   `project.notOpen`. JobService does it for a job whose input has `projectId`.
 - Each scope holds its project's own `ProjectFs` (`scope.fs`, built by the host's factory `deps.projectFs(root)`;
-  two open projects never share one) and a `readOnly` flag (false until P2 Task 9 sets it).
+  two open projects never share one; `scope.holds(fs)` says which it was opened with) and a `readOnly` flag.
+  KernelService sets `readOnly` for a project below the OAK floor; `scope.fs` is a guard that then refuses every
+  write with `project.readOnly` (reads go through). A write that does not go through `scope.fs` (a command that
+  changes the project, P4's `uv add`) checks `scope.readOnly` itself.
 - `ProjectService` (`packages/runtime/src/project/`) opens scopes: `project.open` builds the folder's ProjectFs with
   `deps.projectFs(root)`, detects it, opens the scope with that same ProjectFs, then closes the project that was
   open. The project's id is the first 16 hex characters of the SHA-256 of its root. Tests that need a scope
@@ -167,8 +170,9 @@ Rules the tests hold you to:
 - `errors` lists only domain codes from `ERROR_CODES` (`packages/contract/src/errors.ts`). The bridge's own
   codes (`bridge.*`) and `internal.unexpected` are implicit and must not be listed. A job whose input has
   `projectId` lists `ERROR_CODES.projectNotOpen`.
-- `capability` names a catalog id. The catalog is empty until P2, so no operation declares one yet (a contract test
-  checks every declared id exists).
+- `capability` names a catalog id (`packages/runtime/src/capabilities.test.ts` checks every declared id exists), and
+  an operation that names one has `projectId` in its input: the capability is checked against that project's
+  version, and `ServiceRegistry.start()` refuses a gated operation without one.
 - Types for handlers and hooks come from the contract, all imported from `@ak-studio/contract`:
   `HandlerInputOf<Operations["x.y"]>`, `HandlerResultOf<Operations["x.y"]>`, `JobResultOf<"x.y">`,
   `SessionArgsOf<"x.y">`, `SessionInfoOf<"x.y">`, `InputOf<"x.y">`, `OutputOf<"x.y">`, and `Revision`; so are the
@@ -193,6 +197,7 @@ A feature's operations are served by one class: `packages/runtime/src/<feature>/
 | `projectFs`, `watcher`, `recent`                            | The ports (`recent`: the recent-projects list, `RecentStore`). `projectFs` is a factory, `(root) => ProjectFs`: a handler reads `scopes.require(projectId).fs`. The mock passes fakes; the desktop's real ones come in P2 Task 5 (until then placeholders that fail on use). |
 | `commandRunner`, `home`, `toolPath`                         | `CommandRunner` runs, records and streams every process (`run({ executable, args, cwd, env?, timeoutMs? })`); a job's runner uses `ctx.run`, which adds the job's signal and id. `home` is the `cwd` of a command run with no project; `toolPath()` the PATH commands get |
 | `jobs`, `sessions`, `streams`, `events`, `scopes`, `masker` | The core services                                                                             |
+| `capabilities`                                              | The registry's `CatalogCapabilityChecker`: KernelService writes each open project's `KernelVersionState` into it |
 | `log`                                                       | Where a service reports a failure it carries on from (masked by `createCore`)                 |
 
 ```ts
@@ -440,7 +445,10 @@ export const EMPTY_PAD_REVISION: Revision =
 - An operation that needs a kernel feature names its catalog id in `capability`. The registry refuses it with
   `kernel.capabilityUnavailable` when the project's version lacks it, and fails closed when no checker is set.
   `createCore` builds the checker (`CatalogCapabilityChecker`, `packages/runtime/src/capabilities.ts`) over the
-  catalog the host passes (`KERNEL_CATALOG`); KernelService writes each open project's `KernelVersionState` into it.
+  catalog the host passes (`KERNEL_CATALOG`); KernelService (`packages/runtime/src/kernel/`) writes each open project's
+  `KernelVersionState` into it: from `uv.lock` and `pyproject.toml` first, then from the project's own interpreter
+  (`kernel.version` answers the last; `kernel.resolve` reads it again). Show `version.version`, gate on
+  `version.gateVersion`: they differ for a version newer than the Studio knows.
 - Unknown is not "no project": with a project open whose version is not known yet or cannot be read, the registry
   answers `kernel.versionUnknown` and every gate shows "OAK version unknown" (`CatalogProvider`'s `versionKnown`
   false). With no project open nothing is gated.

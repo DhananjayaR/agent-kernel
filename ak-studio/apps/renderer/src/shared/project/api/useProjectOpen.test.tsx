@@ -56,7 +56,7 @@ describe("useProjectOpen", () => {
 		};
 		const first = await succeeded();
 		const scope = backend.scopes.get(first.project.id);
-		expect(scope?.fs).toBe(backend.projectFs(MOCK_PROJECT_ROOT));
+		expect(scope?.holds(backend.projectFs(MOCK_PROJECT_ROOT))).toBe(true);
 		const second = await succeeded();
 		expect(second.project.id).toBe(first.project.id);
 		expect(backend.scopes.get(first.project.id)).toBe(scope);

@@ -2,15 +2,24 @@
 // registers a disposer on the project's scope, so closing the project stops all of it. `require` is how a
 // handler refuses an operation for a project that is not open (`project.notOpen`). Each scope holds the project's
 // own ProjectFs (P2-plan ruling 6; handlers read `scopes.require(projectId).fs`), never shared with another open
-// project, and its `readOnly` flag (false until P2 Task 9 sets it for a project below the version floor).
-// ProjectService opens and closes scopes from P2 Task 8; until then only tests do.
+// project, and its `readOnly` flag, which KernelService sets for a project below the version floor (P2 Task 9).
+// Read-only is enforced here, in one place (ruling 11): `scope.fs` is a guard over the ProjectFs the scope was opened
+// with, and while the flag is set every write through it fails with `project.readOnly`; reads, lists and checks go
+// through. A later operation that changes the project another way (a command, P4's `uv add`) checks the same flag.
+// ProjectService opens and closes scopes.
 import {
 	ERROR_CODES,
 	type ProjectId,
+	type Revision,
 	StudioFailure,
 } from "@ak-studio/contract";
 import { defaultLog, type Log, maskedLog } from "./host";
-import type { ProjectFs } from "./ports/projectFs";
+import type {
+	FileSnapshot,
+	FsEntry,
+	FsStat,
+	ProjectFs,
+} from "./ports/projectFs";
 import { SecretMasker } from "./secrets";
 import { strings } from "./strings";
 
@@ -24,13 +33,72 @@ export interface ProjectScopeOptions {
 	fs: ProjectFs;
 }
 
+/**
+ * The scope's ProjectFs: every call goes to the one the scope was opened with, except a write while the scope is
+ * read-only, which fails with `project.readOnly` and touches nothing. A plain delegating object, not a Proxy (the
+ * wrapped ProjectFs keeps private fields).
+ */
+class ScopeFs implements ProjectFs {
+	readonly #inner: ProjectFs;
+	readonly #readOnly: () => boolean;
+
+	constructor(inner: ProjectFs, readOnly: () => boolean) {
+		this.#inner = inner;
+		this.#readOnly = readOnly;
+	}
+
+	get root(): string {
+		return this.#inner.root;
+	}
+
+	/** Whether this guard is over `fs`. */
+	isOver(fs: ProjectFs): boolean {
+		return this.#inner === fs;
+	}
+
+	read(path: string): Promise<FileSnapshot> {
+		return this.#inner.read(path);
+	}
+
+	async write(
+		path: string,
+		content: string,
+		baseRevision: Revision | null,
+	): Promise<{ revision: Revision }> {
+		if (this.#readOnly()) {
+			throw new StudioFailure({
+				code: ERROR_CODES.projectReadOnly,
+				message: strings.projectReadOnly,
+				file: path,
+			});
+		}
+		return this.#inner.write(path, content, baseRevision);
+	}
+
+	list(path: string): Promise<FsEntry[]> {
+		return this.#inner.list(path);
+	}
+
+	exists(path: string): Promise<boolean> {
+		return this.#inner.exists(path);
+	}
+
+	stat(path: string): Promise<FsStat> {
+		return this.#inner.stat(path);
+	}
+}
+
 export class ProjectScope {
 	readonly projectId: ProjectId;
 	readonly root: string;
-	/** The only way a service touches this project's files. */
+	/**
+	 * The only way a service touches this project's files: the ProjectFs the scope was opened with, behind the
+	 * read-only guard.
+	 */
 	readonly fs: ProjectFs;
-	/** True when the project is open read-only (below the version floor; set from P2 Task 9). */
+	/** True when the project is open read-only (below the version floor; KernelService sets it). Writes fail then. */
 	readOnly = false;
+	readonly #fs: ScopeFs;
 	readonly #log: Log;
 	readonly #disposers = new Set<Disposer>();
 	#disposing: Promise<void> | undefined;
@@ -38,8 +106,14 @@ export class ProjectScope {
 	constructor(projectId: ProjectId, options: ProjectScopeOptions, log: Log) {
 		this.projectId = projectId;
 		this.root = options.root;
-		this.fs = options.fs;
+		this.#fs = new ScopeFs(options.fs, () => this.readOnly);
+		this.fs = this.#fs;
 		this.#log = log;
+	}
+
+	/** Whether this scope was opened with `fs` (its `fs` is a guard over it). */
+	holds(fs: ProjectFs): boolean {
+		return this.#fs.isOver(fs);
 	}
 
 	get disposed(): boolean {
@@ -111,7 +185,7 @@ export class ProjectScopes {
 			throw new Error(`project ${projectId} is already open`);
 		}
 		for (const scope of this.#scopes.values()) {
-			if (scope.fs === options.fs) {
+			if (scope.holds(options.fs)) {
 				throw new Error(
 					`the ProjectFs for ${projectId} already belongs to project ${scope.projectId}`,
 				);

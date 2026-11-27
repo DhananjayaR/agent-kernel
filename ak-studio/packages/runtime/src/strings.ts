@@ -10,6 +10,8 @@ export const strings = {
 	versionUnknown:
 		"Your project's OAK version is not known yet. Wait while the Studio reads it, or check that the project lists agentkernel in its dependencies.",
 	projectNotOpen: "This project is not open. Open it and try again.",
+	projectReadOnly:
+		"This project is open read-only: its OAK version is older than the Studio supports, so the Studio changes none of its files. Upgrade OAK in the project to edit it here.",
 	streamNotFound:
 		"This output is no longer available. Run the task again to see new output.",
 	fileOutsideProject:

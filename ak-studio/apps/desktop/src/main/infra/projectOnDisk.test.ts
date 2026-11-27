@@ -149,6 +149,7 @@ describe("project.open and project.recent through registerServices", () => {
 			jobRecordsDir: join(data, "jobs"),
 			recentFile: join(data, RECENT_PROJECTS_FILE),
 			chooseFolder: async () => undefined,
+			openExternal: async () => {},
 			log: vi.fn(),
 		});
 		services.registry.start();
@@ -181,9 +182,7 @@ describe("project.open and project.recent through registerServices", () => {
 				signal: "dependency",
 			},
 		});
-		expect(scopes.get(await projectIdOf(root))?.fs).toBeInstanceOf(
-			NodeProjectFs,
-		);
+		expect(scopes.get(await projectIdOf(root))?.fs.root).toBe(root);
 
 		const copy = join(tempFolder(), "copy");
 		mkdirSync(copy);
@@ -200,6 +199,118 @@ describe("project.open and project.recent through registerServices", () => {
 				],
 			},
 		});
+	});
+
+	it.each([
+		// No fixture holds a .venv: the interpreter is not there, so uv.lock or the constraint answers.
+		[
+			"support-triage",
+			{ source: "lock", version: "0.10.2", support: "supported" },
+			false,
+		],
+		[
+			"older-minor",
+			{ source: "lock", version: "0.9.3", support: "belowFloor" },
+			true,
+		],
+		[
+			"no-environment",
+			{ source: "constraint", version: "0.10.0", constraint: ">=0.10" },
+			false,
+		],
+	] as const)(
+		"finds the %s fixture's OAK version on open (P2 Task 9)",
+		async (name, version, readOnly) => {
+			const { registry, open, scopes } = serve();
+			const root = join(FIXTURES, name);
+			expect((await open(root)).state).toBe("succeeded");
+			const id = await projectIdOf(root);
+			expect(
+				await registry.request("kernel.version", { projectId: id }),
+			).toMatchObject({
+				ok: true,
+				value: {
+					version: { state: "resolved", ...version },
+					pythonEnvironment: "none",
+				},
+			});
+			expect(scopes.require(id).readOnly).toBe(readOnly);
+			expect(
+				await registry.request("commands.list", { projectId: id }),
+			).toMatchObject({
+				ok: true,
+				value: {
+					records: [
+						{
+							executable: join(root, ".venv/bin/python"),
+							args: ["-I", "-c", expect.any(String)],
+							cwd: root,
+						},
+					],
+				},
+			});
+		},
+	);
+
+	it.runIf(process.platform !== "win32")(
+		"runs the project's own .venv/bin/python, a real process, and takes its answer (P2 Task 9)",
+		async () => {
+			const { registry, open } = serve();
+			const root = join(tempFolder(), "with-env");
+			mkdirSync(join(root, ".venv/bin"), { recursive: true });
+			writeFileSync(
+				join(root, "pyproject.toml"),
+				'[project]\nname = "with-env"\ndependencies = ["agentkernel[openai]>=0.10"]\n',
+			);
+			// A stub interpreter: it checks it was run isolated with a script, and prints the probe's answer.
+			const python = join(root, ".venv/bin/python");
+			writeFileSync(
+				python,
+				`#!/bin/sh\n[ "$1" = "-I" ] && [ "$2" = "-c" ] || exit 3\necho '{"version": "0.10.2", "python": "3.12.8", "frameworks": ["openai"]}'\n`,
+			);
+			chmodSync(python, 0o755);
+			expect((await open(root)).state).toBe("succeeded");
+			expect(
+				await registry.request("kernel.version", {
+					projectId: await projectIdOf(root),
+				}),
+			).toMatchObject({
+				ok: true,
+				value: {
+					version: {
+						source: "environment",
+						version: "0.10.2",
+						installed: true,
+					},
+					pythonEnvironment: "ready",
+					pythonVersion: "3.12.8",
+					frameworks: ["openai"],
+				},
+			});
+			expect(await registry.request("project.recent", {})).toMatchObject({
+				ok: true,
+				value: {
+					projects: [{ root, version: "0.10.2", frameworks: ["openai"] }],
+				},
+			});
+		},
+	);
+
+	it("refuses a write into a read-only project (below the floor), and still reads it", async () => {
+		const { open, scopes } = serve();
+		const root = join(tempFolder(), "old");
+		mkdirSync(root);
+		writeFileSync(
+			join(root, "pyproject.toml"),
+			'[project]\nname = "old"\ndependencies = ["agentkernel==0.9.3"]\n',
+		);
+		await open(root);
+		const scope = scopes.require(await projectIdOf(root));
+		expect(scope.readOnly).toBe(true);
+		const { revision } = await scope.fs.read("pyproject.toml");
+		expect(
+			await failureOf(scope.fs.write("pyproject.toml", "", revision)),
+		).toMatchObject({ code: ERROR_CODES.projectReadOnly });
 	});
 
 	it("answers notAProject for the not-oak fixture", async () => {

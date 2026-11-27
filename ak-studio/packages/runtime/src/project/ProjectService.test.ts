@@ -14,7 +14,9 @@ import {
 	type OperationMap,
 	type StreamChunk,
 } from "@ak-studio/contract";
+import { KERNEL_CATALOG } from "@ak-studio/kernel-catalog";
 import { describe, expect, it, vi } from "vitest";
+import { CatalogCapabilityChecker } from "../capabilities";
 import { CommandRunner } from "../commands/CommandRunner";
 import { EventBus } from "../events";
 import { JobService } from "../jobs";
@@ -118,6 +120,7 @@ function serve(options: ServeOptions = {}) {
 			events,
 			scopes,
 			masker,
+			capabilities: new CatalogCapabilityChecker({ catalog: KERNEL_CATALOG }),
 		},
 		options.resolveVersion === undefined
 			? {}
@@ -270,13 +273,13 @@ describe("ProjectService", () => {
 		const id = await projectIdOf(ALPHA);
 		const project = { id, root: ALPHA, name: "alpha", signal: "dependency" };
 		expect(job.result).toEqual({ outcome: "opened", project });
-		expect(scopes.get(id)?.fs).toBe(projectFs(ALPHA));
+		expect(scopes.get(id)?.holds(projectFs(ALPHA))).toBe(true);
 		expect(scopes.get(id)?.root).toBe(ALPHA);
 		expect(await registry.request("project.current", {})).toEqual({
 			ok: true,
 			value: { project },
 		});
-		// The entry carries no version, note or frameworks until P2 Task 9 writes them.
+		// With a version seam that finds nothing, the entry carries no version, note or frameworks.
 		expect(await registry.request("project.recent", {})).toEqual({
 			ok: true,
 			value: {
@@ -332,9 +335,34 @@ describe("ProjectService", () => {
 		expect(seen).toEqual([{ projectId: await projectIdOf(ALPHA), open: true }]);
 	});
 
+	it("writes what the version seam found into the recent entry: version, note and frameworks", async () => {
+		const s = serve({
+			folders: { [ALPHA]: OAK },
+			resolveVersion: async () => ({
+				version: "0.9.3",
+				versionNote: "readOnly",
+				frameworks: ["openai", "adk"],
+			}),
+		});
+		await s.openTo(ALPHA);
+		expect(await s.registry.request("project.recent", {})).toMatchObject({
+			ok: true,
+			value: {
+				projects: [
+					{
+						root: ALPHA,
+						version: "0.9.3",
+						versionNote: "readOnly",
+						frameworks: ["openai", "adk"],
+					},
+				],
+			},
+		});
+	});
+
 	it("takes the version seam later, through setVersionResolver (the route P2 Task 9 wires)", async () => {
 		const s = serve({ folders: { [ALPHA]: OAK } });
-		const resolve = vi.fn(async () => {});
+		const resolve = vi.fn(async () => undefined);
 		s.service.setVersionResolver(resolve);
 		await s.openTo(ALPHA);
 		expect(resolve).toHaveBeenCalledWith(
@@ -427,7 +455,7 @@ describe("ProjectService", () => {
 			project: { id, root: ALPHA },
 		});
 		expect(scopes.get(id)).toBe(scope);
-		expect(scope?.fs).toBe(projectFs(ALPHA));
+		expect(scope?.holds(projectFs(ALPHA))).toBe(true);
 		expect(disposed).not.toHaveBeenCalled();
 		const recent = await registry.request("project.recent", {});
 		expect(recent).toMatchObject({

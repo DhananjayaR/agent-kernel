@@ -183,8 +183,8 @@ export class ServiceRegistry<
 
 	/**
 	 * Ends registration. Throws if any declared operation or stream has no handler, or if an operation names a
-	 * capability and no CapabilityChecker was given, so the app refuses to start rather than fail (or skip the
-	 * check) on first use. Until it succeeds, every request answers `bridge.unavailable`.
+	 * capability and no CapabilityChecker was given, or names one and has no `projectId` in its input, so the app
+	 * refuses to start rather than fail (or skip the check) on first use. Until it succeeds, every request answers `bridge.unavailable`.
 	 */
 	start(): void {
 		const missing = this.missingHandlers();
@@ -202,6 +202,16 @@ export class ServiceRegistry<
 					`${gated.name} names a capability (${gated.capability}) but the registry has no CapabilityChecker`,
 				);
 			}
+		}
+		// A gated operation is checked against the version of the project its input names: without a projectId it
+		// could only ever answer kernel.versionUnknown.
+		const unscoped = Object.values(this.#contract.operations).find(
+			(op) => op.capability !== undefined && !inputHasProjectId(op.input),
+		);
+		if (unscoped) {
+			throw new Error(
+				`${unscoped.name} names a capability (${unscoped.capability}) but its input has no projectId: a capability is checked against an open project's version`,
+			);
 		}
 		this.#started = true;
 	}
@@ -347,6 +357,12 @@ export class ServiceRegistry<
 
 function notStarted(): StudioError {
 	return { code: ERROR_CODES.unavailable, message: strings.appStarting };
+}
+
+/** Whether an operation's input schema declares a `projectId` field (an object schema with that key). */
+function inputHasProjectId(input: unknown): boolean {
+	const shape = (input as { shape?: unknown }).shape;
+	return typeof shape === "object" && shape !== null && "projectId" in shape;
 }
 
 /** The `projectId` of a parsed input, if it has one: the project a capability is checked for. */

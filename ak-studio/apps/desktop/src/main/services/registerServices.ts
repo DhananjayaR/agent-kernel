@@ -2,7 +2,7 @@
 // from createCore (packages/runtime/src/core.ts), the same factory the browser's mock builds on, so the two cannot
 // drift (P2-plan ruling 7); this adds only the desktop's own parts: the crash-record and recent-projects stores on
 // disk, the real ports, AppService,
-// WindowService and (with `pnpm new:operation --desktop`) desktop-only feature services, each on its own line.
+// WindowService, LinkService (the link opener) and (with `pnpm new:operation --desktop`) desktop-only feature services, each on its own line.
 // index.ts serves the registry this returns, and the contract test (registerServices.test.ts) uses the same
 // function, so a service dropped here fails the test and not only the app's start-up. No Electron import: index.ts
 // passes Electron's values in.
@@ -32,6 +32,7 @@ import { NodeProjectFs } from "../infra/NodeProjectFs";
 import { NodeRecentStore } from "../infra/NodeRecentStore";
 import { toolPath } from "../infra/toolPath";
 import { AppService, type AppServiceOptions } from "./AppService";
+import { LinkService } from "./LinkService";
 import { ProjectDialogService } from "./ProjectDialogService";
 import { type ControlledWindow, WindowService } from "./WindowService";
 
@@ -46,6 +47,8 @@ export interface ServiceDeps {
 	recentFile: string;
 	/** The system's folder dialog (`project.chooseFolder`): the folder chosen, or undefined when cancelled. */
 	chooseFolder: () => Promise<string | undefined>;
+	/** Opens an allowed https page in the person's browser (`app.openExternal`; Electron's `shell.openExternal`). */
+	openExternal: (url: string) => Promise<void>;
 	/** The main process's log: the registry's and every service's; their lines reach it masked. */
 	log: Log;
 	/**
@@ -125,6 +128,7 @@ export function registerServices(deps: ServiceDeps): Services {
 	registry.register(
 		new ProjectDialogService({ chooseFolder: deps.chooseFolder }),
 	);
+	registry.register(new LinkService({ openExternal: deps.openExternal }));
 	return {
 		registry,
 		capabilities: core.capabilities,
