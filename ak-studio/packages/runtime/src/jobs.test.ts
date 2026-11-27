@@ -1583,6 +1583,28 @@ describe("JobService: running a command (ctx.run)", () => {
 		expect(current(s, jobId)?.state).toBe("cancelled");
 	});
 
+	it("starts no process when the runner calls ctx.run after its job was cancelled", async () => {
+		const s = setup({ launch: () => ({ exitCode: 0 }) });
+		const { runner, calls } = parked();
+		s.jobs.define("t.demo", runner);
+		serve(s);
+		const jobId = await start(s, "t.demo");
+		await s.registry.request("job.cancel", { jobId });
+		const ctx = calls[0]?.ctx as JobContext;
+		expect(ctx.signal.aborted).toBe(true);
+		const result = await ctx.run({
+			executable: "uv",
+			args: ["sync"],
+			cwd: "/home/studio",
+		});
+		expect(s.launcher.calls).toHaveLength(0);
+		expect(result).toMatchObject({ stopped: true, exitCode: null });
+		expect(s.commandRunner?.get(result.commandId)?.state).toBe("stopped");
+		calls[0]?.finish.resolve({ total: 0 });
+		await settle();
+		expect(current(s, jobId)?.state).toBe("cancelled");
+	});
+
 	it("rejects when JobService was built without a CommandRunner", async () => {
 		const s = setup();
 		const { runner, calls } = parked();

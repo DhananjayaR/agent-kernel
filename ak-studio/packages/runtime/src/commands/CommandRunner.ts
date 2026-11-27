@@ -70,6 +70,9 @@ export interface CommandResult {
 	stdout: string;
 }
 
+/** Thrown inside `run` (and caught there) when the command is stopped before its process starts. */
+const ALREADY_STOPPED: unique symbol = Symbol("already stopped");
+
 /** What a caller can learn while the command runs. */
 export interface CommandRunHooks {
 	/** Called with the command's id once it is recorded, before the process starts (a job notes it). */
@@ -121,7 +124,8 @@ export class CommandRunner {
 
 	/**
 	 * Runs one command and answers how it ended. A tool that is not found answers `notFound` (and is recorded); a
-	 * launcher that fails ends the record and the stream, then rejects with its error.
+	 * launcher that fails ends the record and the stream, then rejects with its error. With a signal that is
+	 * already aborted nothing starts: the command is recorded and ends `stopped`, and onStart is not called.
 	 */
 	async run(
 		request: CommandRequest,
@@ -182,6 +186,10 @@ export class CommandRunner {
 		let launched: LaunchResult | undefined;
 		let failure: { err: unknown } | undefined;
 		try {
+			// Stopped before it starts (a job cancelled just before its runner asked): the record ends `stopped` and
+			// no process starts, whatever the launcher would do with an aborted signal. onStart is not called, since
+			// nothing starts. The check is here, in the only place a process starts (ruling 5).
+			if (controller.signal.aborted) throw ALREADY_STOPPED;
 			// Inside the try: a hook that throws still ends the record and the stream.
 			hooks.onStart?.(id);
 			launched = await this.#launcher.launch({
@@ -199,7 +207,7 @@ export class CommandRunner {
 				},
 			});
 		} catch (err) {
-			failure = { err };
+			if (err !== ALREADY_STOPPED) failure = { err };
 		} finally {
 			limit.abort();
 			callerSignal?.removeEventListener("abort", onCallerAbort);

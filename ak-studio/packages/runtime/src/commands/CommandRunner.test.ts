@@ -320,10 +320,30 @@ describe("stopping a command", () => {
 		controller.abort();
 		expect(await running).toMatchObject({ stopped: true });
 		expect(announced()[1]?.state).toBe("stopped");
-		// Already aborted: nothing runs, and the record still ends stopped.
-		const second = await runner.run({ ...request, signal: controller.signal });
-		expect(second.stopped).toBe(true);
-		expect(announced().at(-1)?.state).toBe("stopped");
+	});
+
+	it("starts nothing for a signal that is already aborted: the launcher is not called, onStart is not called, and the record ends stopped", async () => {
+		const { runner, launcher, announced, lines } = setup();
+		const controller = new AbortController();
+		controller.abort();
+		const onStart = vi.fn();
+		const result = await runner.run(
+			{ ...request, signal: controller.signal },
+			{ onStart },
+		);
+		expect(launcher.calls).toHaveLength(0);
+		expect(onStart).not.toHaveBeenCalled();
+		expect(result).toMatchObject({
+			stopped: true,
+			exitCode: null,
+			notFound: false,
+			stdout: "",
+		});
+		expect(announced().map((r) => r.state)).toEqual(["running", "stopped"]);
+		expect(announced()[1]?.exitCode).toBeNull();
+		expect(await lines(announced()[1]?.streamId)).toEqual([
+			["info", commandsStrings.stopped],
+		]);
 	});
 
 	it("stops a command that runs past its time limit, and says so in an info line", async () => {
