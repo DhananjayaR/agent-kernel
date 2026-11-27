@@ -3,4 +3,6 @@
 // (packages/ui, `commandsView`); this module holds what the feature adds.
 export const commandsStrings = {
 	title: "Commands",
+	/** The job filter chip's name when the job is no longer listed ("Job: earlier job"). */
+	unknownJob: "earlier job",
 } as const;
