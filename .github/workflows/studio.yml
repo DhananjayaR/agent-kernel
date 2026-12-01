@@ -3,7 +3,8 @@ name: Studio
 # Open Agent Kernel Studio (OAK Studio) (ak-studio/, issue #950): lint, type-check, boundary checks, unit tests, Storybook
 # accessibility run, end-to-end tests, and an unsigned installer whose app is started before upload, on Linux,
 # Windows and macOS.
-# P1a: written and parsed, not yet run (Windows, macOS and CI were deferred; see ak-studio/README.md).
+# Written and parsed through P2, never run: CI, Windows and macOS are deferred to the re-entry point in
+# docs/specs/950-agent-kernel-studio-phase-1/README.md (Order and dependencies).
 on:
   pull_request:
     paths:

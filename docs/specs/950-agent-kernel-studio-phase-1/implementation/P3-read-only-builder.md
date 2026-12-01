@@ -137,6 +137,16 @@ Per "Get data from the kernel, not around it" in [architecture.md](architecture.
 - [ ] Read-only in this phase. The form generator is built so that P4 only has to switch editing on.
 - [ ] Validation uses OAK's own config loading, through the helper. Errors go to the Problems panel.
 
+Carried from P1b, for the `SchemaForm` skeleton and its tooling (from the P1b Task 10 review and final review):
+
+- [ ] A validator that runs under the real CSP, and empty-string handling.
+- [ ] Reset to default for enum and boolean fields, and the Optional toggle restoring the values.
+- [ ] `aria-describedby` on boolean errors (the error is not tied to the switch yet).
+- [ ] Integers above 2^53 are rejected, not rounded.
+- [ ] `THIRD-PARTY-NOTICES` for the form's dependencies.
+- [ ] **Orphan validators.** `compile-schemas --check` does not catch an orphan `*.validate.js` (or `.d.ts`) whose
+      schema was deleted or renamed. Scan for validate files that have no schema. (P1b final review, minor 10.)
+
 ### 3.6 Problems panel
 
 - [ ] Lists config validation errors and read errors, each linking to its file.

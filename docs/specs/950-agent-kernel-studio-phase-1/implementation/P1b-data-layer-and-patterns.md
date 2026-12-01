@@ -125,7 +125,7 @@ settled once, here. Options and recommendations, with the artboards each pattern
       decide whether it acts behind an open modal (it does in P1a) and Ctrl versus Cmd per platform.
       (Task 9: `shell.toggleBottomPanel`, plan ruling 13.)
 - [x] A DOM test setup for the renderer (happy-dom and Testing Library), and tests for the shell's untested error
-      paths: the layout-save toast and the bridge-error banner (`apps/renderer/src/shell/Shell.tsx`).
+      paths: the layout-save toast and the bridge-error banner (`apps/renderer/src/app/shell/Shell.tsx`).
       (Task 2, commits `97c4f48b..f44513ed`.)
 - [x] `SchemaForm` skeleton with React Hook Form and JSON-schema field checks (filled out in P3).
       (Task 10, commits `4e764b60..254de293`.)
