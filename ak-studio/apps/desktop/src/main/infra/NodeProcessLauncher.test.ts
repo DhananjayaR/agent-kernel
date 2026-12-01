@@ -77,9 +77,10 @@ function running(pid: number): boolean {
 	}
 }
 
+/** Polls `check` for `ms` at most, timed on the monotonic clock (the wall clock can step on WSL2, either way). */
 async function until(check: () => boolean, ms: number): Promise<boolean> {
-	const end = Date.now() + ms;
-	while (Date.now() < end) {
+	const end = performance.now() + ms;
+	while (performance.now() < end) {
 		if (check()) return true;
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
@@ -239,13 +240,16 @@ describe.skipIf(!linux)(
 					},
 				},
 			);
-			const started = Date.now();
+			const started = performance.now();
 			const result = await new NodeProcessLauncher().launch(request);
 			expect(result.exitCode).toBeNull();
 			expect(grandchild).toBeGreaterThan(0);
 			strays.push(grandchild);
 			expect(
-				await until(() => !running(grandchild), 4000 - (Date.now() - started)),
+				await until(
+					() => !running(grandchild),
+					4000 - (performance.now() - started),
+				),
 			).toBe(true);
 		}, 10_000);
 
@@ -292,11 +296,12 @@ describe.skipIf(!linux)(
 					if (channel === "stdout") grandchild = Number(chunk.trim());
 				},
 			});
-			const started = Date.now();
+			// Timed on the monotonic clock, as `until` is.
+			const started = performance.now();
 			const result = await new NodeProcessLauncher().launch(request);
 			strays.push(grandchild);
 			expect(result.exitCode).toBe(4);
-			expect(Date.now() - started).toBeLessThan(OUTPUT_DRAIN_MS + 2000);
+			expect(performance.now() - started).toBeLessThan(OUTPUT_DRAIN_MS + 2000);
 		}, 10_000);
 	},
 );
