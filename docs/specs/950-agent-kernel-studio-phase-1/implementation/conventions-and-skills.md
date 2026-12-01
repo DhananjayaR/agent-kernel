@@ -196,6 +196,11 @@ Existing skills that change:
 
 ### Skills are tested
 
+Superseded from P3 by [team-process.md](team-process.md) (decision 8): skills improve through use. CI runs
+`pnpm check-skill-refs`; each pull request says whether a skill misled or left a gap and fixes it in the same
+pull request; a skill rewritten from the ground up gets one fresh-agent run of its sample task. P1b and P2 ran the
+rule below.
+
 - Each skill has a small sample task (add a sample feature; add a sample component; add a catalog entry).
 - A coding agent runs the task in a scratch branch using only the skill. Because agents vary, it is run three
   times; all three results must pass lint, boundaries, stories and review with no hand edits.

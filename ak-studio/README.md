@@ -64,7 +64,7 @@ pnpm test:packaged  # start and check the packaged app in release/ (run pnpm pac
 
 Members: `apps/desktop`, `apps/renderer`, `packages/contract`, `packages/runtime`, `packages/ui`, `packages/kernel-catalog`.
 
-**Coding agents** start from [AGENTS.md](AGENTS.md), which names the six Studio skills in
+**Coding agents** start from [AGENTS.md](AGENTS.md), which names the seven Studio skills in
 [.agents/skills/](.agents/skills/). `.claude/skills` is a symbolic link to that folder, as at the repository root.
 **On Windows, a clone needs symbolic links enabled in git** (`git config --global core.symlinks true` before
 cloning, with Developer Mode on or as an administrator); without them the link is checked out as a plain text file
@@ -379,9 +379,12 @@ an X server (`xvfb-run -a pnpm test:packaged`). The AppImage needs FUSE 2 (`libf
 `--appimage-extract-and-run` (the smoke check sets `APPIMAGE_EXTRACT_AND_RUN=1`).
 
 **CI** (`.github/workflows/studio.yml`). On pull requests and pushes to `develop` that touch `ak-studio/**`, on
-Ubuntu, Windows and macOS: install, Playwright's Chromium, lint (with depcruise and its self-test), typecheck,
-unit tests, Storybook build and accessibility run, e2e, package, the packaged smoke check (`xvfb-run -a` on
-Linux), and the installer uploaded as a workflow artifact only after the smoke check passes.
+Ubuntu (Windows and macOS return to the matrix at P12): install, Playwright's Chromium, lint (with depcruise and
+its self-test), `check-skill-refs`, typecheck, unit tests, Storybook build and accessibility run, visual
+regression, e2e, package, the packaged smoke check (`xvfb-run -a`), and the installer uploaded as a workflow
+artifact only after the smoke check passes. On CI, Playwright retries a failed end-to-end or visual test once and
+reports one that passed on its retry as flaky. From P3, every sub-plan's pull request runs it
+([CONTRIBUTING.md](CONTRIBUTING.md)).
 `test.yaml` (`Test`) and `code-quality.yml` (`Code Quality`) skip changes only under `ak-studio/**`. No status check is required
 on `develop` today; if `Test` or `Code Quality` ever becomes a required check, a Studio-only PR would wait forever
 for a run that never starts, and needs a different approach (for example a job that always runs and skips its

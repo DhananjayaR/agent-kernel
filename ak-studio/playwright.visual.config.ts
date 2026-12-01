@@ -21,7 +21,8 @@ export default defineConfig({
 	outputDir: "./test-results/visual",
 	snapshotPathTemplate: "{testDir}/__screenshots__/{platform}/{arg}{ext}",
 	forbidOnly: Boolean(process.env.CI),
-	retries: 0,
+	// One retry on CI only: a test that passes on its retry is reported as flaky, not hidden (team-process.md).
+	retries: process.env.CI ? 1 : 0,
 	fullyParallel: true,
 	reporter: "list",
 	timeout: 60_000,

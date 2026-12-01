@@ -42,6 +42,11 @@ the gate once; each phase doc lists only its screens, the questions to settle an
 Build work for the screen starts after step 6. Non-UI work in the same phase (services, bridge, tests) does not
 wait for the gate.
 
+From P3 ([team-process.md](team-process.md)) the gate is the phase's sub-plan `.00`: steps 1 to 3 in an options
+note (options on the Claude Design canvas where drawing helps), then step 6, the owner's sign-off, from that note.
+Steps 4 and 5 are not a separate prototype: each screen's own sub-plan builds its stories once and records the
+checklist walk in its pull request.
+
 ## UX checklist (every screen)
 
 - [ ] **Job is clear.** A new user can say what the screen is for and what to do first.

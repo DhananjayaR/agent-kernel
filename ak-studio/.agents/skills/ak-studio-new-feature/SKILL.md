@@ -351,11 +351,12 @@ pnpm format       # Biome writes its formatting and safe fixes into what you edi
 pnpm lint         # Biome, check-classes, check-palette, check-stories, compile-schemas, depcruise and self-tests
 pnpm typecheck
 pnpm test         # unit tests of every member, the tools' tests and the generator test
-pnpm test:storybook                       # when a story, component or screen changed
-pnpm test:visual --update-snapshots=missing   # new stories: then open and commit each new image
-pnpm test:visual                          # when a story, component or screen changed
-pnpm test:e2e                             # when a screen or app code changed
+pnpm test:storybook -t "<story title>"   # only the stories you added or changed
+pnpm build-storybook && pnpm test:visual:run -g <story id> --update-snapshots=missing   # new stories: open and commit each new image
+pnpm test:e2e -g "<test title>"           # only the specs a changed screen or flow touches
 ```
+
+CI runs the full Storybook, visual and end-to-end suites on every pull request (the `ak-studio-sub-plan` skill).
 
 `pnpm lint` stops at the first check that fails. Run the long suites in the background with output to
 `.logs/<worktree>-<suite>.log` (the folder is there already; git ignores the logs; a name unique to your run),

@@ -3,8 +3,8 @@ name: Studio
 # Open Agent Kernel Studio (OAK Studio) (ak-studio/, issue #950): lint, type-check, boundary checks, unit tests, Storybook
 # accessibility run, end-to-end tests, and an unsigned installer whose app is started before upload, on Linux,
 # Windows and macOS.
-# Written and parsed through P2, never run: CI, Windows and macOS are deferred to the re-entry point in
-# docs/specs/950-agent-kernel-studio-phase-1/README.md (Order and dependencies).
+# From P3 it runs on Linux for every pull request (docs/specs/950-agent-kernel-studio-phase-1/implementation/
+# team-process.md); Windows and macOS return at P12 (add them back to the matrix below).
 on:
   pull_request:
     paths:
@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -77,6 +77,10 @@ jobs:
       # (depcruise), and a self-test for each (the check must be able to fail).
       - name: Lint (Biome, palette, classes, stories, boundary rules and their self-tests)
         run: pnpm lint
+
+      # Every path and identifier a Studio skill names must exist in the tree.
+      - name: Skill references
+        run: pnpm check-skill-refs
 
       - name: Type-check
         run: pnpm typecheck

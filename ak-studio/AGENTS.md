@@ -6,7 +6,7 @@ naming and brand); this file adds what is specific to the Studio. Nothing here a
 
 ## The Studio skills
 
-Six skills teach how the Studio is built. They live in [.agents/skills/](.agents/skills/), and
+Seven skills teach how the Studio is built. They live in [.agents/skills/](.agents/skills/), and
 `.claude/skills` is a symbolic link to that folder, as at the repository root, so Claude Code finds them when it
 works in `ak-studio/`. Other agents read the `SKILL.md` files directly. Load the skill before the work, not after
 a check fails.
@@ -19,11 +19,20 @@ a check fails.
 | [ak-studio-kernel-capability](.agents/skills/ak-studio-kernel-capability/SKILL.md) | ak-py gains, changes or drops a framework, an `AKConfig` section or a deploy target; the drift test fails; something needs a newer OAK than some projects have (gating an operation, a command or a view) |
 | [ak-studio-testing](.agents/skills/ak-studio-testing/SKILL.md)                     | Writing or fixing a test; choosing which suite a test belongs in; a suite fails, flakes or times out; running the long suites under load                                                                  |
 | [ak-studio-design-gate](.agents/skills/ak-studio-design-gate/SKILL.md)             | A phase adds or changes a screen, a screen state or a pattern: before it is built; preparing an options note, a prototype or a checklist walk                                                             |
+| [ak-studio-sub-plan](.agents/skills/ak-studio-sub-plan/SKILL.md)                   | Doing, reviewing or writing a sub-plan (an id like P3.02); splitting a phase into sub-plans |
 
 The skills are the maintained source for what they teach. A rule changes in the skill, in the same PR as the code
-and generator that follow it. Each skill has a `sample-task.md` beside it: rerun it with a fresh agent, using only
-the skills, whenever a skill or a generator changes; it must pass with no hand edits. After editing a skill, run
-`pnpm check-skill-refs`: every path and identifier it names must exist in the tree.
+and generator that follow it. After editing a skill, run `pnpm check-skill-refs` (CI runs it too): every path and
+identifier it names must exist in the tree. A pull request says whether a skill misled or left a gap, and fixes
+it in the same pull request. The `sample-task.md` beside a skill is rerun once, with a fresh agent, only when that
+skill is rewritten from the ground up.
+
+## How work is done
+
+From P3 the work comes in sub-plans: one file, one branch, one pull request into
+`feature/950-agent-kernel-studio-phase-1`, built by one developer and their agent in one session.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the steps; the `ak-studio-sub-plan` skill has the agent's side. Do not
+start subagents or review loops for a sub-plan.
 
 ## Commands
 
@@ -42,8 +51,10 @@ pnpm new:operation <feature> <name> --shape query|command|job [--desktop] [--pro
 pnpm new:component <name> [--group <group>]
 ```
 
-Run `pnpm format`, then `pnpm lint`, `pnpm typecheck` and `pnpm test`, before every commit; add `test:storybook` and `test:visual` when a
-story, component or screen changed, and `test:e2e` when a screen or app code changed. [README.md](README.md) has
+Run `pnpm format`, then `pnpm lint`, `pnpm typecheck` and `pnpm test`, before every commit. When a story,
+component or screen changed, run `test:storybook` and `test:visual` for just those stories, and `test:e2e` for just
+the specs a changed screen or flow touches (the `ak-studio-sub-plan` skill shows the filters). CI runs every suite
+in full on each pull request. [README.md](README.md) has
 every script, the tooling's details and the known limits of each check.
 
 ## Map
@@ -63,7 +74,8 @@ tests/               End-to-end (tests/e2e) and visual regression (tests/visual)
 ## Where design decisions live
 
 - [docs/specs/950-agent-kernel-studio-phase-1/implementation/](../docs/specs/950-agent-kernel-studio-phase-1/implementation/):
-  the phase documents (`P0` to `P4-P12`), each with its rulings and design gate sign-offs;
+  the phase documents (`P0` to `P4-P12`), each with its rulings and design gate sign-offs, and from P3 a folder
+  per phase (`P3/` to `P12/`) holding its index and sub-plans;
   [design-process.md](../docs/specs/950-agent-kernel-studio-phase-1/implementation/design-process.md), the design
   gate every screen passes before it is built.
 - [architecture.md](../docs/specs/950-agent-kernel-studio-phase-1/implementation/architecture.md) and sections 1

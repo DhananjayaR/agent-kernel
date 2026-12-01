@@ -51,9 +51,11 @@ the screen once the gate is signed off) and `ak-studio-testing` (running Storybo
 | 6. Sign-off           | The design owner approves                                                                                                                                                     | A row in the phase document's sign-off table and a line in the README decision log                                             |
 
 Build work for the screen starts after step 6. Contract, services, hooks and tests for the same phase do not wait.
-A phase may sign its rows off from the options note before anything is built (P2 did, 26 November 2026: its ruling
-2), and then each screen task still does steps 4 and 5 and records the walk in its report; the owner sees the stories
-at close-out.
+
+From P3 the gate is its phase's sub-plan `.00` (`ak-studio-sub-plan`): it writes the options note (steps 1 to 3)
+and the owner signs its rows off (step 6) before any screen is built, as P2 did on 26 November 2026. There is no
+separate prototype: steps 4 and 5 are done by each screen's own sub-plan, which builds the stories once and records
+the checklist walk in its pull request, where the reviewer sees the stories and screenshots.
 
 ## The options note (steps 1 to 3)
 

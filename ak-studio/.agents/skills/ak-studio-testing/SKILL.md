@@ -213,7 +213,8 @@ failure" below says, and report them.
 
 **Before committing**, after `pnpm format`, `pnpm lint`, `pnpm typecheck` and `pnpm test`: when a skill changed,
 or code a skill names (a renamed file, function, operation or field), also run `pnpm check-skill-refs` from
-`ak-studio/`. It is not part of lint or test, so nothing else runs it; it must report 0 unresolved.
+`ak-studio/`. It is not part of lint or test (CI runs it on every pull request); it must report 0 unresolved.
+Locally, run Storybook, visual and e2e only for the stories and specs you touched: CI runs them in full.
 
 **Check `uptime` before a long suite.** Above a load average of about 10 (on 12 cores), start with fewer workers
 rather than finding out: `pnpm test:storybook --maxWorkers=2`, `pnpm test:visual --workers=2`. At the default
