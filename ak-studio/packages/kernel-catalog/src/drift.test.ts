@@ -71,16 +71,25 @@ describe("checkDrift and UNRELEASED", () => {
 	it("says nothing while an unreleased entry's release is not reached", () => {
 		expect(checkDrift({ ...io, catalog: KERNEL_CATALOG })).toEqual([]);
 	});
+	// This tests the mechanism with its own entries and list, so adding a real stopgap entry never touches it:
+	// catalog.test.ts keeps the real UNRELEASED equal to the entries above KNOWN_UP_TO.
 	it("reports each unreleased id once KNOWN_UP_TO reaches its since", () => {
 		const found = checkDrift({
 			...io,
 			read: (p) =>
-				p === "ak-py/pyproject.toml" ? 'version = "0.10.3"\n' : io.read(p),
-			catalog: KERNEL_CATALOG,
-			knownUpTo: "0.10.3",
+				p === "ak-py/pyproject.toml" ? 'version = "9.1.0"\n' : io.read(p),
+			catalog: createCatalog([
+				...CAPABILITIES,
+				{ id: "test.reached", title: "Reached", since: "9.0.0" },
+				{ id: "test.alsoReached", title: "Also reached", since: "9.1.0" },
+				{ id: "test.notYet", title: "Not yet", since: "9.2.0" },
+			]),
+			knownUpTo: "9.1.0",
+			unreleased: ["test.reached", "test.alsoReached", "test.notYet"],
 		});
 		expect(found).toEqual([
-			"config.authorization was marked unreleased; its release has been reached: confirm its since against CHANGELOG.md and remove it from UNRELEASED",
+			"test.reached was marked unreleased; its release has been reached: confirm its since against CHANGELOG.md and remove it from UNRELEASED",
+			"test.alsoReached was marked unreleased; its release has been reached: confirm its since against CHANGELOG.md and remove it from UNRELEASED",
 		]);
 	});
 	it("uses an injected unreleased list", () => {
