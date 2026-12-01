@@ -27,8 +27,8 @@ a session's port and model.
      `1:02:03`), checking each has the right font utility.
    - `NotSet`: an item with no value, showing the default not-set text.
    - `LongValue`: a value of 200 characters with no spaces, at a 320 px wide frame, checking nothing overflows.
-5. Export `DetailList` and `DetailListProps` from `packages/ui/src/index.ts` (the generator does this), and
-   `DetailListStrings` beside the other strings types.
+5. Export `DetailList` and `DetailListProps` from `packages/ui/src/index.ts` (the generator does this), the item
+   type (`DetailListItem`) with them as the skill says, and `DetailListStrings` beside the other strings types.
 6. Create its visual baselines and look at each one.
 
 ## Done means

@@ -98,7 +98,10 @@ When ak-py gains a framework folder, an `AKConfig` field or a deploy folder, the
    `changelog.d/` fragment): its release is not known, so `since` is the next patch above `KNOWN_UP_TO` as a stopgap,
    the entry's comment says so, and its id joins `UNRELEASED`. `catalog.test.ts` keeps `UNRELEASED` equal to the
    entries whose `since` is above `KNOWN_UP_TO`, so an entry above it that is not listed (or listed and not above)
-   fails. `config.authorization` is the worked example.
+   fails. `config.authorization` is the worked example. A stopgap entry changes `entries.ts` only (the entry in
+   `CAPABILITIES` and its id in `UNRELEASED`): `catalog.test.ts` computes the entries above `KNOWN_UP_TO`, and the
+   drift test's self-test for unreleased ids brings its own entries and list, so neither needs an edit (add a test
+   of your own if the task asks for one). A second stopgap at the same `since` is fine.
 3. Run the catalog's tests: `pnpm --filter @ak-studio/kernel-catalog test` (also part of `pnpm test`).
 
 When the release lands and ak-py's version reaches the stopgap, the drift test reports
@@ -137,8 +140,10 @@ nothing forces the deletion of a retired entry; do not delete it.
 
 `packages/kernel-catalog/src/drift.test.ts` runs `checkDrift` over the real repository: every framework folder,
 `AKConfig` field and deploy folder has an entry, `KNOWN_UP_TO` equals ak-py's version, and no `UNRELEASED` entry's
-release has been reached. Its self-tests remove one entry of each group and expect each to be reported, and expect a
-source that cannot be read to fail rather than pass. `AKConfig`'s fields are read by a pattern over the class body
+release has been reached. Its self-tests remove one entry of each group and expect each to be reported, expect a
+source that cannot be read to fail rather than pass, and prove the unreleased report on test entries and a test
+list passed to `checkDrift` (`unreleased`, `knownUpTo`), never on the real `UNRELEASED`, so a new stopgap entry
+leaves `drift.test.ts` alone. `AKConfig`'s fields are read by a pattern over the class body
 (`akConfigFields`: 4-space-indented `name: type` lines, private members and `library_version` skipped); a field
 written another way is not seen, so check the test's pinned list if you change `config.py`'s layout.
 
@@ -234,7 +239,15 @@ No feature writes its own version check, and nothing is hidden.
   `<CatalogProvider catalog={APP_CATALOG} version="0.10.2" versionKnown upgradeCommand={...}>` around the view
   (`versionKnown={false}` for the unknown state). `MockApp` mounts none, and neither does a feature's generated
   manifest test, which renders the screen bare: once the screen holds a gate, render it under a provider there
-  too.
+  too. A gated screen that reads no data has stories under the provider alone, without `MockApp` (one that reads
+  data puts the provider inside `MockApp`).
+- **Testing a control gate**: `apps/renderer/src/shared/patterns/CapabilityGate.test.tsx` is the recipe. The
+  control's text holds the label and the tag (`expect(control.textContent).toContain("Needs 0.12.0")`); pressing it
+  opens a popover that is a dialog named "{title} needs OAK {since} or later":
+  `await screen.findByRole("dialog", { name: "Azure Functions deploy needs OAK 0.12.0 or later" })`, whose text
+  holds the upgrade command. With the version unknown the dialog is named "OAK version unknown". In a renderer
+  story's `play` (typed by `StoryPlay`: no query-by helpers), an absence such as "no tag" is a DOM check after the control is found; see "Checking in a
+  play" in `ak-studio-new-feature`.
 - An id the catalog lacks throws in development and tests (a typo is found at once) and answers `available` in a
   production build, logged once, so a slip never hides a working control.
 
@@ -272,4 +285,5 @@ An operation that changes the project another way (P4's `uv add`, a command) che
 - Checking a version in a feature (`if (version < ...)`) instead of `CapabilityGate` or `useCapability`; hiding a
   control the version lacks; a disabled control with no reason.
 - A gate on Welcome, or in a story or test with no `CatalogProvider` above it.
+- Editing `drift.test.ts` for a new stopgap entry: only `entries.ts` changes.
 - Treating `unknown` as available.

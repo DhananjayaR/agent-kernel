@@ -235,11 +235,18 @@ Every component that shows words of its own (a button label, an empty text, "Not
    `export type CommandRowStrings = { -readonly [K in keyof typeof uiStrings.commandRow]: string };`. The keys are
    not alphabetical: they run in about the order the header comment names the components (in prose, not a
    list), with the shell's parts last (`shell` to `statusBar`, `buildWithAI` and `settings` among them). Put a new
-   key beside related ones (a shell part among the shell's), otherwise after `versionNotice`, before `shell`, and
-   name the component at the same place in the header's sentence.
+   key beside related ones (a shell part among the shell's), otherwise immediately before `shell:` (after
+   `commandsView`, the last key that is not a shell part), and name the component at the same place in the
+   header's sentence. The types run in the same order as the keys: put the new type immediately before
+   `ShellStrings`.
 2. In the component: a `strings?: Partial<CommandRowStrings>` prop ("Overrides of the default copy"), merged over
    the defaults with `const text = { ...uiStrings.commandRow, ...strings };`, and only `text.*` rendered.
-3. In `src/index.ts`: export the `<Name>Strings` type beside the other `...Strings` types from `./strings`.
+3. In `src/index.ts`: export the `<Name>Strings` type in the `export type { ... } from "./strings";` block, which
+   is alphabetical (`DeployStatusStrings` before `JobProgressStrings`).
+
+A type a consumer builds the props from (an item shape, as `CommandItem` and `SessionFact` are) is exported from
+`src/index.ts` with the component, in the same `export { ... } from "./components/<name>";` block as `<Name>` and
+`<Name>Props`; a type used only inside the component file is not.
 
 A few older single-label components take one named prop instead (StatusChip's `label`, Combobox's `emptyText`); a
 new component uses `strings`. A component that shows a not-set text for a missing value shows it for `""` too
@@ -286,6 +293,14 @@ do not run that; run the pinned command above instead. It holds no credentials.
 
 - `pnpm test:visual` builds Storybook and photographs every story, dark and light, against the baselines in
   `tests/visual/__screenshots__/linux/` (`<story id>-<theme>.png`). Linux only.
+- **A story's id** is its title and its export name in lower-case kebab case, joined by `--`: each `/` in the title
+  and each capital or run of digits in the export starts a new word. "Screens/Welcome" and `CommandsDialog1000` give
+  screens-welcome--commands-dialog-1000; "Display/Detail list" and `LongValue` give
+  display-detail-list--long-value. The built Storybook's index.json lists every id.
+- **Under load** (`uptime` above about 10 on 12 cores): `pnpm test:storybook --maxWorkers=2` and
+  `pnpm test:visual --workers=2` from the start; at the default, stories you never touched time out. A difference
+  of a percent or so in a story you did not touch, in a loaded run, is a flake until it fails alone: rerun it with
+  `pnpm test:visual:run -g <story id>`.
 - A new story has no baseline: run `pnpm test:visual --update-snapshots=missing`, look at each new image, and
   commit them. After an intended change to an existing story: `pnpm test:visual --update-snapshots`, then review
   every changed image before committing. Never commit a baseline you have not looked at.

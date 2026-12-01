@@ -123,8 +123,12 @@ Then fill in what the generator left as `{}`:
 2. The handler or runner (see `ak-studio-architecture`: `StudioFailure` for errors, `domain.changed` after a write,
    `ctx.step`, `ctx.stream.write`, `ctx.run` for a process, `ctx.commit()` before a change that must not be left
    half done, `ctx.confirm` and `ctx.cancel()`, every wait through `this.#deps.clock.sleep(ms, ctx.signal)`), and
-   its copy in a strings module beside the service. A read-only job the app starts by itself also sets
-   `askBeforeStopping: false` in its declaration, so quitting does not ask about it. Replace the
+   its copy in a strings module beside the service. A read-only job the app starts by itself, which loses nothing when
+   stopped, also sets `askBeforeStopping: false` in its declaration, so quitting does not ask about it, and adds its name to the
+   expected list in "stops only the read-only detection jobs without asking on quit or close" in
+   `packages/contract/src/contract.test.ts` (sorted). That test pins every silent kind on purpose: a job stopped
+   without asking loses whatever it was doing, so making one silent is a reviewed decision, never a side effect of a
+   declaration. Replace the
    generated method whole, its doc comment too: the job's ("Runs one `x.y` job; its answer is the job's result.
    `ctx` reports steps, ...") describes the stub, so write one that says what the runner does.
 3. **Update the generated tests**: they assert `{}` in and out, and fail once the schemas change.
@@ -220,7 +224,7 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
 | Need                         | Use                                                                                                                                                                                                                             |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Read data                    | The generated query hook; `isPending` and `showPending` for the 300 ms pending look; a `Skeleton` while it reads                                                                                                                |
-| A failure                    | `<ErrorView error={query.error.error} />`, or the failure of a press with `failureOf(reason)` (`shared/patterns/presentError.ts`)                                                                                               |
+| A failure                    | `<ErrorView error={query.error.error} />`, or the failure of a press with `failureOf(reason)` (`shared/patterns/presentError.ts`). A refused start or a failed save is about the whole view: `<ErrorView error={startError} placement="banner" />` under the button, as About's job section does (`AboutScreen.tsx`) |
 | Edit and save                | `useWorkingCopy` over the query and the command, with `ChangedOnDisk` and `UnsavedChangesGuard`                                                                                                                                 |
 | Start a job and show it      | The generated job hook's `start`, then `<JobProgressList jobIds={useJobIdsToShow(kinds)} />` (below), and `StreamingList` for the newest job's output                                                                           |
 | A job left by an earlier run | `<InterruptedJobs kinds={[...the manifest's jobs]} />` at the top of the screen                                                                                                                                                 |
@@ -265,7 +269,26 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
   in the story file (`StoryPlay & Loaded & { userEvent: { type(...): Promise<void> } }`), not in the shared helper.
   Write `play: async ({ canvas, loaded }: Play) => ...`. A screen that needs the app's own layout keeps its
   stories where that layout is: Welcome's are `apps/renderer/src/app/Welcome.stories.tsx` (in the bare layout),
-  listed under `coveredBy` in `tools/story-requirements.json`.
+  listed under `coveredBy` in `tools/story-requirements.json`. The one exception to `MockApp`: a screen that reads
+  no data and only holds a `CapabilityGate` mounts a `CatalogProvider` alone (`MockApp` mounts none), as
+  `CapabilityGate.stories.tsx` does; one that also reads data needs both, the provider inside `MockApp`.
+- **A job in a story.** Start it as a person would (press the screen's button in `play`, as `AboutScreen.stories.tsx`
+  does), or before the play from `MockApp`'s `onReady(backend)`:
+  `onReady={(backend) => void backend.transport.request("<feature>.<name>", input)}`, as
+  `StatusBarSlot.stories.tsx` starts `toolchain.detect` (a project job takes the open project's id from
+  `project.current` first). Then move the clock one step at a time, waiting for the runner's sleep before each move:
+  `await waitUntil(() => loaded.clock.sleeping > 0)` (or a step visible on screen), then
+  `await loaded.clock.advance(ms)`. A story that ends part way (`Running`) stops after one step; one that shows the
+  result moves the clock through every step.
+- **Checking in a play** (a renderer story; the renderer has no Storybook dependency). `StoryPlay` has `findByRole`
+  and `findByText` only. Anything else is a plain DOM check
+  that throws, with the story file's own `check(ok, what)` (`if (!ok) throw new Error(what)`, as
+  `BelowFloorBanner.stories.tsx` writes it). An absence: first await something that is there once the state has
+  rendered, then `check(el.textContent?.includes("Needs") !== true, "a tag on the available control")` or
+  `check(document.querySelector("[data-slot=...]") === null, "...")`. Scope a check to one row or card with
+  `closest("[data-slot=<its slot>]")` on an element found inside it, then read its `textContent`. (Renderer plays
+  have no `within`; the stories in `packages/ui` import `within` and `expect` from Storybook's test module, as
+  `recent-project-row.stories.tsx` does.)
 - **The generated stubs are replaced, not extended**: the screen's `Default` story (`export const Default = {}`)
   gives way to the stories of the screen's real states, and the generated manifest test (it renders the screen bare)
   is rewritten once the screen reads data: render it inside `MockApp`, as
@@ -308,6 +331,16 @@ wait loop, every suite's times (quiet and loaded), the fewer-workers commands (`
 and the known flakes are in "Running under load" in `ak-studio-testing`. A single renderer test (the Shell tests
 most often) that times out under load: rerun it alone (`pnpm --filter @ak-studio/renderer exec vitest run <file>`)
 before concluding anything.
+
+- **Load.** Check `uptime` first: above about 10 (on 12 cores) start `pnpm test:storybook --maxWorkers=2` and
+  `pnpm test:visual --workers=2`; at the default they time out in stories you never touched.
+- **One screen's stories**: `pnpm test:storybook <name>` (`pnpm test:storybook WordCountScreen`), renderer stories
+  included; add `--reporter=verbose` to see each story by name, dark and light.
+- **`pnpm test` failing only in `test:generators`** (its last step, which runs the generators in a temporary copy
+  of the workspace and then the workspace's own checks there, so a load failure in a desktop or hook test shows up
+  as a generators failure): rerun `pnpm test:generators` alone before concluding anything.
+- **`pnpm test` output**: each member's lines are prefixed (`packages/contract test:`); search the log for `FAIL` and
+  for the `exit code` line. The last unprefixed `Test Files` pair is `test:generators`'s alone.
 
 A PR is one slice: one operation, one component or one screen state, with its stories and tests.
 

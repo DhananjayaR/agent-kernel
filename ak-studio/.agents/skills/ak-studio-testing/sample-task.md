@@ -13,7 +13,10 @@ Add a feature named `uv-pythons` with one job that asks `uv` which Pythons it kn
 
 1. Generate it: `pnpm new:feature uv-pythons`, then `pnpm new:operation uv-pythons list-pythons --shape job --project`.
 2. The job `uv-pythons.listPythons`: input `{ projectId }`; result `{ found, count }` (a boolean and a whole number);
-   title "List uv's Pythons"; cancellable; does not survive quit; read-only, so it does not ask before it is stopped.
+   title "List uv's Pythons"; cancellable; does not survive quit; read-only, so it does not ask before it is stopped
+   (`askBeforeStopping: false`). `packages/contract/src/contract.test.ts` pins the exact list of kinds that stop
+   without asking, so add `uv-pythons.listPythons` to that test's expected list, as `ak-studio-new-feature` says:
+   making a job stop silently is a reviewed decision, and the pin is how a reviewer sees it.
    Its runner runs `uv python list` once through `ctx.run`, in the project's folder (its scope's `root`), and answers
    `found: false, count: 0` when `uv` was not found, otherwise `found: true` and the number of non-empty lines `uv`
    printed. No screen beyond the generated one.
@@ -42,6 +45,7 @@ of them):
   `serve()` (anything more a test needs is returned from it).
 - The declaration sets `askBeforeStopping: false`; the runner uses `ctx.run`, never `commandRunner` directly.
 - If any test failed once and passed when rerun alone, the report names it and how it was rerun.
-- `git status` shows only the generated files, the strings module if one was added, and the edits the steps name.
+- `git status` shows only the generated files, the strings module if one was added, and the edits the steps name
+  (`contract.test.ts`'s expected list among them).
 
 Out of scope: a screen, stories, visual baselines and end-to-end tests (the stub `uv` answers only `--version`).

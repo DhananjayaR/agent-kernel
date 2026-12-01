@@ -62,9 +62,21 @@ helper. The fakes (`packages/runtime/src/ports/fakes.ts`, exported by `@ak-studi
 | `InMemoryJobRecordStore`| Crash records in memory                                                                                                                                                                                                                                               |
 
 - A job's commands: script the launcher before starting the job; assert on `launcher.calls` (program, arguments,
-  folder) and on the recorded commands (`commandRunner.list()`), not on how the service built them.
+  folder) and on the recorded commands, not on how the service built them. The recorded commands of a project
+  job are `commandRunner.list(projectId)`: a bare `list()` answers only the records with no project.
+- **Scripting the launcher.** The generated `serve()` builds `new FakeProcessLauncher()` with no script, and the
+  script is a constructor argument only. Give `serve()` a `script` parameter and pass it on, as
+  `ToolchainService.test.ts` does:
+  `function serve(script: (request: LaunchRequest) => FakeLaunchScript | Promise<FakeLaunchScript> = () => ({}))`,
+  then `new FakeProcessLauncher(script)` (`LaunchRequest` from `../ports/processLauncher`, `FakeLaunchScript` from
+  `../ports/fakes`). A test then calls `serve((r) => r.executable === "uv" ? { notFound: true } : {})`.
+- **A program not found** (`{ notFound: true }`): `ctx.run` answers `notFound: true` rather than throwing, and its
+  record ends `ended` with `notFound: true`. The job's own state is what the runner does next: a runner that returns
+  a result ends `succeeded`.
 - A project: open its scope by hand (`scopes.open(id, { root, fs: new FakeProjectFs(root, files) })`) unless the
   test is about opening; `ProjectService.test.ts` drives `project.open` itself with a version resolver it supplies.
+  The service reads the project's folder as `this.#deps.scopes.require(projectId).root` (the `cwd` for its
+  commands), so `launcher.calls[0]?.cwd` is the `root` the test opened.
 - Every error code an operation lists: one test each, matching the whole answer (`toEqual({ ok: false, error: ... })`).
 - Runtime tests never touch the disk or start a process: that is what the fakes are for, and the boundary rules
   refuse a Node import in `packages/runtime`.
@@ -89,7 +101,7 @@ hook or screen test goes through the real services.
   | Option           | Use                                                                                                                                                   |
   | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
   | `clock`          | A `FakeClock` (import it from `shared/bridge/mockTransport`): steps and ticks run only when the test moves it                                          |
-  | `launcherScript` | What the mock's processes do; wrap `defaultMockLauncherScript` to change one tool or the probe and keep the rest (`features/status/testing/scripts.ts`) |
+  | `launcherScript` | What the mock's processes do; wrap `defaultMockLauncherScript` (exported by `apps/renderer/src/shared/bridge/mockToolchain.ts`) to change one tool or the probe and keep the rest: `(r) => r.executable === "uv" && r.args[0] === "python" ? { output: [...] } : defaultMockLauncherScript(r)`. `features/status/testing/scripts.ts` wraps it this way |
   | `recentProjects` | The recent list the mock starts with                                                                                                                  |
   | `closeAnswer`    | The scripted answer to "close this project while jobs run?" (`"close"` by default); change it later with `backend.closePrompt.answer`                 |
   | `handlers`       | Replace one operation's answer (a refusal, a slow answer) when the real service cannot stage it                                                       |
@@ -146,7 +158,13 @@ tail -n 25 .logs/<worktree>-storybook.log
 ```
 
 Then read the summary: vitest's `Test Files  1 failed | 105 passed (106)` and `Tests  ...` (the last pair is the last
-run's), Playwright's `120 passed (5.2m)` with any `failed` count above it, and `exit code 0`.
+run's), Playwright's `120 passed (5.2m)` with any `failed` count above it, and `exit code 0`. In `pnpm test`'s log
+each member's lines are prefixed (`packages/contract test:`), and the last unprefixed pair is only
+`test:generators`'s, so a member's failure shows only in its prefixed lines: `grep -n "FAIL\|failed" <log>` and
+the `exit code` line are the answer. A failure only in `test:generators` (which runs the generators in a copy of
+the workspace and then the workspace's checks there, so a load failure in a desktop or hook test surfaces as a
+generators failure): rerun `pnpm test:generators` alone. To see each story by name (to confirm your stories ran),
+add `--reporter=verbose` to `pnpm test:storybook`.
 
 | Command                       | Quiet (12 cores, nothing else running) | Loaded (other runs share the machine) |
 | ----------------------------- | -------------------------------------- | ------------------------------------- |
@@ -160,6 +178,10 @@ run's), Playwright's `120 passed (5.2m)` with any `failed` count above it, and `
 **Before committing**, after `pnpm format`, `pnpm lint`, `pnpm typecheck` and `pnpm test`: when a skill changed,
 or code a skill names (a renamed file, function, operation or field), also run `pnpm check-skill-refs` from
 `ak-studio/`. It is not part of lint or test, so nothing else runs it; it must report 0 unresolved.
+
+**Check `uptime` before a long suite.** Above a load average of about 10 (on 12 cores), start with fewer workers
+rather than finding out: `pnpm test:storybook --maxWorkers=2`, `pnpm test:visual --workers=2`. At the default
+under load, Storybook times out in a dozen or more stories you never touched (seen at loads of 25 to 44).
 
 **When many tests time out at once**, the machine is overloaded: check `uptime` (a load average well above the core
 count, `nproc`) and rerun with fewer workers. From `ak-studio/`, arguments after a script name reach vitest or
@@ -177,9 +199,10 @@ seen so far, each passing alone:
 
 | Where                         | What                                                                              |
 | ----------------------------- | --------------------------------------------------------------------------------- |
-| Renderer unit tests           | The Shell tests time out under load                                               |
-| `pnpm test:storybook`         | `unsaved-changes-dialog--saving` (a visibility check), once                       |
-| `pnpm test:visual`            | `patterns-streaming-list--following` in the light theme, about 1% of pixels, under load |
+| Renderer unit tests           | The Shell tests time out under load; `useStudioMutation`'s 300 ms tests, under load (seen inside `test:generators`) |
+| Desktop unit tests            | `projectOnDisk.test.ts` (a job-state timing assertion), 2 runs in 4 at a load of about 23; `NodeProcessLauncher` tests, inside `test:generators` |
+| `pnpm test:storybook`         | `unsaved-changes-dialog--saving` (a visibility check), once; at default workers under load, timeouts across many stories (Welcome, combobox, input, modal, toast, tree, `CommandsPanel`, desktop shell) |
+| `pnpm test:visual`            | `patterns-streaming-list--following` in the light theme, about 1% of pixels, under load; `patterns-commands-view--dropped-first-line`, dark and light, under load |
 | `pnpm test:e2e` (Electron)    | A quit test, once; a launch that crashed with "X connection error" under xvfb, once |
 
 Report a flake you see (where, how often, that it passed alone) rather than leaving it out; a new one goes in this

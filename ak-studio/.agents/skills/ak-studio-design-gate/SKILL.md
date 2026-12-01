@@ -90,6 +90,16 @@ artboard after sign-off.
   the same story, as `Returning1100` and `Returning1000` do in `Welcome.stories.tsx` (the 1440 px frame is
   `studio1440`).
 - Copy is final in the prototype: from the strings modules, sentence case, no placeholder text.
+- **Fixture data** is written in the story file, copied from the stories already there: Welcome's recent entries
+  (the version, `versionNote`, constraint and frameworks forms) are in `RecentListVersions` in `Welcome.stories.tsx`;
+  a gone folder is `backend.projectFs(root).setMissing()` in the `story` helper's `prepare` option, as
+  `RecentListFolderMissing` does.
+- **A play checks in the app's words.** Find a row by its control's accessible name, taken from the strings module
+  (`packages/ui/src/strings.ts`: a recent row's button is `recentProjectRow.open`, "Open {name}", so
+  `canvas.findByRole("button", { name: "Open project-20" })`). To check one row, not the page: find something inside
+  it, go up to the row with `closest("[data-slot=recent-project-row]")` (each component's root has a `data-slot`), and
+  check that element's `textContent` with the story file's `check(ok, what)`. Renderer plays (typed by `StoryPlay`) have no `within` and no query-by helpers, unlike the stories in `packages/ui`;
+  "Checking in a play" in `ak-studio-new-feature` has the absence check.
 
 ## The checklist walk (step 5)
 
@@ -116,6 +126,27 @@ light theme:
 Record the walk as one line per checklist item: ticked, or what is wrong and the story that shows it. Fix, walk the
 changed stories again, and record the second walk too. A line that does not apply says why ("no file this screen
 edits, so nothing to guard").
+
+- **Without a display** (an agent's run), walk the built Storybook in headless Chromium, as the visual suite does:
+  `pnpm build-storybook`; serve it with
+  `pnpm --filter @ak-studio/ui exec vite preview --outDir storybook-static --port <free port> --strictPort --host 127.0.0.1`
+  (in the background; not 6107, which `playwright.visual.config.ts` takes); open
+  `/iframe.html?id=<story id>&viewMode=story&globals=theme:<dark|light>` with Playwright at each width (1440, 1100,
+  1000 px wide); check sideways scroll with `document.documentElement.scrollWidth <= document.documentElement.clientWidth`,
+  and take a screenshot of each to look at. Stop the server afterwards.
+- **A story's id** is its title and export name in lower-case kebab case joined by `--`, a new word at each capital
+  or run of digits: "Screens/Welcome" and `RecentListFull1100` give screens-welcome--recent-list-full-1100. The
+  built Storybook's index.json (in packages/ui/storybook-static) lists them all.
+- **Vertical scroll is accepted.** The bare layout's `main` scrolls vertically (`overflow-auto`, in `Root.tsx`), as
+  a shell screen's own scrolling area does (`relative h-full overflow-auto`), so a long list below the fold passes the "holds" line, which is about sideways scroll and cut-off
+  content. Record it as a finding only when something the state is about (its primary action, its error, the row
+  the story exists for) cannot be reached by scrolling, or is hidden behind something fixed. Whether a list should
+  scroll on its own is a design question: note it for the owner beside the line, not as a failure.
+- **Keyboard with no keyboard model.** A screen built only of buttons, links and fields (Welcome) has no
+  composite widget and needs no `Keyboard` story. Walk Tab through the story once (Playwright's
+  `page.keyboard.press("Tab")`, reading `document.activeElement` each time) and record the order and that focus
+  is visible. If you did not walk it, the line says "not verified" and why; never ticked.
+- **Under load** (`uptime` above about 10 on 12 cores) run `pnpm test:storybook --maxWorkers=2` from the start.
 
 ## Where a sign-off is recorded (step 6)
 

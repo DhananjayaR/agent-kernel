@@ -114,7 +114,8 @@ Rules:
   (`packages/runtime/src/scope.ts`) holds one scope per open project; closing it disposes the project's watchers,
   sessions and jobs.
 - A handler for a project-scoped operation calls `this.#deps.scopes.require(projectId)`, which throws
-  `project.notOpen`. JobService does it for a job whose input has `projectId`.
+  `project.notOpen`. JobService does it for a job whose input has `projectId`. The scope's `root` is the project's
+  folder (the `cwd` of a command run in it): `const { root } = this.#deps.scopes.require(projectId);`.
 - Each scope holds its project's own `ProjectFs` (`scope.fs`, built by the host's factory `deps.projectFs(root)`;
   two open projects never share one; `scope.holds(fs)` says which it was opened with) and a `readOnly` flag.
   KernelService sets `readOnly` for a project below the OAK floor; `scope.fs` is a guard that then refuses every
@@ -199,7 +200,9 @@ export const aboutSetNote = command({
 Rules the tests hold you to:
 
 - **A feature's contract file imports `./shapes`, `./domain` and `./errors`, never `./operations`** (that is an
-  import cycle). `operations.ts` imports the feature's declarations and lists them.
+  import cycle). `operations.ts` imports the feature's declarations and lists them. The generated file imports
+  only `zod` and `./shapes`: add `import { Revision } from "./domain";` (or `ProjectId`, ...) and
+  `import { ERROR_CODES } from "./errors";` yourself when the declarations use them.
 - **Inputs are `z.strictObject` at every level** (an unknown key is `bridge.invalidInput`). **Outputs are plain
   `z.object`**, so undeclared fields are stripped before they cross the bridge. Bound what you can
   (`z.string().max(...)`, `z.int().min(...)`).
@@ -350,7 +353,17 @@ helper to extend**:
 when a test needs something more, return it from `serve()` rather than writing a second helper.
 
 - Call an operation as the renderer does: `await registry.request("<feature>.<name>", input)`, which answers
-  `{ ok: true, value }` or `{ ok: false, error }`.
+  `{ ok: true, value }` or `{ ok: false, error }` (`BridgeResult`). The registry is untyped, so `value` is
+  `unknown` and `read.value.revision` fails the typecheck (TS18046). Narrow on `ok`, then cast `value`, as
+  `ToolchainService.test.ts` and `jobs.test.ts` do:
+  `if (!read.ok) throw new Error(read.error.code);` then
+  `const { revision } = read.value as OutputOf<"<feature>.<name>">;` (`OutputOf` from `@ak-studio/contract`; an
+  inline shape such as `as { jobId: string }` is the same). A whole-answer assertion
+  (`expect(answer).toEqual({ ok: true, value: {...} })`) needs no cast.
+- The generated case per operation ("answers `<op>`", "runs one `<op>` job ... to its result") expects `value: {}`
+  or `result: {}`, and fails once the schemas are filled in. Change it in place to the real answer (or replace it
+  with the real tests); never leave it asserting `{}`. A test of the service's copy imports the strings module
+  from `./strings` (`import { <featureCamel>Strings } from "./strings";`).
 - A domain event: `const emit = vi.spyOn(events, "emit")`, then
   `expect(emit).toHaveBeenCalledWith({ type: "domain.changed", domain: "<feature>" })`.
 - A runner that sleeps: `await runUntil("succeeded")` moves the clock a second at a time until the job (the oldest
@@ -362,6 +375,10 @@ when a test needs something more, return it from `serve()` rather than writing a
 - A job's output: `await lines(jobs.list()[0]?.streamId)` answers the lines written so far.
 - A command the service runs: script `launcher` (a `FakeProcessLauncher`) before the call. Which fake to use for
   what, the mock and end to end are in `ak-studio-testing`.
+- After your edits, `pnpm format` then `pnpm lint`; "No fixes applied" from `pnpm format` is normal when your code
+  is already formatted. On a loaded machine (`uptime` well above `nproc`, about 10 on 12 cores) start
+  `pnpm test:storybook` with `--maxWorkers=2`: at the default it times out in stories you never touched. The rest
+  of running the suites is "Running under load" in `ak-studio-testing`.
 
 ## Processes
 
@@ -376,7 +393,9 @@ mock), so recording, line assembly and masking are the same in both.
   holds the first 64 KB for a caller that reads an answer (a version); it is not masked, so it never crosses the
   bridge as it is.
 - In a job, use `ctx.run(request)`: it adds the job's signal, id and project, notes the command in the job's
-  `commandIds`, and stops it when the job is cancelled. Outside a job (ProjectService reading the git branch) call
+  `commandIds`, and stops it when the job is cancelled. A program that is not found does not throw: `run` answers
+  `notFound: true` (exit code `null`) and the record ends `ended` with `notFound: true`, so the job ends however the runner goes on
+  (`succeeded` when it returns a result, `failed` only if it throws). Outside a job (ProjectService reading the git branch) call
   `this.#deps.commandRunner.run(...)` with a signal of your own.
 - Each run is a recorded command (`CommandRecord`, `packages/contract/src/domain.ts`), announced as
   `command.recorded` when it starts and ends and listed by `commands.list`: its program, arguments, folder, extra
@@ -402,7 +421,7 @@ A runner is `(input, ctx: JobContext) => Promise<result>`. `JobContext`:
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `jobId`, `projectId`                                                                            | The job's id; the project from the input's `projectId`                                                                                                        |
 | `signal`                                                                                        | Aborted on cancel (by the user, quit or project close). Pass it to every wait: `this.#deps.clock.sleep(ms, ctx.signal)`                                       |
-| `step(step, steps, label)`                                                                      | Progress: step `step` of `steps`, labelled                                                                                                                    |
+| `step(step, steps, label)`                                                                      | Progress: step `step` of `steps`, labelled. The job then carries `progress: { step, steps, label }` (`JobProgress` in `domain.ts`), so a test reads `jobs.list()[0]?.progress?.label` |
 | `stream.write(channel, text)`                                                                   | A line of output (`"stdout"`, `"stderr"` or `"info"`), masked by StreamHub                                                                                    |
 | `confirm({ title, summary, affects?, destructive?, expectedName?, approveLabel?, denyLabel? })` | Asks approve or deny; resolves `true` or `false`. With `expectedName` it is `confirm-by-name`; `destructive` needs it. Labels say what happens ("Apply plan") |
 | `ask(request)`                                                                                  | Any `UserRequest` (`permission`, `choice`); one open at a time                                                                                                |

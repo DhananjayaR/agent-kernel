@@ -42,7 +42,8 @@ of them):
 - `pnpm test` passes: the kernel catalog's tests (the drift test still reports nothing; `UNRELEASED` matches the
   entries above `KNOWN_UP_TO`), the new catalog and screen tests, and `apps/renderer/src/app/registry.test.ts`
   (the manifest's capability is in the catalog).
-- `pnpm test:storybook` passes: the three stories, dark and light, with axe.
+- `pnpm test:storybook` passes: the three stories, dark and light, with axe (adding `--reporter=verbose`
+  lists each by name).
 - No version check written by hand: the screen uses `CapabilityGate` only, and nothing is hidden.
 - `git status` shows only `entries.ts`, `catalog.test.ts`, the generated feature files and the edits the steps name.
 
