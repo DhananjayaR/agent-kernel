@@ -38,11 +38,13 @@ one reviewer's sitting. The process and its reasons are in
 2. **Check it can start.** Every sub-plan under "Depends on" is merged into
    `feature/950-agent-kernel-studio-phase-1` (its status in the index says Done). If one is not, stop and say
    so.
-3. **Branch** from the latest Phase 1 branch, named in the header:
+3. **Branch** from the latest Phase 1 branch, named in the header. For now it lives on the owner's fork, not the
+   team repository, and pull requests target the fork's branch; [CONTRIBUTING.md](../../../CONTRIBUTING.md) names
+   the fork and the remote to add. With `<remote>` that remote:
 
    ```bash
-   git fetch origin
-   git switch -c studio/P<n>.<nn>-<slug> origin/feature/950-agent-kernel-studio-phase-1
+   git fetch <remote>
+   git switch -c studio/P<n>.<nn>-<slug> <remote>/feature/950-agent-kernel-studio-phase-1
    ```
 
    Set the sub-plan's status line and the index row to "In progress (<name>)" in the first commit.

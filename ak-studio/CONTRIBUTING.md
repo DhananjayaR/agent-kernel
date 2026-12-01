@@ -21,11 +21,20 @@ coding agent build it; CI runs the long tests; one teammate and one AI pass revi
 1. **Pick one.** Open the phase index, `docs/specs/950-agent-kernel-studio-phase-1/implementation/P<n>/README.md`.
    Take a sub-plan that is "Not started" and whose "Depends on" sub-plans are all Done. Tell the team (or open a
    draft pull request) so no one else takes it.
-2. **Branch** from the latest Phase 1 branch:
+2. **Branch** from the latest Phase 1 branch. For now that branch lives on the owner's fork,
+   `DhananjayaR/agent-kernel`, not on `yaalalabs/agent-kernel`; pull requests go to the fork's
+   `feature/950-agent-kernel-studio-phase-1`. Add the fork once as the remote `fork` (ask the owner for write
+   access):
 
    ```bash
-   git fetch origin
-   git switch -c studio/P3.02-graph-service origin/feature/950-agent-kernel-studio-phase-1
+   git remote add fork git@github.com:DhananjayaR/agent-kernel.git
+   ```
+
+   Then, for each sub-plan:
+
+   ```bash
+   git fetch fork
+   git switch -c studio/P3.02-graph-service fork/feature/950-agent-kernel-studio-phase-1
    ```
 
 3. **Build it with your agent.** Ask it to do the sub-plan by its id, for example "Do sub-plan P3.02". The
