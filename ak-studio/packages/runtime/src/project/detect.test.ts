@@ -1,7 +1,7 @@
 // detectProject's tests, on FakeProjectFs: each of the spec's three signals alone and their order, a Python project
 // without OAK, an empty folder, a folder with only a README, a folder that is not there or cannot be listed, and
 // the bounds of the third signal (50 top-level Python files at most, 256 KB each). The fixtures on disk are
-// detected in apps/desktop (detectFixtures.test.ts), where a test may read the disk.
+// detected in apps/desktop (src/main/infra/projectOnDisk.test.ts), where a test may read the disk.
 import { ERROR_CODES, StudioFailure } from "@ak-studio/contract";
 import { describe, expect, it } from "vitest";
 import { FakeProjectFs } from "../ports/fakes";

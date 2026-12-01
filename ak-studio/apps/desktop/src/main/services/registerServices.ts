@@ -84,8 +84,10 @@ export interface Services {
 /** Builds the registry and registers every service on it. The caller starts it (`registry.start()`). */
 export function registerServices(deps: ServiceDeps): Services {
 	const { log } = deps;
-	// The record store logs a corrupt file's name: masked with the registry's masker, which createCore makes, so
-	// it is bound once the core exists (the store logs nothing before a request reaches it).
+	// The record store logs a corrupt file's name: masked with the registry's masker, which createCore makes, so it
+	// is bound once the core exists. createCore already starts reading the store (the start-up drop of old records),
+	// so this rests on order: the masker is bound synchronously below, before the first await, and the store can only
+	// log after one.
 	let masker: SecretMasker | undefined;
 	const records = new NodeJobRecordStore(deps.jobRecordsDir, {
 		log: (message) => log(masker ? masker.mask(message) : message),

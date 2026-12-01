@@ -21,7 +21,7 @@ export interface KillTreeOptions {
 	platform: NodeJS.Platform;
 	/** Sends a signal; a negative pid is a process group. Defaults to `process.kill`. */
 	kill?: Kill;
-	/** Windows: runs taskkill with its arguments. Defaults to a hidden, detached spawn. */
+	/** Windows: runs taskkill with its arguments. Defaults to a hidden spawn. */
 	taskkill?: (file: string, args: string[]) => void;
 	/** Windows: the system folder. Defaults to `%SystemRoot%`, then `C:\Windows`. */
 	systemRoot?: string;
