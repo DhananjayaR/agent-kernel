@@ -239,7 +239,8 @@ version it uses and from which source. Every command the app ran to learn that i
   `Watcher`, and executable lookup.
 - Four services: `ToolchainService` (nine tools, three tiers, install links), `ProjectService` (detect, open,
   recent, watch, git branch, close), `KernelService` (version, source, extras, frameworks, read-only) and
-  `CommandRunner`. Four shared domains: `project`, `kernel`, `toolchain`, `commands`.
+  `CommandsService` (the command list and Stop, over `CommandRunner`). Four shared domains: `project`, `kernel`,
+  `toolchain`, `commands`.
 - Three features: Welcome (outside the shell), the Commands panel, and the status bar with the version popover
   and the below-floor banner. `pnpm new:operation` gained `--shared` and `--owner`.
 - Three fixtures beside `support-triage`: `older-minor`, `no-environment`, `not-oak`.
@@ -251,9 +252,11 @@ version it uses and from which source. Every command the app ran to learn that i
 
 **Test totals** at `234d96d7`, all green: unit tests kernel-catalog 61, contract 88, runtime 519, ui 405, desktop
 340, renderer 577; the tail checks (check-palette 40, compile-schemas 10, fixture-tree 7, renderer-bundle 4,
-generators 22); Storybook 928; end-to-end 51; visual 930 screenshots (622 at the end of P1b); `pnpm lint` and
-`pnpm typecheck` clean; `pnpm check-skill-refs` 16 files, 0 unresolved. `pnpm test` also passed 3 of 3 runs under
-load. `pnpm package` and `pnpm test:packaged` pass (3 of 3): the packaged app has no test kind and no About tab.
+generators 22); Storybook 928; end-to-end 51; visual 930 tests over 928 baseline images (622 tests and 620 images at
+the end of P1b); `pnpm lint` and `pnpm typecheck` clean; `pnpm check-skill-refs` 16 files, 0 unresolved. `pnpm test`
+also passed 3 of 3 runs under load. `pnpm package` and `pnpm test:packaged` pass (3 of 3): the packaged app has no
+test kind and no About tab. After the final review's fixes, the unit totals that changed are runtime 526 and
+renderer 578; the other suites keep the counts above, all green.
 
 **Skill tests.** Six skills, three runs each, 18 runs by fresh agents in scratch worktrees. Batch 1: 4 of 6 pass
 (`ak-studio-testing` failed on a contract test that pins the kinds that stop without asking;
@@ -313,7 +316,7 @@ stepped back under WSL2.
 
 **Deferred.**
 
-- **CI and baselines** (owner decision B, ruling 1). The workflow has not run. The 930 screenshots were made on
+- **CI and baselines** (owner decision B, ruling 1). The workflow has not run. The 928 baseline images were made on
   WSL2, not in the pinned Playwright image, and the "fails CI" claims are proved by local self-tests only.
   `pnpm check-fixture` stays out of `lint` with it (it needs Python on the runner). One visual story,
   `patterns-streaming-list--following`, flaked once under load (about 1% of pixels, passes alone): watch it on
@@ -338,8 +341,8 @@ stepped back under WSL2.
   `survivesQuit` job); Windows `.cmd` tools need a shell, since a spawn without a shell cannot run `.cmd`.
 - P8: delete About (owner decision C).
 - Left in the code as minors, each in the ledger: the 64 KB line split that could cut a secret across two writes,
-  `ProjectService.ts` at about 575 lines (the watch unit could move out), and a stop that lands just after a
-  natural exit recording `stopped`.
+  `ProjectService.ts` at 682 lines after the final review's fixes (the watch unit could move out), and a stop that
+  lands just after a natural exit recording `stopped`.
 
 **For the owner.**
 
