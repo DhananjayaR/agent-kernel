@@ -261,7 +261,8 @@ The words each status shows (`versionNotice` in `packages/ui/src/strings.ts`; th
   "Version unknown" (`expect(control.textContent).toContain("Version unknown")`). In a renderer story's `play`
   (typed by `StoryPlay`: no query-by helpers, and `findByRole` takes the whole name as a plain string, never a
   RegExp), find a gated control by its label and go up to the button, since its accessible name is the label and
-  the tag together ("Add a sample agent Needs 0.10.3"): `(await canvas.findByText(label)).closest("button")`. An
+  the tag together ("Add a sample agent Needs 0.10.3"): `(await canvas.findByText(label)).closest("button") as HTMLElement`
+  (`closest` may answer null; the cast is the form `Welcome.stories.tsx` uses). An
   absence such as "no tag" is a DOM check after the control is found; see "Checking in a play" in
   `ak-studio-new-feature`.
 - **The control inside the gate** is a `Button` from `@ak-studio/ui` with `onPress` (React Aria's press, not

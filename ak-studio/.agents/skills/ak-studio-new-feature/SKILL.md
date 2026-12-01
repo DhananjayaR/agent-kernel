@@ -123,11 +123,10 @@ Then fill in what the generator left as `{}`:
 2. The handler or runner (see `ak-studio-architecture`: `StudioFailure` for errors, `domain.changed` after a write,
    `ctx.step`, `ctx.stream.write`, `ctx.run` for a process, `ctx.commit()` before a change that must not be left
    half done, `ctx.confirm` and `ctx.cancel()`, every wait through `this.#deps.clock.sleep(ms, ctx.signal)`), and
-   its copy in a strings module beside the service. A read-only job, which loses nothing when stopped, may set
-   `askBeforeStopping: false` in its declaration, so quitting does not ask about it. What decides it is that stopping
-   loses nothing, not who starts it: P2's two (`toolchain.detect`, `kernel.resolve`) are started by the app itself,
-   and a read-only job a person starts (a listing, a check) qualifies the same way; a job that writes never does
-   (judgement from the quit rule's reason, open to review). It then adds its name to the
+   its copy in a strings module beside the service. A read-only job the app starts by itself, which loses nothing when
+   stopped (P2's `toolchain.detect` and `kernel.resolve`), also sets `askBeforeStopping: false` in its declaration, so
+   quitting does not ask about it. (The testing sample task sets it on a job a person starts, to practise the pin
+   below; that is practice, not precedent.) It then adds its name to the
    expected list in "stops only the read-only detection jobs without asking on quit or close" in
    `packages/contract/src/contract.test.ts` (sorted). That test pins every silent kind on purpose: a job stopped
    without asking loses whatever it was doing, so making one silent is a reviewed decision, never a side effect of a
@@ -288,8 +287,10 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
   `await waitUntil(() => loaded.clock.sleeping > 0)` (or a step visible on screen), then
   `await loaded.clock.advance(ms)`. A story that ends part way (`Running`) stops after one step; one that shows the
   result moves the clock through every step. To know the start landed before you move the clock, await the job's
-  "Stop" button: `await canvas.findByRole("button", { name: "Stop" })` (`JobProgress` shows it while a cancellable
-  job runs, as `CommandsPanel.stories.tsx` finds it).
+  "Stop" button: `await canvas.findByRole("button", { name: "Stop" })` (the `JobProgress` card shows it while a
+  cancellable job runs; `AboutScreen.stories.tsx`'s `JobWaiting` awaits it before its first `advance`). With two
+  things running (two jobs, or a job and a session's Stop) the name matches twice and `findByRole` throws: wait on
+  the job's card instead, `await canvas.findByRole("region", { name: "<job title>" })`.
 - **Checking in a play** (a renderer story; the renderer has no Storybook dependency). `StoryPlay` has `findByRole`
   and `findByText` only, and both take a plain string: `findByText(text)` has no options (no `{ exact: false }`) and
   `findByRole(role, { name })` takes the whole accessible name as a string, never a RegExp (either fails the
@@ -298,7 +299,8 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
   `.textContent?.includes("Reading the text")`), or wait on the page,
   `await waitUntil(() => document.body.textContent?.includes(label) === true)` (`JobProgress`'s step line is
   "Step 2 of 3 · label", so the label alone is never a whole text). A control whose name has more than its label (a
-  gated control is named label plus tag): `(await canvas.findByText(label)).closest("button")`. Anything else is a
+  gated control is named label plus tag): `(await canvas.findByText(label)).closest("button") as HTMLElement`
+  (`closest` may answer null; the cast is the house form, as `Welcome.stories.tsx` writes it). Anything else is a
   plain DOM check
   that throws, with the story file's own `check(ok, what)` (`if (!ok) throw new Error(what)`, as
   `BelowFloorBanner.stories.tsx` writes it). A story file that has none yet (`Welcome.stories.tsx` has none) gets

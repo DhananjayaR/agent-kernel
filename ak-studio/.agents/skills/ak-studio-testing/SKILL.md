@@ -226,7 +226,7 @@ common cause: look for it before blaming the tests.
 is enough: `pnpm test:storybook Welcome.stories.tsx`; or one story by its test name, the export spaced into words:
 `pnpm test:storybook --maxWorkers=2 -t "Recent List Full"`), a screenshot with `pnpm test:visual:run -g <story id>`
 (a story you did not touch that fails a confirming full `pnpm test:visual` by a few pixels is rerun this way and
-reported; a third full visual run is not needed for it), an e2e test with `-g "<title>"`. It is a flake when it passes alone and again in a full run, and its failure says nothing about what you changed (a
+reported; a third full visual run is not needed for it), an e2e test with `-g "<title>"`. It is a flake when it passes alone and again in a full run (while the machine stays loaded, passing alone with everything else run is enough: the pass rule for `pnpm test` above, and a visual story as just said), and its failure says nothing about what you changed (a
 timeout, a pixel difference of a percent or so in a story you did not touch). It is a failure when it fails again
 alone, or names what you changed. Never retry until green, and never raise a timeout to make a flake pass. The flakes
 seen so far, each passing alone:
@@ -234,7 +234,7 @@ seen so far, each passing alone:
 | Where                         | What                                                                              |
 | ----------------------------- | --------------------------------------------------------------------------------- |
 | Renderer unit tests           | The Shell tests time out under load; `useStudioMutation`'s 300 ms tests, under load (seen inside `test:generators`); `Root.test.tsx`, `ShellBanner.test.tsx` and `CommandsPanel.test.tsx` ("keeps the last 10,000 lines"), under load, in the member and inside `test:generators` |
-| Desktop unit tests            | `projectOnDisk.test.ts`: any test in the file ("expected [...] to include 'running'", a job-state timing assertion), at any load (seen from 1 to 27), in most full runs of batch 2 (2 of 2, 2 of 3, 3 of 3); passes alone every time. Likely a test that races its job, not only load; `NodeProcessLauncher` tests, inside `test:generators` |
+| Desktop unit tests            | `projectOnDisk.test.ts`: any test in the file ("expected [...] to include 'running'", a job-state timing assertion), a different test each time. Seen with other sessions running at loads from 1 to 8 up to 27: in 2 of 2, 2 of 3 and 3 of 3 full runs of three sample runs, not in two others; not seen on a quiet machine. Passes alone every time; `NodeProcessLauncher` tests, inside `test:generators` |
 | `pnpm test:storybook`         | `unsaved-changes-dialog--saving` (a visibility check), once; at default workers under load, timeouts across many stories (Welcome, combobox, input, modal, toast, tree, `CommandsPanel`, desktop shell); Welcome's "Opening 1000" (light), once, at `--maxWorkers=2` and a load of 16 to 24 |
 | `pnpm test:visual`            | `patterns-streaming-list--following` in the light theme, about 1% of pixels, under load; `patterns-commands-view--dropped-first-line`, dark and light, under load; connected-patterns-commands-panel--selection-kept-while-commands-arrive (dark), 19 pixels, in a second full run |
 | `pnpm test:e2e` (Electron)    | A quit test, once; a launch that crashed with "X connection error" under xvfb, once |
