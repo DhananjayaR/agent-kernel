@@ -35,25 +35,27 @@ flowchart LR
   P807 --> P813[P8.13 Removing About 1: proofs and notice]
   P812 --> P813
   P813 --> P814[P8.14 Removing About 2: delete and close]
+  P800 --> P807
+  P804 --> P805
 ```
 
 | Id | Sub-plan | Depends on | Size | Status |
 |---|---|---|---|---|
-| [P8.00](P8.00-design-gate.md) | Design gate for run, chat and trace | none | S | Not started |
+| [P8.00](P8.00-design-gate.md) | Design gate for run, chat and trace | P3.00 | S | Not started |
 | [P8.01](P8.01-local-http-port.md) | Local HTTP port and the run and chat error codes | none | S | Not started |
 | [P8.02](P8.02-run-service.md) | Run service: environment sync and the local server session | P8.01 | M | Not started |
-| [P8.03](P8.03-run-control-and-log.md) | Run control in the top bar and the run log | P8.00, P8.02 | M | Not started |
+| [P8.03](P8.03-run-control-and-log.md) | Run control in the top bar and the run log | P3.00, P3.11, P8.00, P8.02 | M | Not started |
 | [P8.04](P8.04-chat-agents-and-exchange.md) | Chat: the agent catalog and a streamed exchange | P8.02 | M | Not started |
 | [P8.05](P8.05-chat-approvals.md) | Approvals inside a chat exchange | P8.04 | S | Not started |
-| [P8.06](P8.06-chat-components.md) | Chat components in the design system | P8.00 | M | Not started |
-| [P8.07](P8.07-test-trace-test-column.md) | Test & Trace tab: states and the Test column | P8.00, P8.03, P8.04, P8.05, P8.06 | L | Not started |
+| [P8.06](P8.06-chat-components.md) | Chat components in the design system | P6.12, P8.00 | M | Not started |
+| [P8.07](P8.07-test-trace-test-column.md) | Test & Trace tab: states and the Test column | P6.11, P6.17, P4.20, P8.00, P8.03, P8.04, P8.05, P8.06 | L | Not started |
 | [P8.08](P8.08-otlp-receiver-and-spans.md) | Local OTLP receiver and span decoding | none | M | Not started |
 | [P8.09](P8.09-trace-service.md) | Trace service: the spans of a run, tokens, cost | P8.02, P8.04, P8.08 | M | Not started |
 | [P8.10](P8.10-trace-components.md) | Trace components in the design system | P8.00 | M | Not started |
-| [P8.11](P8.11-test-trace-trace-column.md) | Test & Trace tab: the Trace column | P8.07, P8.09, P8.10 | L | Not started |
+| [P8.11](P8.11-test-trace-trace-column.md) | Test & Trace tab: the Trace column | P7.01, P7.02, P7.09, P8.07, P8.09, P8.10 | L | Not started |
 | [P8.12](P8.12-end-to-end.md) | End to end: run, chat and trace | P8.11 | M | Not started |
-| [P8.13](P8.13-removing-about-proofs.md) | Removing About, part 1: its proofs and its notice move | P8.07, P8.12 | M | Not started |
-| [P8.14](P8.14-removing-about-delete.md) | Removing About, part 2: delete it, repoint the skills, close the phase | P8.13 | L | Not started |
+| [P8.13](P8.13-removing-about-proofs.md) | Removing About, part 1: its proofs and its notice move | P3.20, P4.04, P4.05, P8.07, P8.12 | M | Not started |
+| [P8.14](P8.14-removing-about-delete.md) | Removing About, part 2: delete it, repoint the skills, close the phase | P4.04, P4.05, P8.13 | L | Not started |
 
 What the earlier phases must have merged before P8 starts (the scope's "Depends on"): P4 (config writes, which
 replace About's revisioned write), P3's shell and bottom panel, and P7's rule links for the rule chips
@@ -74,8 +76,8 @@ its step 0.
 
 ## Phase close
 
-P8.14, the last sub-plan to merge, writes the phase's Results in its phase document (the P8 section of
-`P4-P12.md`, in the layout P2's Results used), sets this index to Done, and a short phase review checks the Results
+P8.14, the last sub-plan to merge, writes the phase's Results in a `## Results` section at the end of this README
+(in the layout P2's Results used; `P4-P12.md` stays the scope and is not edited), sets this index to Done, and a short phase review checks the Results
 against the scope. Open owner decisions are listed below; each is also in the sub-plan that hits it, with its default.
 
 ## Owner decisions kept visible

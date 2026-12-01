@@ -42,24 +42,25 @@ flowchart LR
   P507 --> P513[P5.13 e2e + phase close]
   P508 --> P513
   P509 --> P513
+  P500 --> P509
 ```
 
 | Id | Sub-plan | Depends on | Size | Status |
 |---|---|---|---|---|
-| P5.00 | [Design gate: edit mode](P5.00-design-gate-edit-mode.md) | none | M | Not started |
-| P5.01 | [Edit contract and palette](P5.01-edit-contract-and-palette.md) | none | S | Not started |
-| P5.02 | [Config-backed edits](P5.02-config-edits.md) | P5.01 | M | Not started |
-| P5.03 | [Undo and redo service](P5.03-undo-redo-service.md) | P5.02 | M | Not started |
-| P5.04 | [Python edits: OpenAI agent and tool](P5.04-python-edits-openai-agent-tool.md) | P5.01 | L | Not started |
-| P5.05 | [Python edits: OpenAI hook, handoff, remove](P5.05-python-edits-openai-hook-handoff.md) | P5.04 | M | Not started |
-| P5.06 | [Edit mode and palette UI](P5.06-edit-mode-and-palette-ui.md) | P5.00, P5.02 | M | Not started |
-| P5.07 | [Editable inspector](P5.07-editable-inspector.md) | P5.00, P5.02, P5.04 | M | Not started |
-| P5.08 | [Edges, drops and context menu](P5.08-edges-and-context-menu.md) | P5.00, P5.05, P5.06 | M | Not started |
-| P5.09 | [Undo and redo UI, edit against disk](P5.09-undo-redo-ui-and-disk-conflict.md) | P5.00, P5.03, P5.06 | M | Not started |
+| P5.00 | [Design gate: edit mode](P5.00-design-gate-edit-mode.md) | P3.00 | M | Not started |
+| P5.01 | [Edit contract and palette](P5.01-edit-contract-and-palette.md) | P3.02, P3.04, P3.07, P3.10, P4.01, P4.03, P4.04 | S | Not started |
+| P5.02 | [Config-backed edits](P5.02-config-edits.md) | P3.02, P4.03, P4.04, P5.01 | M | Not started |
+| P5.03 | [Undo and redo service](P5.03-undo-redo-service.md) | P6.07, P5.02 | M | Not started |
+| P5.04 | [Python edits: OpenAI agent and tool](P5.04-python-edits-openai-agent-tool.md) | P3.02, P4.08, P5.01 | L | Not started |
+| P5.05 | [Python edits: OpenAI hook, handoff, remove](P5.05-python-edits-openai-hook-handoff.md) | P3.02, P4.03, P5.04 | M | Not started |
+| P5.06 | [Edit mode and palette UI](P5.06-edit-mode-and-palette-ui.md) | P3.09, P3.10, P3.12, P3.13, P6.11, P4.01, P5.00, P5.02 | M | Not started |
+| P5.07 | [Editable inspector](P5.07-editable-inspector.md) | P3.02, P3.08, P3.13, P3.15, P4.03, P4.04, P4.05, P5.00, P5.02, P5.04 | M | Not started |
+| P5.08 | [Edges, drops and context menu](P5.08-edges-and-context-menu.md) | P3.02, P3.12, P3.13, P3.14, P5.00, P5.05, P5.06 | M | Not started |
+| P5.09 | [Undo and redo UI, edit against disk](P5.09-undo-redo-ui-and-disk-conflict.md) | P3.07, P3.12, P3.13, P5.00, P5.03, P5.06 | M | Not started |
 | P5.10 | [Templates: LangGraph and Google ADK](P5.10-templates-langgraph-adk.md) | P5.05 | M | Not started |
 | P5.11 | [Templates: CrewAI and Pydantic AI](P5.11-templates-crewai-pydanticai.md) | P5.05 | M | Not started |
 | P5.12 | [Templates: smolagents, Claude Agent SDK, Microsoft Agent Framework](P5.12-templates-smolagents-claude-maf.md) | P5.05 | L | Not started |
-| P5.13 | [End to end and phase close](P5.13-end-to-end-and-close.md) | P5.07, P5.08, P5.09 | M | Not started |
+| P5.13 | [End to end and phase close](P5.13-end-to-end-and-close.md) | P3.13, P3.20, P4.08, P5.07, P5.08, P5.09 | M | Not started |
 
 `P5.00`, `P5.01` and `P5.04` can start together once P3, P4 and P6 are merged (the phase depends on P4; its
 templates reuse P4's `ak-studio-scaffold-template` skill, its `blank-<framework>` references and its YAML editing). `P5.10` to `P5.12` can be taken

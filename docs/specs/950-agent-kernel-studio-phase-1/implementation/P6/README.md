@@ -91,23 +91,23 @@ flowchart LR
 
 | Id | Sub-plan | Depends on | Size | Status |
 |---|---|---|---|---|
-| [P6.00](P6.00-design-gate.md) | Design gate: the drawer, the review modal, Settings' Coding agents | none | M | Not started |
+| [P6.00](P6.00-design-gate.md) | Design gate: the drawer, the review modal, Settings' Coding agents | P3.00 | M | Not started |
 | [P6.01](P6.01-agent-contract-and-port.md) | Agent contract types, error codes, the `CodingAgent` port and its fake | none | M | Not started |
 | [P6.02](P6.02-agent-commands-in-panel.md) | The agent's commands in the Commands panel | none | S | Not started |
-| [P6.03](P6.03-agent-status.md) | `AgentService` and `agent.status`: not installed, too old, not signed in, ready | P6.01 | M | Not started |
+| [P6.03](P6.03-agent-status.md) | `AgentService` and `agent.status`: not installed, too old, not signed in, ready | P3.03, P6.01 | M | Not started |
 | [P6.04](P6.04-agent-settings-and-allow-list.md) | Per-project agent settings, the allow-list and the confirmation record | P6.02, P6.03 | M | Not started |
 | [P6.05](P6.05-agent-session-and-turn.md) | The `agent.session` session, the `agent.turn` job, approvals and the Terraform lock | P6.02, P6.04 | L | Not started |
 | [P6.06](P6.06-claude-adapter.md) | The Claude adapter over the SDK, its boundary rules and the opt-in live check | P6.01 | L | Not started |
-| [P6.07](P6.07-git-checkpoints.md) | Checkpoints before a turn, accept and revert, in git folders | P6.05 | L | Not started |
+| [P6.07](P6.07-git-checkpoints.md) | Checkpoints before a turn, accept and revert, in git folders | P3.03, P6.05 | L | Not started |
 | [P6.08](P6.08-folder-snapshots.md) | The app's own snapshots for folders without git | P6.07 | M | Not started |
 | [P6.09](P6.09-folder-hooks-confirmation.md) | The folder's hooks and permission rules, listed and confirmed | P6.04, P6.05 | M | Not started |
 | [P6.10](P6.10-oak-skills.md) | OAK skills: status, install and update | P6.03 | M | Not started |
-| [P6.11](P6.11-drawer-frame.md) | Drawer frame, the not-ready states and the skills offer | P6.00, P6.03, P6.10 | M | Not started |
+| [P6.11](P6.11-drawer-frame.md) | Drawer frame, the not-ready states and the skills offer | P3.00, P3.11, P6.00, P6.03, P6.10 | M | Not started |
 | [P6.12](P6.12-chat-view.md) | Chat view: transcript, plan, tool calls, composer, stop | P6.00, P6.05, P6.11 | L | Not started |
 | [P6.13](P6.13-approval-cards.md) | Approval cards and "Always allow this command in this project" | P6.00, P6.04, P6.12 | M | Not started |
-| [P6.14](P6.14-pending-changes.md) | Pending changes: the canvas card, AI marks, Accept and Revert | P6.00, P6.07, P6.12 | L | Not started |
-| [P6.15](P6.15-review-modal.md) | The "Review changes" modal | P6.00, P6.14 | L | Not started |
-| [P6.16](P6.16-drawer-code-view.md) | The drawer's Code view | P6.00, P6.07, P6.11, P6.15 | S | Not started |
+| [P6.14](P6.14-pending-changes.md) | Pending changes: the canvas card, AI marks, Accept and Revert | P3.02, P3.07, P3.12, P6.00, P6.07, P6.12 | L | Not started |
+| [P6.15](P6.15-review-modal.md) | The "Review changes" modal | P3.12, P6.00, P6.14 | L | Not started |
+| [P6.16](P6.16-drawer-code-view.md) | The drawer's Code view | P3.14, P6.00, P6.07, P6.11, P6.15 | S | Not started |
 | [P6.17](P6.17-settings-page.md) | The Settings page and its Coding agents card and skills list | P6.00, P6.03, P6.10 | M | Not started |
 | [P6.18](P6.18-settings-permissions.md) | Coding agents permissions, checkpoint toggle, other agents | P6.00, P6.04, P6.09, P6.11, P6.17 | M | Not started |
 | [P6.19](P6.19-skill-e2e-results.md) | The adapter skill, end-to-end tests, the live turn and the phase Results | P6.06, P6.08, P6.09, P6.13, P6.15, P6.16, P6.18 | M | Not started |

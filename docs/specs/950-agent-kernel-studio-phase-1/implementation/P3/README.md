@@ -72,6 +72,7 @@ graph LR
   P318 --> P320
   P319 --> P320
   P301 --> P320
+  P304 --> P306
 ```
 
 | Id | Sub-plan | Depends on | Size | Status |

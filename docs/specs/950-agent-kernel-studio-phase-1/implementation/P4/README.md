@@ -62,29 +62,29 @@ flowchart LR
 
 | Id | Sub-plan | Depends on | Size | Status |
 |---|---|---|---|---|
-| [P4.00](P4.00-design-gate.md) | Design gate: wizard, Config edit, Code edit, Settings | none | S | Not started |
+| [P4.00](P4.00-design-gate.md) | Design gate: wizard, Config edit, Code edit, Settings | P3.00, P6.00, P6.11, P6.17 | S | Not started |
 | [P4.01](P4.01-read-only-state.md) | The renderer learns the read-only state | none | S | Not started |
 | [P4.02](P4.02-preferences.md) | Preferences that survive version changes, default location, usage data | none | S | Not started |
 | [P4.03](P4.03-yaml-editor.md) | A YAML editor that keeps comments and key order | none | M | Not started |
-| [P4.04](P4.04-config-write.md) | `config.writeSection`: validate with the installed OAK, then save | P4.03 | M | Not started |
-| [P4.05](P4.05-config-edit.md) | Config tab in edit mode | P4.00, P4.01, P4.04 | M | Not started |
-| [P4.06](P4.06-code-edit.md) | Code tab light edits | P4.00, P4.01 | M | Not started |
+| [P4.04](P4.04-config-write.md) | `config.writeSection`: validate with the installed OAK, then save | P3.02, P3.04, P3.08, P4.03 | M | Not started |
+| [P4.05](P4.05-config-edit.md) | Config tab in edit mode | P3.02, P3.08, P3.15, P3.16, P3.17, P4.00, P4.01, P4.04 | M | Not started |
+| [P4.06](P4.06-code-edit.md) | Code tab light edits | P3.09, P3.14, P4.00, P4.01 | M | Not started |
 | [P4.07](P4.07-secret-service.md) | Secret service: `secret.list`, `secret.set`, `secret.remove` | none | M | Not started |
 | [P4.08](P4.08-template-engine.md) | Template engine, the Blank template for OpenAI, the reference-project test and the scaffold skill | none | L | Not started |
 | [P4.09](P4.09-blank-frameworks.md) | The Blank template for the other seven frameworks | P4.08 | M | Not started |
 | [P4.10](P4.10-starter-templates.md) | Starter templates: Support triage, Research crew, Slack assistant | P4.08 | M | Not started |
 | [P4.11](P4.11-scaffold-queries.md) | Scaffold queries: `scaffold.options`, `scaffold.checkFolder` | P4.08 | S | Not started |
-| [P4.12](P4.12-scaffold-create.md) | `scaffold.create`: write files, create the environment, install skills, `git init` | P4.01, P4.11 | L | Not started |
+| [P4.12](P4.12-scaffold-create.md) | `scaffold.create`: write files, create the environment, install skills, `git init` | P6.10, P4.01, P4.11 | L | Not started |
 | [P4.13](P4.13-wizard-folder-step.md) | Wizard shell and Folder step | P4.00, P4.11 | M | Not started |
 | [P4.14](P4.14-wizard-framework-template.md) | Wizard Framework step and Starting point step | P4.09, P4.10, P4.13 | M | Not started |
 | [P4.15](P4.15-wizard-provider.md) | Wizard Provider step | P4.07, P4.14 | M | Not started |
-| [P4.16](P4.16-wizard-creating.md) | The Creating screen, retry and the first open | P4.12, P4.15 | M | Not started |
-| [P4.17](P4.17-welcome-entry-points.md) | Welcome, the project switcher and "Create a project here" start the wizard | P4.16 | M | Not started |
-| [P4.18](P4.18-settings-toolchain.md) | Settings page and the Toolchain section | P4.00 | M | Not started |
-| [P4.19](P4.19-settings-tool-paths.md) | Point at a tool that was not found | P4.02, P4.18 | M | Not started |
-| [P4.20](P4.20-settings-secrets.md) | Settings, Secrets | P4.01, P4.07, P4.18 | M | Not started |
-| [P4.21](P4.21-settings-cloud.md) | Settings, Cloud: profiles and sign-in commands | P4.02, P4.18, P4.19 | L | Not started |
-| [P4.22](P4.22-settings-general.md) | Settings, General: location, theme, usage data | P4.02, P4.18 | M | Not started |
+| [P4.16](P4.16-wizard-creating.md) | The Creating screen, retry and the first open | P3.09, P6.11, P4.12, P4.15 | M | Not started |
+| [P4.17](P4.17-welcome-entry-points.md) | Welcome, the project switcher and "Create a project here" start the wizard | P6.03, P6.11, P4.16 | M | Not started |
+| [P4.18](P4.18-settings-toolchain.md) | Settings sections registry and the Toolchain section | P6.17, P4.00 | M | Not started |
+| [P4.19](P4.19-settings-tool-paths.md) | Point at a tool that was not found | P6.03, P4.02, P4.18 | M | Not started |
+| [P4.20](P4.20-settings-secrets.md) | Settings, Secrets | P6.17, P4.01, P4.07, P4.18 | M | Not started |
+| [P4.21](P4.21-settings-cloud.md) | Settings, Cloud: profiles and sign-in commands | P6.17, P4.02, P4.18, P4.19 | L | Not started |
+| [P4.22](P4.22-settings-general.md) | Settings, General: location, theme, usage data | P6.17, P4.02, P4.18 | M | Not started |
 | [P4.23](P4.23-phase-close.md) | Phase close: the empty-folder-to-canvas end-to-end test and Results | P4.05, P4.06, P4.17, P4.19, P4.20, P4.21, P4.22 | M | Not started |
 
 24 sub-plans. The services and queries without a screen (P4.01 to P4.04, P4.07 to P4.12) can run beside each
@@ -104,7 +104,8 @@ other and beside the design gate; the screens wait for the gate and for the serv
 | "Create a project here" in the not-an-OAK-project modal, and the not-yet caption on Welcome (P2 scope) | P4.17 |
 | Pick and test the round-trip YAML library in the phase's first task (scope, "Key risk") | P4.03 |
 | Decide whether templates are Studio-owned or reuse what `ak-init` describes; the `ak-studio-scaffold-template` skill (scope) | P4.08 |
-| `az` and `gcloud` are `.cmd` shims on Windows and cannot be launched without a shell (P2 carried to P10) | P4.21 shows "Cannot check from the app on Windows yet" and does not launch them; the shell exception stays P10's |
+| `az` and `gcloud` are `.cmd` shims on Windows and cannot be launched without a shell (P2 carried to P10) | P4.21 shows "Cannot check from the app on Windows yet" and does not launch them; the shell exception is P10.02's |
+| "No view-level unsaved work yet, so Close project asks about jobs only" (P3.20 carries it to P4) | P4.05 and P4.06: the Config and Code editors put their unsaved work in `app.setUnsaved`, which closing the project and quitting ask about |
 
 ## Open decisions of the scope, and where each is visible
 
@@ -125,23 +126,26 @@ Each sub-plan below says "Owner decision needed: ..., default: ..." in its Goal 
 | `readOnly` on `kernel.version` or `project.status` | `kernel.version` | P4.01 |
 | Where the OAK version list comes from | `RELEASED_VERSIONS` in `kernel-catalog` | P4.11 |
 | What "Describe it with AI" does with no project open | Creates the Blank project, opens it, then opens the drawer with the text | P4.00, P4.17 |
-| How Settings is reached | A page at `/settings`; the modal goes in P4.22 | P4.00, P4.18, P4.22 |
+| How Settings is reached | P6's default (P6.00 row (e), built by P6.17): the page at `/settings/$section`; P4 adds the bare variant, and the modal goes in P4.22 | P4.00, P4.18, P4.22 |
 | What usage data sends | Nothing in Phase 1: the toggle stores the choice | P4.22 |
 
-## Interfaces guessed from earlier phases
+## Interfaces from earlier phases
 
-Code the earlier phases build does not exist yet, so each of these names is guessed from the phase's scope. The
-sub-plan's step 0 checks it against the merged code and fixes the file first if it moved.
+The code of the earlier phases does not exist yet, so these names are the promises of their sub-plans. Each
+sub-plan's step 0 checks them against the merged code and fixes the file first if one moved.
 
-| From | Guessed | Used by |
+| From | Names | Used by |
 |---|---|---|
-| P3 | `config.readSection` (`{ value, revision }`), the Config tab and its sections, the `SchemaForm` edit switch, the helper that loads `AKConfig` | P4.04, P4.05 |
-| P3 | `code.readFile`, `CodeService`, the CodeMirror viewer and its read-only switch, "Reveal in file manager" | P4.06, P4.16 |
-| P6 | The app command that opens the Build with AI drawer with a first message (`ai.describeProject`), and where "Coding agents" in Settings lives | P4.16, P4.17, P4.18 |
+| P3.08, P3.15, P3.17 | `config.get` (`ConfigReading`, `report.fields`, `revision`), `useConfigGet`, `ConfigScreen`, `SectionList`, `useConfigStore`, `SchemaForm`'s `readOnly` prop, `sectionSchema` | P4.04, P4.05 |
+| P3.04 | The helper's `config_report(project)` (loads `AKConfig`), `SECRET_FIELDS` | P4.04, P4.07 |
+| P3.09, P3.14 | `files.read` (`FileContent`), `files.reveal`, `useFilesReveal`, `CodeViewer`, `useCodeStore` | P4.06, P4.16 |
+| P6.03 | `useAgentStatus()` (Claude Code's state) | P4.17 |
+| P6.10 | `OAK_SKILLS`, `skills.install` (the command line the wizard's skills step runs itself) | P4.12 |
+| P6.11 | The app command `build-with-ai.open` (args `{ prompt?: string }`) | P4.16, P4.17 |
+| P6.17 | The `settings` feature: `/settings/$section`, `settings.open`, `SettingsScreen`, `SettingsNav`, `CodingAgentsSection` | P4.18, P4.20, P4.21, P4.22 |
 
 ## Phase close
 
-The last sub-plan, [P4.23](P4.23-phase-close.md), writes the Results section into
-[P4-P12.md](../P4-P12.md#p4--create-and-configure-a-project) (or the phase's own document, if one exists by
-then), with the counts, the decisions taken in each sub-plan, and what is carried to P5 and later. A short phase
+The last sub-plan, [P4.23](P4.23-phase-close.md), writes the `## Results` section at the end of this README
+([P4-P12.md](../P4-P12.md#p4--create-and-configure-a-project) stays the scope and is not edited), with the counts, the decisions taken in each sub-plan, and what is carried to P5 and later. A short phase
 review then checks the Results against the phase document.
