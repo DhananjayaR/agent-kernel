@@ -335,7 +335,19 @@ import {
   this: `packages/runtime/src/about/strings.ts` exports `aboutStrings`, the demo job's steps, its output line and
   question, and the note's stale-write message; `packages/runtime/src/project/strings.ts` exports `projectStrings`
   (the open job's step labels). The renderer feature's own `strings.ts` takes the same name for the copy its screen
-  shows; the two never meet, since a renderer feature cannot import the runtime. Do not import anything from
+  shows; the two never meet, since a renderer feature cannot import the runtime. The module's shape, as the
+  renderer's generated `strings.ts` and `aboutStrings` have it: one object, keys named for what the text is, each
+  error message named for its situation (the stale write is `noteChanged` in About, so `padChanged` for a pad), a
+  function for text built from values, and a top comment saying whose copy it is:
+
+  ```ts
+  // The Scratch pad service's copy: the stale-write error's message.
+  export const scratchPadStrings = {
+  	padChanged:
+  		"The pad changed since you opened it. Your text is kept: compare it with the new text and save again.",
+  } as const;
+  ```
+ Do not import anything from
   `about/`: the About feature is a throwaway slice, kept through P2 for the session and the revisioned write it
   alone shows (owner decision C) and deleted in P8. Its tab exists only in development and e2e builds
   (`__STUDIO_DEV__`).
@@ -377,8 +389,10 @@ when a test needs something more, return it from `serve()` rather than writing a
   what, the mock and end to end are in `ak-studio-testing`.
 - After your edits, `pnpm format` then `pnpm lint`; "No fixes applied" from `pnpm format` is normal when your code
   is already formatted. On a loaded machine (`uptime` well above `nproc`, about 10 on 12 cores) start
-  `pnpm test:storybook` with `--maxWorkers=2`: at the default it times out in stories you never touched. The rest
-  of running the suites is "Running under load" in `ak-studio-testing`.
+  `pnpm test:storybook` with `--maxWorkers=2`: at the default it times out in stories you never touched.
+  `pnpm test` stops at the first failing member, so one flake hides every member after it: under load run
+  `pnpm -r --no-bail --if-present test` and then the tail steps. The commands, and the rest of running the suites,
+  are in "Running under load" in `ak-studio-testing`. Biome's `pnpm format` also sorts the import lines you add.
 
 ## Processes
 
@@ -568,6 +582,17 @@ export const EMPTY_PAD_REVISION: Revision =
   `let written: OutputOf<"<feature>.<write>"> | undefined;`, then
   `await act(async () => { written = await result.current.mutateAsync({ ...input, baseRevision }); });`. (About's
   own hook test writes the two digests out; do not copy that.)
+- **The read hook's test** asserts the content and the revision's form, never a digest written out. The generated
+  test expects `data` to equal `{}`; replace that with:
+
+  ```ts
+  await waitFor(() => expect(result.current.data?.text).toBe(""));
+  expect(result.current.data?.revision).toMatch(/^[0-9a-f]{64}$/);
+  ```
+
+  That form holds for a revision the service computes with Web Crypto (an in-memory value). A file read on the mock
+  goes through `FakeProjectFs`, whose revisions are not SHA-256: there, compare with a second read through the
+  transport (`(await backend.transport.request("<feature>.<read>", input)).revision`).
 
 - In the view: `useWorkingCopy({ value, revision, write, reread })`, with `ChangedOnDisk` and
   `UnsavedChangesGuard` over it (see `NoteSection` in `features/about/screens/AboutScreen.tsx`).

@@ -299,19 +299,25 @@ do not run that; run the pinned command above instead. It holds no credentials.
   display-detail-list--long-value. The built Storybook's index.json lists every id.
 - **Under load** (`uptime` above about 10 on 12 cores): `pnpm test:storybook --maxWorkers=2` and
   `pnpm test:visual --workers=2` from the start; at the default, stories you never touched time out. A difference
-  of a percent or so in a story you did not touch, in a loaded run, is a flake until it fails alone: rerun it with
-  `pnpm test:visual:run -g <story id>`.
+  of a percent or so (a few dozen pixels) in a story you did not touch, in a loaded run or in the confirming second
+  full run, is a flake until it fails alone: rerun it with `pnpm test:visual:run -g <story id>` and report it. A full
+  visual run took about 7 minutes at `--workers=4` (load 4 to 10) and about 20 at `--workers=2` (load 11 to 24).
 - A new story has no baseline: run `pnpm test:visual --update-snapshots=missing`, look at each new image, and
-  commit them. After an intended change to an existing story: `pnpm test:visual --update-snapshots`, then review
+  commit them. It photographs every story (about 940), not only the new ones; to add only yours, build once and
+  filter: `pnpm build-storybook`, then `pnpm test:visual:run -g display-detail-list --update-snapshots=missing`.
+  The confirming `pnpm test:visual` still runs them all. After an intended change to an existing story: `pnpm test:visual --update-snapshots`, then review
   every changed image before committing. Never commit a baseline you have not looked at.
 - **Running the long suites** (in the background with output to `.logs/`, waiting for the exit line, how long each
   takes quiet and loaded, fewer workers, a single story or test alone, and telling a flake from a failure): "Running
-  under load" in `ak-studio-testing`.
+  under load" in `ak-studio-testing`. Note that `pnpm test` stops at the first failing member (a desktop flake
+  means the renderer never ran): under load run `pnpm -r --no-bail --if-present test` and the tail steps it lists.
 - `pnpm test:visual` rebuilds Storybook and then runs `pnpm test:visual:run`, which reuses the last build: after
   changing only a story's code, rebuild (`pnpm build-storybook`) before `test:visual:run`. A subset runs with
   `-g`: `pnpm test:visual:run -g "screens-about|patterns-command-row"`; a single screenshot,
   `-g patterns-streaming-list--following`. A single story file in Storybook:
-  `pnpm test:storybook src/components/<name>.stories.tsx` (the path from `packages/ui`).
+  `pnpm test:storybook src/components/<name>.stories.tsx` (the path from `packages/ui`). vitest matches the argument
+  as part of the file's path, so a renderer story file is named by its file name alone:
+  `pnpm test:storybook Welcome.stories.tsx`.
 - **"No other baseline changed"** is checked with `git status`: after a run with `--update-snapshots`, the only
   modified or new files under `tests/visual/__screenshots__/` are the stories you meant to change.
 

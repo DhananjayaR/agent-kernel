@@ -227,7 +227,16 @@ No feature writes its own version check, and nothing is hidden.
 | --------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tab`     | the children            | The tab stays in the tab list; its content is the notice: "{title} needs OAK {since} or later", the project's version, the upgrade command to copy, "Open the docs" |
 | `section` | `children({ readOnly: false })` | A banner over the section's fields, which it renders with `readOnly: true` (read-only, not disabled or dimmed); `CapabilityTag` tags the section in its list |
-| `control` | the children            | The control keeps its place, showing `label` and a "Needs {since}" tag; pressing it opens a popover with the same words, the command and the docs link. It does nothing else: it does not run, drag or toggle |
+| `control` | the children            | The control keeps its place, showing `label` and a tag; pressing it opens a popover with the same words, the command and the docs link. It does nothing else: it does not run, drag or toggle |
+
+The words each status shows (`versionNotice` in `packages/ui/src/strings.ts`; the tag is `VersionTag` in
+`packages/ui/src/components/version-notice.tsx`, the heading also names the tab notice and the control's popover):
+
+| Status          | Tag (a control, a section in its list) | Heading (tab notice, section banner, popover dialog's name)                  |
+| --------------- | -------------------------------------- | ---------------------------------------------------------------------------- |
+| `needs-upgrade` | "Needs {since}" ("Needs 0.12.0")       | "{title} needs OAK {since} or later"                                         |
+| `removed`       | "Removed in {until}"; "Removed" when the entry has no `until` | "{title} was removed in OAK {until}"; "{title} was removed from OAK" |
+| `unknown`       | "Version unknown"                      | "OAK version unknown"                                                         |
 
 - Logic that needs the answer (not the notice) reads `useCapability(id)` (`available`, `needs-upgrade`, `removed` or
   `unknown`); `useCapabilityNotice(id)` adds the entry, the version and the command.
@@ -236,8 +245,11 @@ No feature writes its own version check, and nothing is hidden.
 - A gate needs a `CatalogProvider` above it, or `useCapability` throws in development and tests. The app's `Root`
   mounts one above the shell from `useKernelCatalog(projectId)`. A bare (no-project) screen has none: keep gates off
   Welcome. A story or a test of a gated view mounts its own, as `CapabilityGate.stories.tsx` does:
-  `<CatalogProvider catalog={APP_CATALOG} version="0.10.2" versionKnown upgradeCommand={...}>` around the view
-  (`versionKnown={false}` for the unknown state). `MockApp` mounts none, and neither does a feature's generated
+  `<CatalogProvider catalog={APP_CATALOG} version="0.10.2" versionKnown upgradeCommand={...} openDocs={() => {}}>`
+  around the view (`versionKnown={false}` for the unknown state). `catalog`, `version`, `versionKnown`,
+  `upgradeCommand` and `openDocs` are the props to give, as `CapabilityGate.stories.tsx` gives them
+  (`upgradeCommand` a function of `since` answering the command to copy); the rest (`gateVersion`, `unknownReason`,
+  `versionIsConstraint`) only for the state they stage. `MockApp` mounts none, and neither does a feature's generated
   manifest test, which renders the screen bare: once the screen holds a gate, render it under a provider there
   too. A gated screen that reads no data has stories under the provider alone, without `MockApp` (one that reads
   data puts the provider inside `MockApp`).
@@ -245,9 +257,18 @@ No feature writes its own version check, and nothing is hidden.
   control's text holds the label and the tag (`expect(control.textContent).toContain("Needs 0.12.0")`); pressing it
   opens a popover that is a dialog named "{title} needs OAK {since} or later":
   `await screen.findByRole("dialog", { name: "Azure Functions deploy needs OAK 0.12.0 or later" })`, whose text
-  holds the upgrade command. With the version unknown the dialog is named "OAK version unknown". In a renderer
-  story's `play` (typed by `StoryPlay`: no query-by helpers), an absence such as "no tag" is a DOM check after the control is found; see "Checking in a
-  play" in `ak-studio-new-feature`.
+  holds the upgrade command. With the version unknown the dialog is named "OAK version unknown" and the tag says
+  "Version unknown" (`expect(control.textContent).toContain("Version unknown")`). In a renderer story's `play`
+  (typed by `StoryPlay`: no query-by helpers, and `findByRole` takes the whole name as a plain string, never a
+  RegExp), find a gated control by its label and go up to the button, since its accessible name is the label and
+  the tag together ("Add a sample agent Needs 0.10.3"): `(await canvas.findByText(label)).closest("button")`. An
+  absence such as "no tag" is a DOM check after the control is found; see "Checking in a play" in
+  `ak-studio-new-feature`.
+- **The control inside the gate** is a `Button` from `@ak-studio/ui` with `onPress` (React Aria's press, not
+  `onClick`), as every Studio button is.
+- **Versions written out in tests and stories** ("Needs 0.10.3", a provider's `version="0.10.2"`) follow the
+  entry: when an entry's `since` is corrected from `CHANGELOG.md`, or a stopgap's release is known, search the
+  feature's tests and stories for the old version and change them with it.
 - An id the catalog lacks throws in development and tests (a typo is found at once) and answers `available` in a
   production build, logged once, so a slip never hides a working control.
 
@@ -255,7 +276,8 @@ No feature writes its own version check, and nothing is hidden.
 
 Unknown is not "no project". With no project open nothing is gated (there is no version to compare). With a project
 open whose version is still being read, cannot be read, or is known only as a constraint with no lower bound, every
-gated operation is refused with `kernel.versionUnknown` and every gate shows "OAK version unknown" and what to do:
+gated operation is refused with `kernel.versionUnknown` and every gate shows "OAK version unknown" (a control's
+tag, and a section's in its list, say "Version unknown"; its popover is the full notice) and what to do:
 the version state's `reason` when it has one (add a lower bound, fix `pyproject.toml`), "wait while it reads" only
 while it is being read. Each size has its unknown story in `version-notice.stories.tsx` (`TabUnknown`,
 `SectionUnknown`, `ControlUnknown`).

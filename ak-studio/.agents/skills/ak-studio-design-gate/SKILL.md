@@ -93,13 +93,28 @@ artboard after sign-off.
 - **Fixture data** is written in the story file, copied from the stories already there: Welcome's recent entries
   (the version, `versionNote`, constraint and frameworks forms) are in `RecentListVersions` in `Welcome.stories.tsx`;
   a gone folder is `backend.projectFs(root).setMissing()` in the `story` helper's `prepare` option, as
-  `RecentListFolderMissing` does.
-- **A play checks in the app's words.** Find a row by its control's accessible name, taken from the strings module
-  (`packages/ui/src/strings.ts`: a recent row's button is `recentProjectRow.open`, "Open {name}", so
-  `canvas.findByRole("button", { name: "Open project-20" })`). To check one row, not the page: find something inside
-  it, go up to the row with `closest("[data-slot=recent-project-row]")` (each component's root has a `data-slot`), and
-  check that element's `textContent` with the story file's `check(ok, what)`. Renderer plays (typed by `StoryPlay`) have no `within` and no query-by helpers, unlike the stories in `packages/ui`;
-  "Checking in a play" in `ak-studio-new-feature` has the absence check.
+  `RecentListFolderMissing` does. A recent entry (`RecentEntry`) is `root`, `name`, `lastOpenedAt` (ms; build it
+  from `STORY_START`), `frameworks` (catalog ids such as openai and langgraph, or none) and optionally `version`,
+  `versionNote` and `constraint`. A full list is `RECENT_PROJECTS_LIMIT` (20) entries: import it from
+  `@ak-studio/contract` rather than writing 20.
+- **A play checks in the app's words**, taken from the strings module (`packages/ui/src/strings.ts`). To check one
+  row, not the page: find something inside it, go up to the row with `closest("[data-slot=recent-project-row]")`
+  (each component's root has a `data-slot`), and check that element's `textContent` with the story file's
+  `check(ok, what)`. What to find depends on the row (`RecentProjectRow`):
+  - a row whose folder is there: its open button, named `recentProjectRow.open`, "Open {name}":
+    `canvas.findByRole("button", { name: "Open project-20" })`;
+  - a gone folder's row has **no open button** (the name is plain text, and the row carries `data-missing`): find
+    its notice, `canvas.findByText("Folder not found")` (only when one row is gone), or select it,
+    `document.querySelector("[data-slot=recent-project-row][data-missing]")`;
+  - any row, whatever its state: after awaiting something on the page, take the rows in list order (the most
+    recently opened first), `document.querySelectorAll("[data-slot=recent-project-row]")`, and pick by index or
+    by `textContent?.includes(name)` with a name no other row contains. Not `findByText(name)`: the row's path chip
+    repeats the folder's name, so it matches twice.
+
+  Renderer plays (typed by `StoryPlay`) have no `within` and no query-by helpers, unlike the stories in
+  `packages/ui`, and `findByRole` and `findByText` take plain strings only; "Checking in a play" in
+  `ak-studio-new-feature` has the absence check, partial text, and adding `check` to a story file that has none
+  (`Welcome.stories.tsx` has none yet).
 
 ## The checklist walk (step 5)
 
@@ -133,7 +148,10 @@ edits, so nothing to guard").
   (in the background; not 6107, which `playwright.visual.config.ts` takes); open
   `/iframe.html?id=<story id>&viewMode=story&globals=theme:<dark|light>` with Playwright at each width (1440, 1100,
   1000 px wide); check sideways scroll with `document.documentElement.scrollWidth <= document.documentElement.clientWidth`,
-  and take a screenshot of each to look at. Stop the server afterwards.
+  and take a screenshot of each to look at. Stop the server afterwards. The walk script imports `chromium` from
+  `@playwright/test` (the root's dependency) when it lives in `.logs/`; `playwright` itself resolves only from
+  `packages/ui/`. Keep the script and its screenshots in `.logs/` (an absolute path), never under `packages/ui/`,
+  where they show in `git status`.
 - **A story's id** is its title and export name in lower-case kebab case joined by `--`, a new word at each capital
   or run of digits: "Screens/Welcome" and `RecentListFull1100` give screens-welcome--recent-list-full-1100. The
   built Storybook's index.json (in packages/ui/storybook-static) lists them all.
@@ -147,6 +165,9 @@ edits, so nothing to guard").
   `page.keyboard.press("Tab")`, reading `document.activeElement` each time) and record the order and that focus
   is visible. If you did not walk it, the line says "not verified" and why; never ticked.
 - **Under load** (`uptime` above about 10 on 12 cores) run `pnpm test:storybook --maxWorkers=2` from the start.
+  To run only the new stories, filter by test name, the export spaced into words:
+  `pnpm test:storybook --maxWorkers=2 -t "Recent List Full"` (each story runs dark and light). A full run took
+  about 10 minutes at a load of 13 to 19.
 
 ## Where a sign-off is recorded (step 6)
 

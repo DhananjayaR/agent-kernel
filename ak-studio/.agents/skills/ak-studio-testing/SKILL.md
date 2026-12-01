@@ -73,10 +73,22 @@ helper. The fakes (`packages/runtime/src/ports/fakes.ts`, exported by `@ak-studi
 - **A program not found** (`{ notFound: true }`): `ctx.run` answers `notFound: true` rather than throwing, and its
   record ends `ended` with `notFound: true`. The job's own state is what the runner does next: a runner that returns
   a result ends `succeeded`.
+- **What a runner gets back.** `ctx.run(...)` answers `{ commandId, exitCode, durationMs, stopped, notFound, stdout }`;
+  `stdout` is the raw text as the program wrote it (up to 64 KB), so split it on `"\n"` and drop empty lines yourself.
+  Each entry of `launcher.calls` is the `LaunchRequest`: `executable`, `args`, `cwd` (and `env`, `signal`), so
+  `expect(launcher.calls[0]).toMatchObject({ executable: "uv", args: ["python", "list"], cwd: root })`.
+- **A command that hangs, cancelled** (`{ hang: true }`, as `jobs.test.ts` does in "running a command (ctx.run)"):
+  start the job, wait until its command runs,
+  `await vi.waitFor(() => expect(commandRunner.list(projectId)[0]?.state).toBe("running"))`, cancel with
+  `await registry.request("job.cancel", { jobId })`, then
+  `await vi.waitFor(() => expect(jobs.list()[0]?.state).toBe("cancelled"))`; the record is then `stopped`
+  (`expect(commandRunner.list(projectId)[0]?.state).toBe("stopped")`).
 - A project: open its scope by hand (`scopes.open(id, { root, fs: new FakeProjectFs(root, files) })`) unless the
   test is about opening; `ProjectService.test.ts` drives `project.open` itself with a version resolver it supplies.
-  The service reads the project's folder as `this.#deps.scopes.require(projectId).root` (the `cwd` for its
-  commands), so `launcher.calls[0]?.cwd` is the `root` the test opened.
+  The generated `--project` case opens it inline; with several tests, return an opener from `serve()` instead of a
+  second helper: `const open = () => scopes.open(projectId, { root, fs: new FakeProjectFs(root) });` and add `open`
+  to what `serve()` returns. The service reads the project's folder as `this.#deps.scopes.require(projectId).root`
+  (the `cwd` for its commands), so `launcher.calls[0]?.cwd` is the `root` the test opened.
 - Every error code an operation lists: one test each, matching the whole answer (`toEqual({ ok: false, error: ... })`).
 - Runtime tests never touch the disk or start a process: that is what the fakes are for, and the boundary rules
   refuse a Node import in `packages/runtime`.
@@ -166,13 +178,31 @@ the workspace and then the workspace's checks there, so a load failure in a desk
 generators failure): rerun `pnpm test:generators` alone. To see each story by name (to confirm your stories ran),
 add `--reporter=verbose` to `pnpm test:storybook`.
 
+**`pnpm test` stops at the first failing member** (it is `pnpm -r --if-present test && ...`): after a flake in
+`apps/desktop`, the renderer and the tail steps never ran, and the log has no summary for them. `pnpm test` has no
+workers flag. Under load, or after one such failure, run every member without stopping, then the tail steps on their
+own, each with its exit line:
+
+```bash
+( pnpm -r --no-bail --if-present test; echo "exit code $?" ) > .logs/<worktree>-members.log 2>&1
+( pnpm check-palette:test && pnpm compile-schemas:test && pnpm fixture-tree:test && pnpm check-renderer-bundle:test && pnpm test:generators; echo "exit code $?" ) > .logs/<worktree>-tail.log 2>&1
+```
+
+It counts as a pass when every member and every tail step ran, and each failure in them passed when rerun alone
+(named in your report with how it was rerun). One clean `pnpm test` after that is better still, but is not required
+when the machine stays loaded.
+
+**In an agent's harness**, start a long run with the harness's own background option and no trailing `&` (with
+both, the wrapper can end at once having run nothing), and poll for the exit line with waits shorter than the
+harness's foreground limit (some move a command to the background after about 3 minutes).
+
 | Command                       | Quiet (12 cores, nothing else running) | Loaded (other runs share the machine) |
 | ----------------------------- | -------------------------------------- | ------------------------------------- |
 | `pnpm lint`, `pnpm typecheck` | 5 to 30 seconds each                   | up to 1.5 minutes each                |
-| `pnpm test`                   | 45 seconds to 2 minutes                | 3 to 5 minutes                        |
-| `pnpm test:storybook`         | 1 to 2 minutes (`--maxWorkers=2` too)  | 3 to 5 minutes                        |
+| `pnpm test`                   | 45 seconds to 2 minutes                | 3 to 5 minutes (`test:generators` alone: 2 to 3 minutes) |
+| `pnpm test:storybook`         | 1 to 2 minutes (`--maxWorkers=2` too)  | 4 to 10 minutes with `--maxWorkers=2` (seen at loads of 11 to 24) |
 | `pnpm build-storybook`        | under 10 seconds                       | under 30 seconds                      |
-| `pnpm test:visual:run`        | 5 to 6 minutes                         | 10 to 15 minutes                      |
+| `pnpm test:visual:run`        | 5 to 6 minutes                         | about 7 minutes with `--workers=4` at a load of 4 to 10; about 20 minutes with `--workers=2` at 11 to 24 (`pnpm test:visual`, build included) |
 | `pnpm test:e2e`               | about 75 seconds with `--workers=2`, after the build | two to three times that      |
 
 **Before committing**, after `pnpm format`, `pnpm lint`, `pnpm typecheck` and `pnpm test`: when a skill changed,
@@ -190,19 +220,23 @@ Playwright (no `--`): `pnpm test:storybook --maxWorkers=2`, `pnpm test:visual --
 common cause: look for it before blaming the tests.
 
 **A flake or a failure.** A test that fails once is rerun alone before anything is concluded: a renderer test with
-`pnpm --filter @ak-studio/renderer exec vitest run <file>`, a story with `pnpm test:storybook <file>` (the path from
-`packages/ui`), a screenshot with `pnpm test:visual:run -g <story id>`, an e2e test with `-g "<title>"`. It is a
-flake when it passes alone and again in a full run, and its failure says nothing about what you changed (a
+`pnpm --filter @ak-studio/renderer exec vitest run <file>`, a desktop test the same way with `@ak-studio/desktop`
+(`pnpm --filter @ak-studio/desktop exec vitest run src/main/infra/projectOnDisk.test.ts`), a story with
+`pnpm test:storybook <file>` (vitest matches the argument as part of the file's path, so a renderer story's file name
+is enough: `pnpm test:storybook Welcome.stories.tsx`; or one story by its test name, the export spaced into words:
+`pnpm test:storybook --maxWorkers=2 -t "Recent List Full"`), a screenshot with `pnpm test:visual:run -g <story id>`
+(a story you did not touch that fails a confirming full `pnpm test:visual` by a few pixels is rerun this way and
+reported; a third full visual run is not needed for it), an e2e test with `-g "<title>"`. It is a flake when it passes alone and again in a full run, and its failure says nothing about what you changed (a
 timeout, a pixel difference of a percent or so in a story you did not touch). It is a failure when it fails again
 alone, or names what you changed. Never retry until green, and never raise a timeout to make a flake pass. The flakes
 seen so far, each passing alone:
 
 | Where                         | What                                                                              |
 | ----------------------------- | --------------------------------------------------------------------------------- |
-| Renderer unit tests           | The Shell tests time out under load; `useStudioMutation`'s 300 ms tests, under load (seen inside `test:generators`) |
-| Desktop unit tests            | `projectOnDisk.test.ts` (a job-state timing assertion), 2 runs in 4 at a load of about 23; `NodeProcessLauncher` tests, inside `test:generators` |
-| `pnpm test:storybook`         | `unsaved-changes-dialog--saving` (a visibility check), once; at default workers under load, timeouts across many stories (Welcome, combobox, input, modal, toast, tree, `CommandsPanel`, desktop shell) |
-| `pnpm test:visual`            | `patterns-streaming-list--following` in the light theme, about 1% of pixels, under load; `patterns-commands-view--dropped-first-line`, dark and light, under load |
+| Renderer unit tests           | The Shell tests time out under load; `useStudioMutation`'s 300 ms tests, under load (seen inside `test:generators`); `Root.test.tsx`, `ShellBanner.test.tsx` and `CommandsPanel.test.tsx` ("keeps the last 10,000 lines"), under load, in the member and inside `test:generators` |
+| Desktop unit tests            | `projectOnDisk.test.ts`: any test in the file ("expected [...] to include 'running'", a job-state timing assertion), at any load (seen from 1 to 27), in most full runs of batch 2 (2 of 2, 2 of 3, 3 of 3); passes alone every time. Likely a test that races its job, not only load; `NodeProcessLauncher` tests, inside `test:generators` |
+| `pnpm test:storybook`         | `unsaved-changes-dialog--saving` (a visibility check), once; at default workers under load, timeouts across many stories (Welcome, combobox, input, modal, toast, tree, `CommandsPanel`, desktop shell); Welcome's "Opening 1000" (light), once, at `--maxWorkers=2` and a load of 16 to 24 |
+| `pnpm test:visual`            | `patterns-streaming-list--following` in the light theme, about 1% of pixels, under load; `patterns-commands-view--dropped-first-line`, dark and light, under load; connected-patterns-commands-panel--selection-kept-while-commands-arrive (dark), 19 pixels, in a second full run |
 | `pnpm test:e2e` (Electron)    | A quit test, once; a launch that crashed with "X connection error" under xvfb, once |
 
 Report a flake you see (where, how often, that it passed alone) rather than leaving it out; a new one goes in this

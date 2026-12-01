@@ -123,8 +123,11 @@ Then fill in what the generator left as `{}`:
 2. The handler or runner (see `ak-studio-architecture`: `StudioFailure` for errors, `domain.changed` after a write,
    `ctx.step`, `ctx.stream.write`, `ctx.run` for a process, `ctx.commit()` before a change that must not be left
    half done, `ctx.confirm` and `ctx.cancel()`, every wait through `this.#deps.clock.sleep(ms, ctx.signal)`), and
-   its copy in a strings module beside the service. A read-only job the app starts by itself, which loses nothing when
-   stopped, also sets `askBeforeStopping: false` in its declaration, so quitting does not ask about it, and adds its name to the
+   its copy in a strings module beside the service. A read-only job, which loses nothing when stopped, may set
+   `askBeforeStopping: false` in its declaration, so quitting does not ask about it. What decides it is that stopping
+   loses nothing, not who starts it: P2's two (`toolchain.detect`, `kernel.resolve`) are started by the app itself,
+   and a read-only job a person starts (a listing, a check) qualifies the same way; a job that writes never does
+   (judgement from the quit rule's reason, open to review). It then adds its name to the
    expected list in "stops only the read-only detection jobs without asking on quit or close" in
    `packages/contract/src/contract.test.ts` (sorted). That test pins every silent kind on purpose: a job stopped
    without asking loses whatever it was doing, so making one silent is a reviewed decision, never a side effect of a
@@ -146,7 +149,8 @@ Then fill in what the generator left as `{}`:
      the signal ended the wait, and nothing is left asleep.
    - **Hook test.** Pass `createMockBackend({ clock })` a `FakeClock` the same way, or read the job through the
      stores with `connectMock` (`apps/renderer/src/test/connectedMock.tsx`), which proves the events path a view
-     relies on. In renderer tests and stories, import `FakeClock` from `shared/bridge/mockTransport`. A job's hook
+     relies on. A job that runs a command needs the mock's processes scripted: both take `launcherScript`, a wrap of
+     `defaultMockLauncherScript` (the options table in `ak-studio-testing`). In renderer tests and stories, import `FakeClock` from `shared/bridge/mockTransport`. A job's hook
      test, as `apps/renderer/src/features/about/api/useAboutDemoJob.test.tsx` writes it (`useJob` from
      `shared/jobs/jobStore`, `mock` disposed in `afterEach`):
 
@@ -233,10 +237,14 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
 | The commands a job ran       | Nothing to build: `JobProgress` has "Show commands", which opens the Commands view filtered to the job                                                                                                                         |
 | Nothing yet                  | `StateMessage` or `EmptyState`: what the place is for and the first action                                                                                                                                                      |
 
+- **A screen's root is a `div`** (the generator writes `<div className="flex h-full flex-col gap-4 p-8">`), as
+  `WelcomeScreen` and `AboutScreen` are; a screen that scrolls makes it `relative h-full overflow-auto`, as About's.
 - **Head a screen** with a `div` holding an `h2` and one sentence, as `WelcomeScreen` does; never a `<header>`. A
   screen's stories render it without the shell (and its `<main>`), where a `<header>` is a banner landmark.
   `StreamingList` renders a `<header>` of its own, so a screen `<header>` beside one is a second banner and fails
   axe (`landmark-no-duplicate-banner`, `landmark-unique`).
+- **A `<section>` is for a named part** of the screen, labelled by its heading (`aria-labelledby`), as About's
+  `Section` and Welcome's `RecentList` are; never the screen's root or an unnamed wrapper.
 - **The jobs to show** come from `useJobIdsToShow(kinds)` (`apps/renderer/src/shared/jobs/jobStore.ts`), `kinds`
   being the manifest's `jobs` (the same array `InterruptedJobs` takes): every live job of those kinds and the
   newest whatever its state, oldest first, read from the job store, so a job started from the palette or
@@ -279,11 +287,22 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
   `project.current` first). Then move the clock one step at a time, waiting for the runner's sleep before each move:
   `await waitUntil(() => loaded.clock.sleeping > 0)` (or a step visible on screen), then
   `await loaded.clock.advance(ms)`. A story that ends part way (`Running`) stops after one step; one that shows the
-  result moves the clock through every step.
+  result moves the clock through every step. To know the start landed before you move the clock, await the job's
+  "Stop" button: `await canvas.findByRole("button", { name: "Stop" })` (`JobProgress` shows it while a cancellable
+  job runs, as `CommandsPanel.stories.tsx` finds it).
 - **Checking in a play** (a renderer story; the renderer has no Storybook dependency). `StoryPlay` has `findByRole`
-  and `findByText` only. Anything else is a plain DOM check
+  and `findByText` only, and both take a plain string: `findByText(text)` has no options (no `{ exact: false }`) and
+  `findByRole(role, { name })` takes the whole accessible name as a string, never a RegExp (either fails the
+  typecheck). To match part of a text or a pattern, find something whole first, then read `textContent`: a job's
+  card by its region name (`await canvas.findByRole("region", { name: "<job title>" })`, then
+  `.textContent?.includes("Reading the text")`), or wait on the page,
+  `await waitUntil(() => document.body.textContent?.includes(label) === true)` (`JobProgress`'s step line is
+  "Step 2 of 3 · label", so the label alone is never a whole text). A control whose name has more than its label (a
+  gated control is named label plus tag): `(await canvas.findByText(label)).closest("button")`. Anything else is a
+  plain DOM check
   that throws, with the story file's own `check(ok, what)` (`if (!ok) throw new Error(what)`, as
-  `BelowFloorBanner.stories.tsx` writes it). An absence: first await something that is there once the state has
+  `BelowFloorBanner.stories.tsx` writes it). A story file that has none yet (`Welcome.stories.tsx` has none) gets
+  it as a plain function at the top: `function check(ok: boolean, what: string): void { if (!ok) throw new Error(what); }`. An absence: first await something that is there once the state has
   rendered, then `check(el.textContent?.includes("Needs") !== true, "a tag on the available control")` or
   `check(document.querySelector("[data-slot=...]") === null, "...")`. Scope a check to one row or card with
   `closest("[data-slot=<its slot>]")` on an element found inside it, then read its `textContent`. (Renderer plays
@@ -302,6 +321,10 @@ Build it from the patterns (`ak-studio-ui`), in this order of preference: a conn
   - `StreamingList` is virtualised, and happy-dom has no layout, so its rows never render in a unit test. Assert
     output through the stream store, `useStreamStore.getState().streams`, as `CommandsPanel.test.tsx` does.
     Stories run in a real browser and can find the rows.
+  - **A refused start** (an input over the contract's bound, answered `bridge.invalidInput`): put the long text in
+    with `await user.click(field)` then `await user.paste(text)`, not `user.type` (it types one key at a time, far too
+    slow for 100,001 characters), press the button, and assert `await screen.findByRole("alert")`: `ErrorView` in its
+    banner frame is an `InlineBanner`, whose role is "alert" for an error (`ErrorView.test.tsx` finds it so).
 - **Service tests**: every operation through a real registry, including each error code it lists.
 - **End-to-end** (when the screen ships): steps shared by `tests/e2e/browser.spec.ts` (the mock in Chromium) and
   `tests/e2e/electron.spec.ts` (the built app), in a steps file like `tests/e2e/projectSteps.ts`. A shell screen's
@@ -341,6 +364,13 @@ before concluding anything.
   as a generators failure): rerun `pnpm test:generators` alone before concluding anything.
 - **`pnpm test` output**: each member's lines are prefixed (`packages/contract test:`); search the log for `FAIL` and
   for the `exit code` line. The last unprefixed `Test Files` pair is `test:generators`'s alone.
+- **`pnpm test` stops at the first failing member**: a flake in `apps/desktop` means the renderer and every tail
+  step never ran. Under load, run every member without stopping, then the tail steps, as "Running under load" in
+  `ak-studio-testing` gives them (`pnpm -r --no-bail --if-present test`, then the four tools' `...:test` steps and
+  `test:generators`).
+- **In an agent's harness**, start a long run with the harness's own background option and no trailing `&` (with
+  both, the wrapper can end at once and run nothing), and poll the log for the exit line with waits under its
+  foreground limit (some harnesses move a command to the background after about 3 minutes).
 
 A PR is one slice: one operation, one component or one screen state, with its stories and tests.
 
