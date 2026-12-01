@@ -157,12 +157,15 @@ describe("ChokidarWatcher on a real folder", () => {
 	it("reports a change to pyproject.toml once, after the debounce, relative to the root", async () => {
 		const { batches, next } = await start();
 		const batch = next();
-		const written = Date.now();
+		// Timed on the monotonic clock: the wall clock can step back (seen on WSL2: an elapsed time of -300 ms).
+		const written = performance.now();
 		writeFileSync(join(root, "pyproject.toml"), "[project]\nname = 'a'\n");
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		writeFileSync(join(root, "pyproject.toml"), "[project]\nname = 'b'\n");
 		await expect(batch).resolves.toEqual(["pyproject.toml"]);
-		expect(Date.now() - written).toBeGreaterThanOrEqual(WATCH_DEBOUNCE_MS);
+		expect(performance.now() - written).toBeGreaterThanOrEqual(
+			WATCH_DEBOUNCE_MS,
+		);
 		await new Promise((resolve) => setTimeout(resolve, WATCH_DEBOUNCE_MS * 2));
 		expect(batches).toEqual([["pyproject.toml"]]);
 	}, 10_000);
