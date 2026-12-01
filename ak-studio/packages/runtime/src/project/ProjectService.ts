@@ -15,14 +15,17 @@
 // logged, never a failed open) and `domain.changed` announced for `project`. So a cancel or a failure in either step
 // opens nothing and leaves the open project as it was (a scope opened for step 2 is closed again). Opening the
 // project that is already open keeps its scope (its jobs, sessions and watch run on), runs step 2 again and moves
-// it to the top of the recent list.
+// it to the top of the recent list; a `project.close` of it during step 2 ends that open as cancelled, since the
+// scope is checked again just before the commit.
 //
-// Closing (`project.close`, or the switch above): with jobs of the project running that may be cancelled, or one
-// that survives quit, the person is asked first (`confirmClose`). On "close" the scope is disposed, which cancels
-// its jobs (a job that has committed is waited for, never cancelled) and stops its sessions and its watch; that is
-// waited for QUIT_WAIT_MS at most, then the scope is closed whatever is left, and what was left is logged. Its
-// recorded commands are dropped (a command still running gets no final event: the renderer's command store clears a
-// closed project's records itself) and its version is cleared from the capability checker.
+// Closing (`project.close`, or the switch above): only the window's project; any other id is refused with
+// `project.notOpen` (a folder still being opened has a scope, but its open job owns it). With jobs of the project
+// running that may be cancelled, or one that survives quit, the person is asked first (`confirmClose`). On "close"
+// the scope is disposed, which cancels its jobs (a job that has committed is waited for, never cancelled) and stops
+// its sessions and its watch; that is waited for QUIT_WAIT_MS at most, then the scope is closed whatever is left,
+// and what was left is logged. Its recorded commands are dropped (a command still running gets no final event: the
+// renderer's command store clears a closed project's records itself) and its version is cleared from the capability
+// checker.
 //
 // Watching (rulings 13 and 20): while the project is open its folder is watched through the Watcher port, which hands
 // over paths relative to the root. Every batch emits `domain.changed` for `files` with the project's id (no path
@@ -44,6 +47,7 @@
 // disk per entry, whether its folder is still there (`missing`); Welcome reads no project's files. Which project is
 // open is held here, in the main process, so a reloaded window comes back to it (ruling 20).
 import {
+	ERROR_CODES,
 	type FileSync,
 	type HandlerInputOf,
 	type HandlerResultOf,
@@ -55,12 +59,14 @@ import {
 	type ProjectId,
 	RECENT_PROJECTS_LIMIT,
 	type RecentVersionNote,
+	StudioFailure,
 } from "@ak-studio/contract";
 import type { FeatureDeps, FeatureService } from "../features";
 import { type JobContext, QUIT_WAIT_MS } from "../jobs";
 import type { RecentEntry } from "../ports/recentStore";
 import type { RequestRegistrar } from "../registry";
 import type { ProjectScope } from "../scope";
+import { strings } from "../strings";
 import { detectProject } from "./detect";
 import {
 	folderName,
@@ -287,6 +293,11 @@ export class ProjectService implements FeatureService {
 				previous !== undefined &&
 				!reopening &&
 				!(await this.#mayClose(previous.id));
+			// The project was closed meanwhile (a `project.close` of the project being opened again, during the version
+			// step): its scope is gone, so committing would leave the window on a project with nothing open. The open
+			// ends as cancelled, and the window keeps what the close left (no project).
+			const scope = scopes.get(project.id);
+			if (!stay && (scope === undefined || scope.disposed)) ctx.cancel();
 			// The point of no return: a job cancelled before it throws here, and from here `job.cancel` is refused,
 			// so the switch below is never left half done.
 			if (!stay) ctx.commit();
@@ -330,7 +341,8 @@ export class ProjectService implements FeatureService {
 
 	/**
 	 * Answers `project.close`: asks first when the project has jobs running (`stayed` if the person keeps it), then
-	 * closes it; the window then has no project open.
+	 * closes it; the window then has no project open. Only the window's project closes: any other id (a folder whose
+	 * open has not committed yet, whose scope its open job owns) is refused with `project.notOpen`.
 	 */
 	async close({
 		projectId,
@@ -338,6 +350,13 @@ export class ProjectService implements FeatureService {
 		HandlerResultOf<Operations["project.close"]>
 	> {
 		this.#deps.scopes.require(projectId);
+		if (this.#current?.id !== projectId) {
+			throw new StudioFailure({
+				code: ERROR_CODES.projectNotOpen,
+				message: strings.projectNotOpen,
+				detail: projectId,
+			});
+		}
 		if (!(await this.#mayClose(projectId))) return { outcome: "stayed" };
 		await this.#close(projectId);
 		if (this.#current?.id === projectId) {

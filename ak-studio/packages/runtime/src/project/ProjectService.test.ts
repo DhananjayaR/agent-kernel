@@ -843,6 +843,48 @@ describe("ProjectService", () => {
 			value: { project: { root: BETA } },
 		});
 	});
+
+	it("opens nothing when the project being opened again is closed during its version step: the job is cancelled and the window has no project", async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let calls = 0;
+		let reached = false;
+		const s = serve({
+			folders: { [ALPHA]: OAK },
+			resolveVersion: async () => {
+				calls += 1;
+				// Only the second open (the re-open) is held.
+				if (calls !== 2) return undefined;
+				reached = true;
+				await gate;
+				return undefined;
+			},
+		});
+		await s.openTo(ALPHA);
+		const alpha = await projectIdOf(ALPHA);
+		const started = await s.registry.request("project.open", { path: ALPHA });
+		const { jobId } = (started as { value: { jobId: JobId } }).value;
+		await vi.waitFor(() => expect(reached).toBe(true));
+		expect(
+			await s.registry.request("project.close", { projectId: alpha }),
+		).toEqual({ ok: true, value: { outcome: "closed" } });
+		release();
+		await s.runUntil("cancelled", jobId);
+		expect(s.scopes.get(alpha)).toBeUndefined();
+		expect(await s.registry.request("project.current", {})).toEqual({
+			ok: true,
+			value: {},
+		});
+		// The folder opens again from here as any folder does: a new scope, watched, and current.
+		expect((await s.openTo(ALPHA)).result).toMatchObject({
+			outcome: "opened",
+		});
+		expect(s.scopes.get(alpha)?.disposed).toBe(false);
+		expect(s.watcher.watching(ALPHA)).toBe(true);
+		expect(await s.statusOf(alpha)).toMatchObject({ root: ALPHA });
+	});
 });
 
 /** A runner the test holds: each call waits until the test finishes it, and ends at once on a cancel (unless deaf). */
@@ -1394,6 +1436,49 @@ describe("ProjectService: project.close (P2 Task 10)", () => {
 				projectId: "0123456789abcdef",
 			}),
 		).toMatchObject({ ok: false, error: { code: "project.notOpen" } });
+	});
+
+	it("refuses a project that is being opened but is not yet current: the open goes on and the open project stays until it commits", async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let reached = false;
+		const s = serve({
+			folders: { [ALPHA]: OAK, [BETA]: OAK },
+			resolveVersion: async (projectId) => {
+				if (projectId !== (await projectIdOf(BETA))) return undefined;
+				reached = true;
+				await gate;
+				return undefined;
+			},
+		});
+		await s.openTo(ALPHA);
+		const alpha = await projectIdOf(ALPHA);
+		const beta = await projectIdOf(BETA);
+		const started = await s.registry.request("project.open", { path: BETA });
+		const { jobId } = (started as { value: { jobId: JobId } }).value;
+		await vi.waitFor(() => expect(reached).toBe(true));
+		// BETA's scope is open for its version step, but BETA is not the window's project yet.
+		expect(s.scopes.get(beta)).toBeDefined();
+		expect(
+			await s.registry.request("project.close", { projectId: beta }),
+		).toMatchObject({ ok: false, error: { code: ERROR_CODES.projectNotOpen } });
+		expect(s.scopes.get(alpha)).toBeDefined();
+		expect(await s.registry.request("project.current", {})).toMatchObject({
+			value: { project: { root: ALPHA } },
+		});
+		release();
+		expect((await s.runUntil("succeeded", jobId)).result).toMatchObject({
+			outcome: "opened",
+			project: { id: beta },
+		});
+		expect(s.scopes.get(alpha)).toBeUndefined();
+		expect(s.scopes.get(beta)?.disposed).toBe(false);
+		expect(s.watcher.watching(BETA)).toBe(true);
+		expect(await s.registry.request("project.current", {})).toMatchObject({
+			value: { project: { root: BETA } },
+		});
 	});
 
 	it("asks before cancelling the project's running jobs; Stay keeps the project and its jobs", async () => {

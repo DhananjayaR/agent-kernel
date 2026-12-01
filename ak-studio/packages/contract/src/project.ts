@@ -165,7 +165,8 @@ export const projectStatus = query({
 /**
  * Closes the open project: its jobs are cancelled (after asking, when any are running), its sessions stopped, its
  * watch ended and its recorded commands dropped. `closed` when it closed; `stayed` when the person chose to keep it
- * open (a job that must finish, or one they did not want cancelled). Neither is an error.
+ * open (a job that must finish, or one they did not want cancelled). Neither is an error. Only the window's project
+ * closes: any other id (a folder still being opened, say) fails with `project.notOpen`.
  */
 export const projectClose = command({
 	name: "project.close",

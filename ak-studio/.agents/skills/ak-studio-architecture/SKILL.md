@@ -133,7 +133,9 @@ Rules:
   and `fileSync`. A declined or cancelled open drops the new project's command records with its scope. `project.close` (and switching to another
   project) asks first when the project has jobs running, through `FeatureDeps.confirmClose` (the desktop's
   `closeGate`); then the scope is disposed within `QUIT_WAIT_MS`, whatever is left, and its command records and
-  capability state are dropped. Tests that need a scope
+  capability state are dropped. `project.close` closes only the window's project: any other id, including a folder
+  whose open has not committed yet, is refused with `project.notOpen`, and an open whose project was closed during its
+  version step ends cancelled. Tests that need a scope
   without the job still open one by hand
   (`scopes.open("support-triage", { root: "/projects/support-triage", fs: new FakeProjectFs("/projects/support-triage") })`).
 - The main process owns which project is open (`project.current`), so a reload comes back to the same place. The
