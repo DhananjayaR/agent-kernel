@@ -863,7 +863,7 @@ stubs come from Task 12; this task adds the P2 cases).
   floor, the rulings that changed a design record, owner decisions A to E); the freeze note in
   `architecture.md` gains the P2 differences; fix the stale lines the final review lists (minor 9); record
   every Deferred item (CI, the three-system manual pass).
-- [ ] **Step 4:** A final whole-branch review of P2's range, then the six suites on the final tree. Stop and
+- [x] **Step 4:** A final whole-branch review of P2's range, then the six suites on the final tree. Stop and
   report: P3 does not start without the owner's go-ahead.
 
 ## Order
