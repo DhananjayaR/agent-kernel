@@ -40,7 +40,9 @@ of them):
 
 - `pnpm lint` and `pnpm typecheck` pass.
 - `pnpm test` passes, with the new service and hook tests among them; the run's report quotes the last
-  `Test Files` and `Tests` lines and the `exit code 0` line from the log.
+  `Test Files` and `Tests` lines and the `exit code 0` line from the log. When the no-bail route of "Running under
+  load" was used instead, it quotes the renderer's last `Test Files` and `Tests` pair from the members log, the
+  `test:generators` pair and the `exit code 0` from the tail log, and each failure's rerun alone.
 - No test starts a real process or touches the disk; no test uses `vi.useFakeTimers()`; no second helper sits beside
   `serve()` (anything more a test needs is returned from it).
 - The declaration sets `askBeforeStopping: false`; the runner uses `ctx.run`, never `commandRunner` directly.

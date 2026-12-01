@@ -121,7 +121,9 @@ Then fill in what the generator left as `{}`:
 1. The schemas: inputs `z.strictObject` with bounds, outputs plain `z.object`, the `errors` the handler can return
    (domain codes only). For a job, the `result` schema and a `title` that reads well.
 2. The handler or runner (see `ak-studio-architecture`: `StudioFailure` for errors, `domain.changed` after a write,
-   `ctx.step`, `ctx.stream.write`, `ctx.run` for a process, `ctx.commit()` before a change that must not be left
+   `ctx.step(step, total, label)` (the step's number, the job's step count and its label, as About's `steps.length`
+   gives the count), `ctx.stream.write("stdout", text)` (the channel first: `"stdout"`, `"stderr"` or `"info"`),
+   `ctx.run` for a process, `ctx.commit()` before a change that must not be left
    half done, `ctx.confirm` and `ctx.cancel()`, every wait through `this.#deps.clock.sleep(ms, ctx.signal)`), and
    its copy in a strings module beside the service. A read-only job the app starts by itself, which loses nothing when
    stopped (P2's `toolchain.detect` and `kernel.resolve`), also sets `askBeforeStopping: false` in its declaration, so
@@ -174,7 +176,13 @@ Then fill in what the generator left as `{}`:
      sleeps in is visible (`job.progress.step`, or the step text on screen) or
      `await waitFor(() => expect(clock.sleeping).toBeGreaterThan(0))`. An advance before that moves nothing.
    - **A `Job` has no `input` field.** To prove a job ran on the input you gave (a command's fixed sample text, say),
-     move the clock to the end and check the job's `result`.
+     move the clock to the end and check the job's `result`. Export the sample's expected result beside the sample
+     text in the strings module (the sample's word count beside the sample), so the manifest and screen tests check it
+     without counting again.
+   - **A command that starts a job, in a test.** After `runCommand(...)` the job may not exist yet: wait for it
+     (`await vi.waitFor(() => expect(jobs.list()[0]).toBeDefined())`, or the job on screen), then move the clock
+     a step at a time, waiting for the runner to sleep before each advance (`clock.sleeping` above 0), as the hook
+     test above does, until the job's `result` is there.
 
 **Which strings module.** A feature has two, one per side, both exporting `<featureCamel>Strings`. The renderer's
 `apps/renderer/src/features/<feature>/strings.ts` holds what the screen and the manifest show (headings, labels,
@@ -370,9 +378,11 @@ before concluding anything.
   step never ran. Under load, run every member without stopping, then the tail steps, as "Running under load" in
   `ak-studio-testing` gives them (`pnpm -r --no-bail --if-present test`, then the four tools' `...:test` steps and
   `test:generators`).
-- **In an agent's harness**, start a long run with the harness's own background option and no trailing `&` (with
-  both, the wrapper can end at once and run nothing), and poll the log for the exit line with waits under its
-  foreground limit (some harnesses move a command to the background after about 3 minutes).
+- **In an agent's harness**, start a long run with the harness's own background option and no trailing `&` (drop
+  the `&` from the example above: with both, the wrapper can end at once and run nothing), and poll the log for the
+  exit line with waits under its foreground limit (some harnesses move a command to the background after about 3
+  minutes). Run one plain command per call and write files with the harness's file tool, not a heredoc: some
+  harnesses refuse a command that chains `cd`, `&&`, heredocs and git or pnpm, and run nothing.
 
 A PR is one slice: one operation, one component or one screen state, with its stories and tests.
 

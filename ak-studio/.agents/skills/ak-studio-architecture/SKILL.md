@@ -347,9 +347,9 @@ import {
   		"The pad changed since you opened it. Your text is kept: compare it with the new text and save again.",
   } as const;
   ```
- Do not import anything from
-  `about/`: the About feature is a throwaway slice, kept through P2 for the session and the revisioned write it
-  alone shows (owner decision C) and deleted in P8. Its tab exists only in development and e2e builds
+
+  Do not import anything from `about/`: the About feature is a throwaway slice, kept through P2 for the session
+  and the revisioned write it alone shows (owner decision C) and deleted in P8. Its tab exists only in development and e2e builds
   (`__STUDIO_DEV__`).
 - `ServiceRegistry.start()` fails when a declared operation has no handler, so a missing registration fails at
   start-up and in `apps/desktop/src/main/services/registerServices.test.ts`.
@@ -382,7 +382,8 @@ when a test needs something more, return it from `serve()` rather than writing a
   listed, or `runUntil(state, jobId)`) reaches the state, and returns the job; `runUntil("waiting-for-user")` stops
   at its question. For one step exactly, `await stepOnce(ms)`: it waits until the runner sleeps on the clock, then
   moves it `ms`. A bare `clock.advance(ms)` straight after starting a job can run before the runner reaches its
-  sleep, and then moves nothing.
+  sleep, and then moves nothing. A runner that never sleeps (one that only awaits `ctx.run`) ends by itself and
+  needs no clock move: `runUntil("succeeded")` returns as soon as the job has finished.
 - A cancel: `await registry.request("job.cancel", { jobId })`.
 - A job's output: `await lines(jobs.list()[0]?.streamId)` answers the lines written so far.
 - A command the service runs: script `launcher` (a `FakeProcessLauncher`) before the call. Which fake to use for
@@ -578,7 +579,8 @@ export const EMPTY_PAD_REVISION: Revision =
   (`@ak-studio/runtime` does not export feature services' helpers): take the base revision from a read through the
   mock's typed transport, `const { revision } = await backend.transport.request("<feature>.<read>", {})`
   (`backend` from `createMockBackend()`, or `connectMock().backend`), and check the write's answered revision
-  against the next read's. Type the write's answer with `OutputOf` (from `@ak-studio/contract`):
+  against the next read's. Type the write's answer with `OutputOf`, adding
+  `import type { OutputOf } from "@ak-studio/contract";` to the hook test (the generated one does not import it):
   `let written: OutputOf<"<feature>.<write>"> | undefined;`, then
   `await act(async () => { written = await result.current.mutateAsync({ ...input, baseRevision }); });`. (About's
   own hook test writes the two digests out; do not copy that.)

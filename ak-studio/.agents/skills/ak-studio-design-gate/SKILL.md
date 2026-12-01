@@ -96,7 +96,8 @@ artboard after sign-off.
   `RecentListFolderMissing` does. A recent entry (`RecentEntry`) is `root`, `name`, `lastOpenedAt` (ms; build it
   from `STORY_START`), `frameworks` (catalog ids such as openai and langgraph, or none) and optionally `version`,
   `versionNote` and `constraint`. A full list is `RECENT_PROJECTS_LIMIT` (20) entries: import it from
-  `@ak-studio/contract` rather than writing 20.
+  `@ak-studio/contract` rather than writing 20. A list of many entries is built in the story file with
+  `Array.from({ length: RECENT_PROJECTS_LIMIT }, (_, i) => ...)`; an `i % n` cycle over the forms gives each one a row.
 - **A play checks in the app's words**, taken from the strings module (`packages/ui/src/strings.ts`). To check one
   row, not the page: find something inside it, go up to the row with `closest("[data-slot=recent-project-row]")`
   (each component's root has a `data-slot`), and check that element's `textContent` with the story file's
@@ -108,8 +109,9 @@ artboard after sign-off.
     `document.querySelector("[data-slot=recent-project-row][data-missing]")`;
   - any row, whatever its state: after awaiting something on the page, take the rows in list order (the most
     recently opened first), `document.querySelectorAll("[data-slot=recent-project-row]")`, and pick by index or
-    by `textContent?.includes(name)` with a name no other row contains. Not `findByText(name)`: the row's path chip
-    repeats the folder's name, so it matches twice.
+    by `textContent?.includes(name)` with a name no other row contains (never equality: a row's text holds the
+    name, the path chip's path and more). Not `findByText(name)`: the row's path chip repeats the folder's name, so
+    it matches twice.
 
   Renderer plays (typed by `StoryPlay`) have no `within` and no query-by helpers, unlike the stories in
   `packages/ui`, and `findByRole` and `findByText` take plain strings only; "Checking in a play" in
@@ -148,9 +150,11 @@ edits, so nothing to guard").
   (in the background; not 6107, which `playwright.visual.config.ts` takes); open
   `/iframe.html?id=<story id>&viewMode=story&globals=theme:<dark|light>` with Playwright at each width (1440, 1100,
   1000 px wide); check sideways scroll with `document.documentElement.scrollWidth <= document.documentElement.clientWidth`,
-  and take a screenshot of each to look at. Stop the server afterwards. The walk script imports `chromium` from
-  `@playwright/test` (the root's dependency) when it lives in `.logs/`; `playwright` itself resolves only from
-  `packages/ui/`. Keep the script and its screenshots in `.logs/` (an absolute path), never under `packages/ui/`,
+  and take a screenshot of each to look at. Stop the server afterwards by killing the process that listens on
+  its port (`kill $(lsof -ti :<port>)`), not by matching the command's text, which matches your own shell too. The walk script imports `chromium` from
+  `@playwright/test` (the root's dependency) when it lives in `.logs/`; run it from `ak-studio/` as
+  `node .logs/<name>.mjs`, and Node resolves `@playwright/test` up from `.logs/` to the root `node_modules`;
+  `playwright` itself resolves only from `packages/ui/`. Keep the script and its screenshots in `.logs/` (an absolute path), never under `packages/ui/`,
   where they show in `git status`.
 - **A story's id** is its title and export name in lower-case kebab case joined by `--`, a new word at each capital
   or run of digits: "Screens/Welcome" and `RecentListFull1100` give screens-welcome--recent-list-full-1100. The
@@ -167,7 +171,7 @@ edits, so nothing to guard").
 - **Under load** (`uptime` above about 10 on 12 cores) run `pnpm test:storybook --maxWorkers=2` from the start.
   To run only the new stories, filter by test name, the export spaced into words:
   `pnpm test:storybook --maxWorkers=2 -t "Recent List Full"` (each story runs dark and light). A full run took
-  about 10 minutes at a load of 13 to 19.
+  4 to 10 minutes at loads of 13 to 19 (4 min 18 s at 13 to 16 in the third sample run).
 
 ## Where a sign-off is recorded (step 6)
 

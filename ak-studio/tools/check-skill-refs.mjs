@@ -61,7 +61,7 @@ export const ALLOWED = [
 	/RecentListFull\w*/,
 	/deploy\/backend\.tf/,
 	// Shell and tooling words in commands the skills quote.
-	/grep|tail|until|sleep|uptime|nproc|echo|xvfb-run|git|checkout|status|exit/,
+	/grep|tail|until|sleep|uptime|nproc|echo|xvfb-run|git|checkout|status|exit|kill|lsof/,
 	/cols|content_minmax|labelledby|maxLength|callId|AK_|npx|dlx|kebab-case/,
 	// Outside the tree: a git branch, git's own file, and components the UI skill names as not built yet.
 	/feature\/950-agent-kernel-studio-phase-1|\.git\/HEAD|(?:ak-py\/)?\.venv(?:\/bin\/python)?/,

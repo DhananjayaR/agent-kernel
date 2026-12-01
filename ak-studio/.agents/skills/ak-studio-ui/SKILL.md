@@ -71,8 +71,9 @@ An unbuilt component is added through the design gate in the phase that first ne
 - **No arbitrary values** (`p-[13px]`, `gap-(--x)`) and no inline colour styles. Spacing uses Tailwind's 4 px numeric
   scale (`gap-4`, `p-8`, `w-80`) plus the named keys in `theme.css` (`control-m`, `row`, `edge`); type uses only the
   steps in `theme.css` (`text-ui-xs` to `text-ui-3xl`, `text-heading`). `check-classes` refuses anything else.
-- **Layout without arbitrary values.** Label and value rows: a flex row per item, the label `w-32 shrink-0` and the
-  value `min-w-0 flex-1 wrap-anywhere`; or a grid with a numeric template (`grid grid-cols-2`, `grid-cols-3`), never
+- **Layout without arbitrary values.** Label and value rows: a flex row per item (spaced from the scale, as
+  `SessionControl`'s facts are: `flex min-w-0 gap-2` per row in a `flex flex-col gap-1` list), the label
+  `w-32 shrink-0` and the value `min-w-0 flex-1 wrap-anywhere`; or a grid with a numeric template (`grid grid-cols-2`, `grid-cols-3`), never
   `grid-cols-[...]`. A long value wraps only when its box may shrink: `min-w-0` on a flex or grid child (its default
   minimum is its content's width) and a wrap utility on the text. **The wrapping rule:** a value (a path, command,
   identifier, token, URL, anything pasted) gets `wrap-anywhere`, as `CommandRow` and `SessionControl` do: it breaks
@@ -217,7 +218,8 @@ classes.
 - Either way, export the component and its props type from `packages/ui/src/index.ts`, and put its English
   defaults in `src/strings.ts` as below.
 - The generated component is a stub too: `<Name>Props = HTMLAttributes<HTMLDivElement>` and a `<div>` root with
-  `data-slot="<name>"`. Keep `data-slot` (stories find the root by it) and `cn(..., className)`, and change the
+  `data-slot="<name>"`. Keep `data-slot` (stories find the root by it) and `cn("text-ui text-text", className)`
+  (the generated base classes, on whatever the root becomes), and change the
   props type with the root: a `<dl>` root takes `HTMLAttributes<HTMLDListElement>`, and a component whose content
   comes from its own props (an `items` list) drops `children`:
   `Omit<HTMLAttributes<HTMLDListElement>, "children"> & { items: ... }`.
@@ -232,12 +234,13 @@ Every component that shows words of its own (a button label, an empty text, "Not
 
 1. In `src/strings.ts`: the English defaults in `uiStrings` under the component's camelCase key
    (`commandRow: { ... }`), and its type beside the others,
-   `export type CommandRowStrings = { -readonly [K in keyof typeof uiStrings.commandRow]: string };`. The keys are
+   `export type CommandRowStrings = { -readonly [K in keyof typeof uiStrings.commandRow]: string };` (copy that
+   mapped form exactly, `-readonly` included, with your key). The keys are
    not alphabetical: they run in about the order the header comment names the components (in prose, not a
    list), with the shell's parts last (`shell` to `statusBar`, `buildWithAI` and `settings` among them). Put a new
    key beside related ones (a shell part among the shell's), otherwise immediately before `shell:` (after
    `commandsView`, the last key that is not a shell part), and name the component at the same place in the
-   header's sentence. The types run in the same order as the keys: put the new type immediately before
+   header's sentence (after "CommandsView", before "and the shell"). The types run in the same order as the keys: put the new type immediately before
    `ShellStrings`.
 2. In the component: a `strings?: Partial<CommandRowStrings>` prop ("Overrides of the default copy"), merged over
    the defaults with `const text = { ...uiStrings.commandRow, ...strings };`, and only `text.*` rendered.
@@ -302,6 +305,8 @@ do not run that; run the pinned command above instead. It holds no credentials.
   of a percent or so (a few dozen pixels) in a story you did not touch, in a loaded run or in the confirming second
   full run, is a flake until it fails alone: rerun it with `pnpm test:visual:run -g <story id>` and report it. A full
   visual run took about 7 minutes at `--workers=4` (load 4 to 10) and about 20 at `--workers=2` (load 11 to 24).
+  When the load rises during a run started at `--workers=4` and stories you never touched fail, rerun only those
+  with `-g` and `--workers=2` rather than the whole suite.
 - A new story has no baseline: run `pnpm test:visual --update-snapshots=missing`, look at each new image, and
   commit them. It photographs every story (about 940), not only the new ones; to add only yours, build once and
   filter: `pnpm build-storybook`, then `pnpm test:visual:run -g display-detail-list --update-snapshots=missing`.

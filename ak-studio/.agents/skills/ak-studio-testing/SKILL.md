@@ -54,7 +54,7 @@ helper. The fakes (`packages/runtime/src/ports/fakes.ts`, exported by `@ak-studi
 
 | Fake                    | Use                                                                                                                                                                                                                                                                    |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FakeProcessLauncher`   | Starts nothing. Built with a script, `(request) => FakeLaunchScript`: `{ output: [["stdout", "uv 0.8.4"]], exitCode, executablePath }`, `{ notFound: true }` for a missing program, `{ hang: true }` for one that runs until stopped. Every request is kept in `launcher.calls`. It honours the signal as a real process does. `ToolchainService.test.ts` scripts a whole machine with a table (`world`) |
+| `FakeProcessLauncher`   | Starts nothing. Built with a script, `(request) => FakeLaunchScript`: `{ output: [["stdout", "uv 0.8.4\n"]], exitCode, executablePath }` (each entry is a raw chunk, and `ctx.run`'s `stdout` is the chunks joined as written, so end each line with `\n`), `{ notFound: true }` for a missing program, `{ hang: true }` for one that runs until stopped. Every request is kept in `launcher.calls`. It honours the signal as a real process does. `ToolchainService.test.ts` scripts a whole machine with a table (`world`) |
 | `FakeClock`             | Moves only on `advance(ms)`; `sleeping` counts the sleeps waiting. Every wait in a service goes through `clock.sleep(ms, signal)`. Do not combine it with `vi.useFakeTimers()` (`advance` waits on a real `setTimeout(0)`)                                               |
 | `FakeWatcher`           | Reports only what a test announces: `watcher.change(root, ["pyproject.toml"])`; `watching(root)` says whether a project's watch is on                                                                                                                                  |
 | `FakeProjectFs`         | A folder in memory: `new FakeProjectFs(root, files)`, then `setFile`, `deleteFile`, `setUnreadable(path)`, `setMissing()` and `snapshot()`. Its revisions are not SHA-256: take them from its own `read`                                                                |
@@ -192,9 +192,15 @@ It counts as a pass when every member and every tail step ran, and each failure 
 (named in your report with how it was rerun). One clean `pnpm test` after that is better still, but is not required
 when the machine stays loaded.
 
-**In an agent's harness**, start a long run with the harness's own background option and no trailing `&` (with
-both, the wrapper can end at once having run nothing), and poll for the exit line with waits shorter than the
-harness's foreground limit (some move a command to the background after about 3 minutes).
+**In an agent's harness**, start a long run with the harness's own background option and no trailing `&` (drop the
+`&` from the examples above: with both, the wrapper can end at once having run nothing), and poll for the exit line
+with waits shorter than the harness's foreground limit (some move a command to the background after about 3
+minutes). Run one plain command per call and write files with the harness's file tool, not a heredoc: some
+harnesses refuse a command that chains `cd`, `&&`, heredocs and git or pnpm, and run nothing.
+
+**When the load rises during a run** (it was low when you checked, and stories or tests you never touched then
+fail), do not start the whole suite again: rerun only those, alone and with fewer workers, as "A flake or a
+failure" below says, and report them.
 
 | Command                       | Quiet (12 cores, nothing else running) | Loaded (other runs share the machine) |
 | ----------------------------- | -------------------------------------- | ------------------------------------- |

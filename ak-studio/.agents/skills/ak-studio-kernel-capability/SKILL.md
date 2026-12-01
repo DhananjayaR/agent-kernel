@@ -93,7 +93,9 @@ When ak-py gains a framework folder, an `AKConfig` field or a deploy folder, the
 `missing capability <id>` until the catalog has it. In the same PR as the ak-py change:
 
 1. Add the entry to its group in `CAPABILITIES` (`packages/kernel-catalog/src/entries.ts`), with its `title` and
-   `since`, and a comment saying where `since` came from.
+   `since`, and a comment saying where `since` came from. The frameworks are alphabetical by id, so a framework goes
+   in its place among them; a config section or deploy target goes beside related ones. A stopgap entry has its
+   `UNRELEASED:` comment on the lines above it, as `config.authorization` has.
 2. **If the change is not in a release yet** (ak-py has it, `CHANGELOG.md` and the tags do not; there is only a
    `changelog.d/` fragment): its release is not known, so `since` is the next patch above `KNOWN_UP_TO` as a stopgap,
    the entry's comment says so, and its id joins `UNRELEASED`. `catalog.test.ts` keeps `UNRELEASED` equal to the
@@ -102,7 +104,10 @@ When ak-py gains a framework folder, an `AKConfig` field or a deploy folder, the
    `CAPABILITIES` and its id in `UNRELEASED`): `catalog.test.ts` computes the entries above `KNOWN_UP_TO`, and the
    drift test's self-test for unreleased ids brings its own entries and list, so neither needs an edit (add a test
    of your own if the task asks for one). A second stopgap at the same `since` is fine.
-3. Run the catalog's tests: `pnpm --filter @ak-studio/kernel-catalog test` (also part of `pnpm test`).
+3. Run the catalog's tests: `pnpm --filter @ak-studio/kernel-catalog test` (also part of `pnpm test`). Run
+   `pnpm test` in the background and wait for its exit line, as "Running under load" in `ak-studio-testing` says;
+   under load, a failure only in `test:generators` is rerun alone (`pnpm test:generators`) before anything is
+   concluded.
 
 When the release lands and ak-py's version reaches the stopgap, the drift test reports
 `<id> was marked unreleased; its release has been reached`: correct `since` from `CHANGELOG.md`, cite it, and remove
