@@ -180,7 +180,8 @@ Then fill in what the generator left as `{}`:
      text in the strings module (the sample's word count beside the sample), so the manifest and screen tests check it
      without counting again.
    - **A command that starts a job, in a test.** After `runCommand(...)` the job may not exist yet: wait for it
-     (`await vi.waitFor(() => expect(jobs.list()[0]).toBeDefined())`, or the job on screen), then move the clock
+     (`await vi.waitFor(() => expect(mock.backend.jobs.list()[0]).toBeDefined())`, the mock from `connectMock`, as
+     About's `manifest.test.tsx` reads its jobs), then move the clock
      a step at a time, waiting for the runner to sleep before each advance (`clock.sleeping` above 0), as the hook
      test above does, until the job's `result` is there.
 
@@ -361,8 +362,8 @@ pnpm test:e2e                             # when a screen or app code changed
 ending with an exit line to wait on: `( pnpm test; echo "exit code $?" ) > .logs/<worktree>-test.log 2>&1 &`.
 `pnpm test` takes 45 seconds to 2 minutes on a quiet machine and 3 to 5 minutes while other runs share it. The
 wait loop, every suite's times (quiet and loaded), the fewer-workers commands (`pnpm test:storybook --maxWorkers=2`)
-and the known flakes are in "Running under load" in `ak-studio-testing`. A single renderer test (the Shell tests
-most often) that times out under load: rerun it alone (`pnpm --filter @ak-studio/renderer exec vitest run <file>`)
+and the known flakes are in "Running under load" in `ak-studio-testing`. A single renderer test that times out under
+load: rerun it alone (`pnpm --filter @ak-studio/renderer exec vitest run <file>`)
 before concluding anything.
 
 - **Load.** Check `uptime` first: above about 10 (on 12 cores) start `pnpm test:storybook --maxWorkers=2` and

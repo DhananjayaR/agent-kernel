@@ -552,14 +552,24 @@ describe("UnsavedChangesGuard while a view's own save runs", () => {
 					}),
 			)
 			.mockResolvedValueOnce({ revision: R3 });
-		const { user } = await renderTwo(writeA, vi.fn(written));
-		await user.click(screen.getByRole("button", { name: "Save config.yaml" }));
-		// An edit while that save runs: the copy changes under it.
-		await user.click(screen.getByRole("button", { name: "Edit config.yaml" }));
-		await user.click(screen.getByRole("button", { name: "Leave" }));
-		const dialog = await screen.findByRole("alertdialog");
-		await user.click(within(dialog).getByRole("button", { name: "Save" }));
-		await act(async () => first({ revision: R2 }));
+		await renderTwo(writeA, vi.fn(written));
+		// Fake timeouts from before the view's save starts: 300 ms into a save, the dialog's Save shows its pending
+		// look and ignores presses, so on a slow machine a real clock could pass that point before the press below.
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			fireEvent.click(screen.getByRole("button", { name: "Save config.yaml" }));
+			// An edit while that save runs: the copy changes under it.
+			fireEvent.click(screen.getByRole("button", { name: "Edit config.yaml" }));
+			fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(10);
+			});
+			const dialog = screen.getByRole("alertdialog");
+			fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+			await act(async () => first({ revision: R2 }));
+		} finally {
+			vi.useRealTimers();
+		}
 		expect(await screen.findByText("Other view")).toBeTruthy();
 		expect(writeA).toHaveBeenCalledTimes(2);
 		expect(writeA).toHaveBeenLastCalledWith("config.yaml mine", R2);

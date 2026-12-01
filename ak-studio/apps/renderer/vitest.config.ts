@@ -22,6 +22,9 @@ export default defineConfig({
 					include: ["src/**/*.test.tsx"],
 					environment: "happy-dom",
 					setupFiles: ["./src/test/domSetup.ts"],
+					// Above the waits' 5 s (src/test/domSetup.ts): a test with several waits on the whole App took
+					// 5.2 s under load, which the default 5 s failed.
+					testTimeout: 20_000,
 				},
 			},
 		],
