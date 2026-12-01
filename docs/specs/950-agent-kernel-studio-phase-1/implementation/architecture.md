@@ -9,6 +9,25 @@
 > [`ak-studio-architecture` skill](../../../../ak-studio/.agents/skills/ak-studio-architecture/SKILL.md). Where the
 > two differ, the skill and the code win: for example, operations are declared with `name`, not `id`, and domain
 > changes are one `domain.changed` event with a `domain` field.
+>
+> Also different from this record, from P1b: `stream.chunk` is `stream.read`, which carries one stream's chunks in
+> batches, backlog first; and a job's crash record is written when it starts and removed when it ends (a record
+> that is still there at the next launch is the "interrupted" one).
+>
+> **P2 differences (1 December 2026).** Operations are named by domain, not by screen: `project.*`, `kernel.*`,
+> `toolchain.*` and `commands.*` are shared domains whose hooks live in `renderer/src/shared/<domain>/api/`, and
+> the features that show them hold screens only. `CommandRunner` is a runtime class over a `ProcessLauncher` port,
+> not a desktop class; it holds a line assembler, masking, records, and a 10,000-line stream per command.
+> `FeatureDeps.projectFs` is a factory, one `ProjectFs` per open project, and `commandRunner` and `watcher` are
+> required. One `createCore` in `packages/runtime` builds the registry, capability checker, bus, stream hub, scopes,
+> jobs, sessions and command runner for both the desktop and the mock. `packages/runtime` may import
+> `@ak-studio/kernel-catalog`, and the capability checker lives there; a project whose OAK version is unknown
+> refuses gated operations (`kernel.versionUnknown`), and a project below the floor is read-only (`project.readOnly`
+> from the scope's `ProjectFs`). `JobContext` has `commit()` (the point of no return, after which a cancel answers
+> `job.notCancellable`), and a job kind may declare `askBeforeStopping: false`. Domain events for the watcher are
+> the one `domain.changed`, not `files.changed` and `kernel.changed`. The root route shows Welcome, outside the
+> shell, until a project is open; features reach the shell through three manifest slots (`statusBar`,
+> `commandsPanel`, `shellBanner`). Command records gain `cwd`, `source`, `state`, `jobId`, `env` and `notFound`.
 
 Every screen in the Studio reads project files, runs commands, follows streams and waits on long jobs. If each
 feature solves those problems its own way, the code drifts, and code written by a coding agent drifts

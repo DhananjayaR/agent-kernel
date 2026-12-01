@@ -316,21 +316,21 @@ self-test fixtures; `tools/check-stories.mjs` and its fixtures; `packages/contra
 - `createMockBackend` builds on `createCore` and returns `launcher: FakeProcessLauncher` and `projectFs: (root)
   => FakeProjectFs` in place of the single fakes. `MOCK_PROJECT_ROOT` stays the default project's root.
 
-- [ ] **Step 1:** Tests first. `createCore` builds each service once and registers every feature service; the
+- [x] **Step 1:** Tests first. `createCore` builds each service once and registers every feature service; the
   desktop and the mock serve the same operation names (one test compares the two handler lists). A record whose
   kind is not in `jobKinds` is dropped at start-up and logged. A scope's `fs` is the one it was opened with, and
   two open projects never share one. `FakeProjectFs.list` and `exists`.
-- [ ] **Step 2:** Implement `createCore`; move the wiring out of `registerServices` and `createMockBackend`.
+- [x] **Step 2:** Implement `createCore`; move the wiring out of `registerServices` and `createMockBackend`.
   Both keep their own parts only (`AppService`, `WindowService`, `NodeJobRecordStore`; the mock's fixtures).
-- [ ] **Step 3:** The production renderer no longer bundles the mock: `shared/bridge/client.ts` loads
+- [x] **Step 3:** The production renderer no longer bundles the mock: `shared/bridge/client.ts` loads
   `mockTransport` with `import()` in the branch that has no `window.studio` (final review, minor 3). A test
   checks the app branch never loads it.
-- [ ] **Step 4:** Enforcement. `ui-no-apps-or-contract` also forbids `@ak-studio/runtime` and
+- [x] **Step 4:** Enforcement. `ui-no-apps-or-contract` also forbids `@ak-studio/runtime` and
   `@ak-studio/kernel-catalog` (minor 4a), with one planted file each in the self-test. `COMPONENT_GLOBS` also
   covers `apps/renderer/src/shared/patterns/` and `app/shell/` (minor 4b); existing files there get their
   stories or a `coveredBy` entry. `FeatureManifest.jobs` is typed `readonly JobKindName[]` (minor 6). Bounds on
   `app.setUnsaved`'s `items` and on `job.respond`'s `requestId` and `name` (minor 7).
-- [ ] **Step 5:** Fix the stale comment in `packages/runtime/src/services.test.ts` (minor 1). Verify (all six).
+- [x] **Step 5:** Fix the stale comment in `packages/runtime/src/services.test.ts` (minor 1). Verify (all six).
   Commit.
 
 ### Task 2: The capability catalog and the drift test
@@ -361,16 +361,16 @@ self-test fixtures; `tools/check-stories.mjs` and its fixtures; `packages/contra
 - `checkDrift({ repoRoot, catalog }): string[]`: the missing ids, read from the three places above, plus a
   mismatch between `KNOWN_UP_TO` and `ak-py/pyproject.toml`'s version.
 
-- [ ] **Step 1:** Tests first. A table for `compareVersions` (`0.9.3 < 0.10.0`, `0.10.0 < 0.10.2`,
+- [x] **Step 1:** Tests first. A table for `compareVersions` (`0.9.3 < 0.10.0`, `0.10.0 < 0.10.2`,
   `0.11.0rc1 < 0.11.0`, `0.10.2 = 0.10.2+local`) and `lowerBound`. `status` for available, needs-upgrade and
   removed; an unknown id throws. `supportOf` at, below and above the floor and `KNOWN_UP_TO`.
-- [ ] **Step 2:** Implement. Write the entries from the tree and the changelog.
-- [ ] **Step 3:** The drift test: `checkDrift` answers nothing for the real catalog. Its self-test removes one
+- [x] **Step 2:** Implement. Write the entries from the tree and the changelog.
+- [x] **Step 3:** The drift test: `checkDrift` answers nothing for the real catalog. Its self-test removes one
   framework entry, one config entry and one deploy entry in turn and expects each to be reported (the spec's
   "fails when an entry is removed"). `AKConfig`'s fields are read from `config.py` by a pattern on the class
   body; a test pins that the pattern finds `session` and `registry` and skips `library_version` and the
   class's private members.
-- [ ] **Step 4:** `packages/kernel-catalog` joins `pnpm test`. Verify. Commit.
+- [x] **Step 4:** `packages/kernel-catalog` joins `pnpm test`. Verify. Commit.
 
 ### Task 3: Capability checking in both registries, and the unknown state
 
@@ -397,14 +397,14 @@ and `contract.test.ts`; `apps/renderer/src/shared/capability/{capability.tsx,str
   `CapabilityGate` and `VersionNotice` already have the `tab`, `section` and `control` sizes (P1b Task 17);
   this task adds the unknown state to each ("OAK version unknown" and what to do).
 
-- [ ] **Step 1:** Tests first. The registry starts with gated operations when a checker is given, in the app
+- [x] **Step 1:** Tests first. The registry starts with gated operations when a checker is given, in the app
   and in the mock. Each of the four statuses gives the right answer. The capability-id test, moved to
   `packages/runtime` (ruling 9), fails for an operation naming an id the catalog lacks. `capabilityGate`: no
   project, known version, unknown version. `kernel.versionUnknown` has a presentation.
-- [ ] **Step 2:** Implement. Dependency-cruiser: `runtime` may import `kernel-catalog`, with a self-test file
+- [x] **Step 2:** Implement. Dependency-cruiser: `runtime` may import `kernel-catalog`, with a self-test file
   proving it and one proving `contract` still may not.
-- [ ] **Step 3:** Stories for the unknown state in the three sizes, in `story-requirements.json`.
-- [ ] **Step 4:** Verify. Commit.
+- [x] **Step 3:** Stories for the unknown state in the three sizes, in `story-requirements.json`.
+- [x] **Step 4:** Verify. Commit.
 
 ### Task 4: `CommandRunner`, recorded commands and masking
 
@@ -431,7 +431,7 @@ operations,errors}.ts`.
 - `maskJob(job, masker)` and `maskSession(session, masker)` in `secrets.ts`, used before every announcement and
   in `jobs.list` and `sessions.list` (ruling 8).
 
-- [ ] **Step 1:** Tests first, on `FakeProcessLauncher` and a `FakeClock`.
+- [x] **Step 1:** Tests first, on `FakeProcessLauncher` and a `FakeClock`.
   - Arguments reach the launcher as a list, untouched; exit status and duration are reported; a tool that is
     not found answers `notFound` and is still recorded.
   - The line assembler: a line split over two chunks is one row; a secret split over two chunks is masked; the
@@ -444,9 +444,9 @@ operations,errors}.ts`.
     project's records and keeps the app's.
   - A job's progress label, request text and result strings, and a session's info, are masked in events and
     lists.
-- [ ] **Step 2:** Implement. `CommandsService` registers the two operations. `createCore` builds the runner and
+- [x] **Step 2:** Implement. `CommandsService` registers the two operations. `createCore` builds the runner and
   gives it to `JobService` (for `ctx.run`) and `FeatureDeps`.
-- [ ] **Step 3:** Verify. Commit.
+- [x] **Step 3:** Verify. Commit.
 
 ### Task 5: The real ports on the desktop
 
@@ -470,16 +470,16 @@ ChokidarWatcher,toolPath}.ts` and tests; `services/registerServices.ts`; `apps/d
 - `ChokidarWatcher`: ruling 13's ignore list and debounce.
 - `toolPath()`: ruling 14.
 
-- [ ] **Step 1:** Add `chokidar` (pinned, recorded). Tests first, in temporary folders: executable lookup per
+- [x] **Step 1:** Add `chokidar` (pinned, recorded). Tests first, in temporary folders: executable lookup per
   platform with an injected file check; a real child process on Linux that prints, exits non-zero, and one that
   starts a grandchild and is stopped (the grandchild is gone within four seconds); `NodeProjectFs` refuses
   `../x`, an absolute path outside the root and a link that points outside, writes atomically, and refuses a
   stale base; the watcher reports a change to `pyproject.toml` once after the debounce and nothing under
   `.venv/`, `.git/` (except `HEAD`), `node_modules/`, `.terraform/` or `.akstudio/runs/`.
-- [ ] **Step 2:** Implement, and pass the real ports to `createCore` in `registerServices`.
-- [ ] **Step 3:** A boundary rule and a Biome restriction: `node:child_process` is imported only by
+- [x] **Step 2:** Implement, and pass the real ports to `createCore` in `registerServices`.
+- [x] **Step 3:** A boundary rule and a Biome restriction: `node:child_process` is imported only by
   `NodeProcessLauncher.ts` and `killTree.ts`. One planted file in each self-test.
-- [ ] **Step 4:** Verify. Commit. The report marks the Windows and macOS paths **Deferred** (ruling 1).
+- [x] **Step 4:** Verify. Commit. The report marks the Windows and macOS paths **Deferred** (ruling 1).
 
 ### Task 6: Generators for shared domains
 
@@ -498,10 +498,10 @@ ChokidarWatcher,toolPath}.ts` and tests; `services/registerServices.ts`; `apps/d
 - `pnpm new:feature <name>` no longer writes `model/store.ts`; `--store` adds it, without the "any working
   copy" phrase (final review, minor 2).
 
-- [ ] **Step 1:** Tests first, in a temporary copy of the workspace: a shared query, command and job each pass
+- [x] **Step 1:** Tests first, in a temporary copy of the workspace: a shared query, command and job each pass
   `biome check`, the boundary rules and typecheck; a shared job without `--owner` is refused and writes
   nothing; a feature made without `--store` has no store and passes `check-stories`.
-- [ ] **Step 2:** Implement. Verify (`pnpm test:generators` and the six suites). Commit.
+- [x] **Step 2:** Implement. Verify (`pnpm test:generators` and the six suites). Commit.
 
 ### Task 7: `ToolchainService`
 
@@ -526,14 +526,14 @@ created here with `pnpm new:feature welcome`; its screen is Task 13).
 - `TOOLS` in `tools.ts`: per tool, the command that asks its version, the pattern that reads it, the tier and
   the install page (ruling 16).
 
-- [ ] **Step 1:** Tests first, scripting `FakeProcessLauncher`: every tool found; `uv` missing; Python 3.11
+- [x] **Step 1:** Tests first, scripting `FakeProcessLauncher`: every tool found; `uv` missing; Python 3.11
   only (wrong version); no Python on the path but `uv python find` answers (found, `via: "uv"`); a tool that
   hangs is stopped at ten seconds and reads as missing; at most four commands run at once; cancel stops the
   running ones; every command is in `commands.list` with the job's id; one version line per tool parsed from a
   captured real output (the captures are in the test file, with the tool's version noted).
-- [ ] **Step 2:** Implement. The mock's launcher answers from a default script (everything found) that a story
+- [x] **Step 2:** Implement. The mock's launcher answers from a default script (everything found) that a story
   or test can replace.
-- [ ] **Step 3:** Verify. Commit. The report lists every install link (ruling 16).
+- [x] **Step 3:** Verify. Commit. The report lists every install link (ruling 16).
 
 ### Task 8: `ProjectService`, part 1: detect, open, recent
 
@@ -569,15 +569,15 @@ no-environment,not-oak}/`, `fixtures/README.md`, `fixtures/support-triage/uv.loc
 - Renderer: `useCurrentProject()` and `useCurrentProjectId()` in `shared/project/currentProject.ts` (the
   accessor the `--project` hooks' callers use), fed by `project.current`.
 
-- [ ] **Step 1:** The fixtures (ruling 21), with `fixtures/README.md` and the tree test updated, and a real
+- [x] **Step 1:** The fixtures (ruling 21), with `fixtures/README.md` and the tree test updated, and a real
   `agentkernel` entry in `support-triage/uv.lock`.
-- [ ] **Step 2:** Tests first. Detection: each fixture, each signal alone, an empty folder, a folder with only
+- [x] **Step 2:** Tests first. Detection: each fixture, each signal alone, an empty folder, a folder with only
   a README (`other`), an unreadable one. Open: each outcome; opening a second project closes the first; the
   recent list is ordered by last opened, capped, and survives a restart of the service on the same store; a
   recent folder that is gone reads `missing`; cancel during the first step opens nothing.
-- [ ] **Step 3:** Implement, with the generators (`--shared`, `--owner welcome`; `--desktop` for
+- [x] **Step 3:** Implement, with the generators (`--shared`, `--owner welcome`; `--desktop` for
   `chooseFolder`).
-- [ ] **Step 4:** Verify. Commit.
+- [x] **Step 4:** Verify. Commit.
 
 ### Task 9: `KernelService`, the read-only flag and the link opener
 
@@ -608,7 +608,7 @@ pyproject,lockfile,probe,upgradeCommand,strings}.ts` and tests; `packages/runtim
   (the OAK docs and release notes, and the install pages from Task 7); anything else answers
   `app.linkNotAllowed`. The mock records the call and opens nothing.
 
-- [ ] **Step 1:** Add `smol-toml` (pinned, recorded). Tests first.
+- [x] **Step 1:** Add `smol-toml` (pinned, recorded). Tests first.
   - Each source alone: the environment (installed), the lock (not installed), the constraint (not installed,
     gating on its lower bound), none (`unknown`, with the reason).
   - The fast answer is published before the environment's and replaced by it.
@@ -621,11 +621,11 @@ pyproject,lockfile,probe,upgradeCommand,strings}.ts` and tests; `packages/runtim
   - A write on a read-only scope is refused; a read is not.
   - `app.openExternal`: an allowed page, `http:`, another host, a `javascript:` URL, an allowed host inside a
     longer host name.
-- [ ] **Step 2:** Implement. `project.open`'s second step now calls `resolve`.
-- [ ] **Step 3:** `pnpm check-kernel-probe`: runs `PROBE_SCRIPT` with `ak-py/.venv/bin/python` when it exists
+- [x] **Step 2:** Implement. `project.open`'s second step now calls `resolve`.
+- [x] **Step 3:** `pnpm check-kernel-probe`: runs `PROBE_SCRIPT` with `ak-py/.venv/bin/python` when it exists
   and checks the answer names `agentkernel`'s own version; says so and passes when there is no such
   environment. Not part of `lint` (ruling 21).
-- [ ] **Step 4:** Verify. Commit.
+- [x] **Step 4:** Verify. Commit.
 
 ### Task 10: `ProjectService`, part 2: watching, git, status and closing
 
@@ -652,10 +652,10 @@ pyproject,lockfile,probe,upgradeCommand,strings}.ts` and tests; `packages/runtim
   command records and clears its version from the capability checker.
 - The interrupted-job banner shows only records of the open project, or of no project (final review).
 
-- [ ] **Step 1:** Tests first, with `FakeWatcher` and a `FakeClock`: each kind of batch; the watch ends when the
+- [x] **Step 1:** Tests first, with `FakeWatcher` and a `FakeClock`: each kind of batch; the watch ends when the
   scope closes; the close prompt's three cases; a runner that never ends is abandoned after the wait and the
   scope still closes; the quit rule's own tests pass unchanged on the shared logic; the interrupted filter.
-- [ ] **Step 2:** Implement. Verify. Commit.
+- [x] **Step 2:** Implement. Verify. Commit.
 
 ### Task 11: Components for the three screens (`packages/ui`)
 
@@ -690,15 +690,15 @@ it may run early if the owner wants to see the screens sooner.
   with the version sentence, the upgrade command and the docs link. This is the palette-tile precedent; the
   tile itself is P5.
 
-- [ ] **Step 1:** Stories first, for every state the gate note lists, in dark and light, with play checks:
+- [x] **Step 1:** Stories first, for every state the gate note lists, in dark and light, with play checks:
   the three tool tiers with each state; the recent row's five forms; the version item's four states with the
   popover open; `CommandsView` with a running, an ended, a failed and a stopped command, a long output, an
   empty list and a job filter; the status bar at 1440, 1100 and 1000 px (`At1100`, `At1000`); the control-size
   notice for needs-upgrade, removed and unknown.
-- [ ] **Step 2:** Implement. Keyboard: the command list is one tab stop with arrow keys; the popovers return
+- [x] **Step 2:** Implement. Keyboard: the command list is one tab stop with arrow keys; the popovers return
   focus to their trigger.
-- [ ] **Step 3:** Walk each against the UX checklist; record the result in the report (ruling 2).
-- [ ] **Step 4:** Verify, with new baselines. Commit.
+- [x] **Step 3:** Walk each against the UX checklist; record the result in the report (ruling 2).
+- [x] **Step 4:** Verify, with new baselines. Commit.
 
 ### Task 12: Renderer wiring: the current project, Welcome or the shell, slots, the command store
 
@@ -727,13 +727,13 @@ tests beside each.
 - The shell renders the three slots in place of its own status bar and Commands empty state, shows the open
   project in `ProjectSwitcher`, and has a "Close project" app command (`project.close`).
 
-- [ ] **Step 1:** Tests first: the redirects both ways; a reload with a project open comes back to the shell;
+- [x] **Step 1:** Tests first: the redirects both ways; a reload with a project open comes back to the shell;
   the store reattaches after a reconnect and a late event never overwrites an ended record with a running one;
   `shell.showCommands` with and without a job; a slot filled twice fails; a gate under the provider reads the
   project's version, and reads "unknown" while it is resolving.
-- [ ] **Step 2:** Implement. The slots are empty until Tasks 13 to 15 fill them, so the shell shows its P1b
+- [x] **Step 2:** Implement. The slots are empty until Tasks 13 to 15 fill them, so the shell shows its P1b
   not-yet states meanwhile. Until Task 13, `/welcome` is a plain screen with one "Open folder" button.
-- [ ] **Step 3:** Keep every existing test green, since they all start at the shell today.
+- [x] **Step 3:** Keep every existing test green, since they all start at the shell today.
   - `__STUDIO_DEV__` is defined for the renderer (ruling 3), and About's manifest is listed under it.
   - The mock takes `project?: "support-triage" | "older-minor" | "no-environment" | null`: the project open
     when it starts. `MockApp`, `connectMock` and the stories of shell screens pass `"support-triage"`; the
@@ -745,7 +745,7 @@ tests beside each.
   - Every existing end-to-end test that needs the shell opens `support-triage` first. A reload keeps the
     project open (main owns it), so "a reload mid-job reattaches" needs no more. "Killing the app mid-job"
     reopens the project from the recent list after the relaunch, then looks for the interrupted banner.
-- [ ] **Step 4:** Verify: the end-to-end count is unchanged and every test passes. Commit.
+- [x] **Step 4:** Verify: the end-to-end count is unchanged and every test passes. Commit.
 
 ### Task 13: The Welcome screen
 
@@ -753,21 +753,21 @@ tests beside each.
 
 **Consumes:** Tasks 7, 8, 11 and 12.
 
-- [ ] **Step 1:** Stories first, on the mock, one per approved state: returning person; first launch; first
+- [x] **Step 1:** Stories first, on the mock, one per approved state: returning person; first launch; first
   launch with a required tool missing (the banner names only the missing required tools, "Open folder" stays
   primary and enabled, "New project" is disabled with its reason); Python the wrong version; checking; a
   recent folder missing; the recent rows' version forms; opening (the inline job with "Stop" and "Show
   commands"); the four not-a-project modals (as drawn: empty and Python offer "Create a project here", shown
   not yet available until P4, "Choose another folder" and "Cancel"; unreadable offers "Try again" and "Choose
   another folder"); the Commands dialog open on the detection job.
-- [ ] **Step 2:** Implement. Detection starts once when Welcome first shows with no result, and on "Recheck".
+- [x] **Step 2:** Implement. Detection starts once when Welcome first shows with no result, and on "Recheck".
   "Open folder" asks `project.chooseFolder`, then starts `project.open`; a recent row starts it directly. The
   job shows inline after one second. "New project" and "Describe a project" stay in place, not runnable, with
   the not-yet caption; "Toolchain settings" is left out until P4; the header's settings control opens P1a's
   settings dialog.
-- [ ] **Step 3:** Tests through the mock: each open outcome reaches its state; cancel returns to Welcome;
+- [x] **Step 3:** Tests through the mock: each open outcome reaches its state; cancel returns to Welcome;
   "Remove from list"; keyboard order follows reading order.
-- [ ] **Step 4:** Walk the checklist at 1440, 1100 and 1000 px. Verify. Commit.
+- [x] **Step 4:** Walk the checklist at 1440, 1100 and 1000 px. Verify. Commit.
 
 ### Task 14: The Commands panel
 
@@ -775,13 +775,13 @@ tests beside each.
 
 **Consumes:** Tasks 4, 11 and 12.
 
-- [ ] **Step 1:** Stories and tests on the mock: the list in run order; selecting a command shows its output
+- [x] **Step 1:** Stories and tests on the mock: the list in run order; selecting a command shows its output
   and keeps the selection when new commands arrive; "Stop" calls `commands.stop` and the row reads "Stopped";
   "Copy" and "Clear"; the job filter as a chip that can be removed; a masked variable reads
   `OPENAI_API_KEY=[hidden]`; the first output line says how many earlier lines were dropped; the empty state.
-- [ ] **Step 2:** Implement `CommandsView`'s connected form once, used by the `commandsPanel` slot and by the
+- [x] **Step 2:** Implement `CommandsView`'s connected form once, used by the `commandsPanel` slot and by the
   Welcome dialog. The feature has no tab; its `show` command is `shell.showCommands`.
-- [ ] **Step 3:** Verify. Commit.
+- [x] **Step 3:** Verify. Commit.
 
 ### Task 15: The status bar, the version popover and the below-floor banner
 
@@ -789,14 +789,14 @@ tests beside each.
 
 **Consumes:** Tasks 9, 10, 11 and 12.
 
-- [ ] **Step 1:** Stories and tests on the mock, one per state: supported; not installed; below the floor
+- [x] **Step 1:** Stories and tests on the mock, one per state: supported; not installed; below the floor
   (the item, the popover and the full-width warning banner under the top bar, with the upgrade command to copy
   and the release notes link, not dismissible); newer (the item and popover only: no banner, no toast);
   unknown; resolving. The Python item's three states and the file sync item's three (ruling 22). The banner
   goes when the version re-resolves above the floor.
-- [ ] **Step 2:** Implement, filling the `statusBar` and `shellBanner` slots. The working directory reveals and
+- [x] **Step 2:** Implement, filling the `statusBar` and `shellBanner` slots. The working directory reveals and
   copies through the existing `PathChip` actions; the branch shows only for a repository.
-- [ ] **Step 3:** Verify. Commit.
+- [x] **Step 3:** Verify. Commit.
 
 ### Task 16: End-to-end verification, and About's place
 
@@ -805,9 +805,9 @@ stubs come from Task 12; this task adds the P2 cases).
 
 **Consumes:** every task above.
 
-- [ ] **Step 1:** Extend Task 12's stubs: a stub interpreter added to a fixture copy, a tool that hangs, a tool
+- [x] **Step 1:** Extend Task 12's stubs: a stub interpreter added to a fixture copy, a tool that hangs, a tool
   that prints 10,000 lines, and a launch with one required tool left out.
-- [ ] **Step 2:** Electron and browser, sharing steps:
+- [x] **Step 2:** Electron and browser, sharing steps:
   - launch with no recent project: Welcome, the toolchain check, the detection commands in the dialog;
   - open `support-triage` with a stub environment: the shell, "OAK 0.10.2" in the status bar with source
     "Installed in `.venv`", the frameworks in the popover, and the detection and opening commands in the
@@ -821,11 +821,11 @@ stubs come from Task 12; this task adds the P2 cases).
   - Electron only: change `pyproject.toml` on disk and the version item follows; stop a hanging stub tool and
     its row reads "Stopped"; a 10,000-line burst from a stub tool keeps the frame times within P1b's limits and
     the last line shows; closing a project with a job running asks first.
-- [ ] **Step 3:** About (ruling 3): confirm its end-to-end proofs still pass unchanged since Task 12, and that
+- [x] **Step 3:** About (ruling 3): confirm its end-to-end proofs still pass unchanged since Task 12, and that
   the production renderer bundle holds no About screen.
-- [ ] **Step 4:** `pnpm package` and `pnpm test:packaged`, since both were last run before the test kinds
+- [x] **Step 4:** `pnpm package` and `pnpm test:packaged`, since both were last run before the test kinds
   landed (final review, minor 8): the packaged app has no test kind and no About tab.
-- [ ] **Step 5:** Three stable runs of the whole end-to-end suite. Verify. Commit.
+- [x] **Step 5:** Three stable runs of the whole end-to-end suite. Verify. Commit.
 
 ### Task 17: Skills from real code
 
@@ -833,32 +833,33 @@ stubs come from Task 12; this task adds the P2 cases).
 `ak-studio-kernel-capability/`, `ak-studio-testing/`, `ak-studio-design-gate/`, each with `SKILL.md` and
 `sample-task.md`; `ak-studio/AGENTS.md`, `ak-studio/CLAUDE.md`; `.agents/skills/ak-dev-review-pr/`.
 
-- [ ] **Step 1:** Revise `ak-studio-architecture`: `createCore`, the per-project `ProjectFs`, `CommandRunner`
+- [x] **Step 1:** Revise `ak-studio-architecture`: `createCore`, the per-project `ProjectFs`, `CommandRunner`
   and `ctx.run`, the capability checker and the unknown state, read-only, the layer table with
   `kernel-catalog`, shared domains. Revise `ak-studio-new-feature` against what Welcome, Commands and the
   status bar took: `--shared` and `--owner`, slots, bare routes, the worked-example table (ruling 3). Revise
   `ak-studio-ui` for the new components and the `control` size.
-- [ ] **Step 2:** Write `ak-studio-kernel-capability` (add, change or retire a catalog entry; gate an
+- [x] **Step 2:** Write `ak-studio-kernel-capability` (add, change or retire a catalog entry; gate an
   operation, a command and a view on it; the drift test; what does not belong in the catalog). Sample task:
   add an entry and gate one control.
-- [ ] **Step 3:** Write `ak-studio-testing` (which suite proves what; service tests with `serve()` and the
+- [x] **Step 3:** Write `ak-studio-testing` (which suite proves what; service tests with `serve()` and the
   fakes; hook and screen tests on the mock; stub tools and fixtures end to end; running under load) and
   `ak-studio-design-gate` (the six steps, the options note, the checklist walk, where a sign-off is recorded).
   Each with a sample task.
-- [ ] **Step 4:** The Studio section of `ak-dev-review-pr` gains the catalog line: a PR that adds a framework,
+- [x] **Step 4:** The Studio section of `ak-dev-review-pr` gains the catalog line: a PR that adds a framework,
   an `AKConfig` section or a deploy target updates the catalog (the spec's risk table).
-- [ ] **Step 5:** Verify (lint covers the skills' links). Commit.
+- [x] **Step 5:** Verify (`pnpm check-skill-refs` checks the skills' links; `pnpm lint` does not read Markdown, and
+  the check is not part of it: run it by hand, as `ak-dev-review-pr` and the testing skill say). Commit.
 
 ### Task 18: Skill tests and close-out
 
-- [ ] **Step 1:** Each of the six skills' sample tasks run three times by a fresh agent in a scratch worktree,
+- [x] **Step 1:** Each of the six skills' sample tasks run three times by a fresh agent in a scratch worktree,
   using only the skills: 18 runs. A run passes when lint, typecheck, tests, stories and review pass with no
   hand edit. A skill that fails is revised and its three runs repeated. Tell each agent to fast-forward its
   worktree to the phase branch first.
-- [ ] **Step 2:** P1b's parked minors that no task recorded (final review, "not verified"): Task 9's minors 2,
+- [x] **Step 2:** P1b's parked minors that no task recorded (final review, "not verified"): Task 9's minors 2,
   9 and 10; Task 16 to 17's three; Task 17 to 18's three; Task 8 to 9's M2 and M4. Confirm each in the code or
   fix it; the ledger records which.
-- [ ] **Step 3:** Docs. Tick the P2 doc and add its Results; the README progress row and decision log (the
+- [x] **Step 3:** Docs. Tick the P2 doc and add its Results; the README progress row and decision log (the
   floor, the rulings that changed a design record, owner decisions A to E); the freeze note in
   `architecture.md` gains the P2 differences; fix the stale lines the final review lists (minor 9); record
   every Deferred item (CI, the three-system manual pass).
