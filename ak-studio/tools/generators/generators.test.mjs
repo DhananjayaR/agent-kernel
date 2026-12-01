@@ -537,6 +537,14 @@ describe("the generators, run in a copy of the workspace", () => {
 			"utf8",
 		);
 		expect(hook).toContain('releaseNotesKeys.detail(projectId, "readHistory")');
+		// The screen's root is a div, the house pattern (Welcome, About): no <header> (a second banner landmark in
+		// a story) and no unnamed <section>.
+		const screenFile = readFileSync(
+			join(copy, FEATURE_DIR, "screens/ReleaseNotesScreen.tsx"),
+			"utf8",
+		);
+		expect(screenFile).toMatch(/return \(\s*<div className=/);
+		expect(screenFile).not.toMatch(/<(section|header)\b/);
 		// A job's kind is owned by its feature: listed in the manifest's `jobs`, a second appended to the first.
 		expect(
 			readFileSync(join(copy, FEATURE_DIR, "manifest.ts"), "utf8"),

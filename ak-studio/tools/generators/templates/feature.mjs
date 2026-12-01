@@ -98,16 +98,16 @@ describe("use${n.pascal}Store", () => {
 
 export const screen = (
 	n,
-) => `${comment(`The ${n.title} feature's screen, mounted at /${n.kebab} (manifest.ts). It shows the feature's title; what it shows next comes from the feature's hooks (api/) and components (components/), each state with a story.`)}
+) => `${comment(`The ${n.title} feature's screen, mounted at /${n.kebab} (manifest.ts). It shows the feature's title; what it shows next comes from the feature's hooks (api/) and components (components/), each state with a story. Its root is a div, as Welcome's and About's are: never a header element (the shell's top bar is the window's one banner landmark), and a section element only for a part named by its heading.`)}
 import { ${n.camel}Strings } from "../strings";
 
 export function ${n.pascal}Screen() {
 	return (
-		<section className="flex h-full flex-col gap-4 p-8">
+		<div className="flex h-full flex-col gap-4 p-8">
 			<h2 className="font-heading text-ui-xl font-bold text-text">
 				{${n.camel}Strings.title}
 			</h2>
-		</section>
+		</div>
 	);
 }
 `;
