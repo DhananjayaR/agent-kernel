@@ -19,7 +19,7 @@ a check fails.
 | [ak-studio-kernel-capability](.agents/skills/ak-studio-kernel-capability/SKILL.md) | ak-py gains, changes or drops a framework, an `AKConfig` section or a deploy target; the drift test fails; something needs a newer OAK than some projects have (gating an operation, a command or a view) |
 | [ak-studio-testing](.agents/skills/ak-studio-testing/SKILL.md)                     | Writing or fixing a test; choosing which suite a test belongs in; a suite fails, flakes or times out; running the long suites under load                                                                  |
 | [ak-studio-design-gate](.agents/skills/ak-studio-design-gate/SKILL.md)             | A phase adds or changes a screen, a screen state or a pattern: before it is built; preparing an options note, a prototype or a checklist walk                                                             |
-| [ak-studio-sub-plan](.agents/skills/ak-studio-sub-plan/SKILL.md)                   | Doing, reviewing or writing a sub-plan (an id like P3.02); splitting a phase into sub-plans |
+| [ak-studio-sub-plan](.agents/skills/ak-studio-sub-plan/SKILL.md)                   | Doing, reviewing or writing a sub-plan (an id like P3.02); splitting a phase into sub-plans                                                                                                               |
 
 The skills are the maintained source for what they teach. A rule changes in the skill, in the same PR as the code
 and generator that follow it. After editing a skill, run `pnpm check-skill-refs` (CI runs it too): every path and

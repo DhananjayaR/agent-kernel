@@ -73,10 +73,12 @@ graph LR
   P319 --> P320
   P301 --> P320
   P304 --> P306
+  P321[P3.21 first CI run]
 ```
 
 | Id | Sub-plan | Depends on | Size | Status |
 |---|---|---|---|---|
+| [P3.21](P3.21-first-ci-run.md) | The first green CI run on Linux (**do it first**: every pull request needs CI) | none | S | Not started |
 | [P3.00](P3.00-design-gate.md) | Design gate: Builder layout, Canvas and inspector, Code, Config, cannot-read states | none | M | Not started |
 | [P3.01](P3.01-kernel-commands-design.md) | Design of the kernel-side commands in `ak-py` (`ak inspect`, `ak config schema`, secret marks, `ak config resolve`) | none | S | Not started |
 | [P3.02](P3.02-introspection-types.md) | The helper's report and the project graph as contract types | none | S | Not started |

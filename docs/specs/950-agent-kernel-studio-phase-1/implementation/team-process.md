@@ -60,7 +60,8 @@ agents in the `ak-studio-sub-plan` skill. In short:
 ## CI
 
 `.github/workflows/studio.yml` already runs on pull requests that touch `ak-studio/**`. From P3 its build runs
-on Linux only (Windows, macOS and the installer stay deferred to P12, as before); it adds `check-skill-refs`,
+on Linux only (Windows, macOS and signed installers stay deferred to P12, as before; a pull request still packages
+the Linux app and starts it as a check, but uploads no installer); it adds `check-skill-refs`,
 retries a failed end-to-end or visual test once and reports the retry, and uploads the visual diffs when a
 story changed. The workflow file is the one file outside `ak-studio/` and this folder that the process touches:
 GitHub reads workflows only from `.github/workflows/`.

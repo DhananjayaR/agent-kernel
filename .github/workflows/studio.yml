@@ -150,7 +150,9 @@ jobs:
             pnpm test:packaged
           fi
 
+      # Not on pull requests (team-process.md): the packaged app is still built and started above, as a check.
       - name: Upload installer
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v6
         with:
           name: ak-studio-installer-${{ matrix.os }}
