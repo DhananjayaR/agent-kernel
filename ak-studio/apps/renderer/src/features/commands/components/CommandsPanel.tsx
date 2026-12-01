@@ -9,8 +9,9 @@
 // - **Copy** writes the output to the clipboard (a refusal is reported); **Clear** empties this view only, remembered
 //   by `seq` as the streaming list pattern does.
 // - **Stop** asks `commands.stop`, which cancels the command's job (or aborts it when it has none). A refusal (a job
-//   that is finishing, `job.notCancellable`) reads in the header beside "Stop", not in a toast: it is where the
-//   person pressed. It goes when the command ends, when another command is selected, or on the next press.
+//   that is finishing, `job.notCancellable`, in its own words; any other failure as the error catalogue's title)
+//   reads in the header beside "Stop", not in a toast: it is where the person pressed. It goes when the command
+//   ends, when another command is selected, or on the next press.
 //   The job's stop caution has no source on the job today (JobProgress's callers pass their own), so none shows.
 //
 // Shown by the `commandsPanel` slot: in the shell's bottom panel on Commands, and in the Commands dialog on Welcome.
@@ -27,7 +28,7 @@ import {
 } from "../../../shared/commands-log/commandStore";
 import { useJob } from "../../../shared/jobs/jobStore";
 import { useNow } from "../../../shared/patterns/clock";
-import { failureOf } from "../../../shared/patterns/presentError";
+import { failureOf, presentError } from "../../../shared/patterns/presentError";
 import { copyOutput } from "../../../shared/patterns/StreamingList";
 import { useCurrentProjectId } from "../../../shared/project/currentProject";
 import { requestStudio } from "../../../shared/query/hooks";
@@ -109,7 +110,15 @@ export function CommandsPanel() {
 				console.error(
 					`[studio] stopping command ${commandId} failed: ${error.message}`,
 				);
-				setRefusal({ commandId, text: error.message });
+				// The declared refusal says what to do in its own words; anything else (a bug, the bridge) reads as the
+				// error catalogue's title, never its raw message.
+				setRefusal({
+					commandId,
+					text:
+						error.code === ERROR_CODES.jobNotCancellable
+							? error.message
+							: presentError(error).title,
+				});
 			})
 			.finally(() =>
 				setStopping((now) => (now === commandId ? undefined : now)),

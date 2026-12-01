@@ -19,6 +19,7 @@ import {
 	setJobFilter,
 	useCommandStore,
 } from "../../../shared/commands-log/commandStore";
+import { errorPresentation } from "../../../shared/errors/presentation";
 import { bindFailureNotice } from "../../../shared/patterns/failureNotice";
 import { useStreamStore } from "../../../shared/streams/streamStore";
 import { MockApp } from "../../../test/MockApp";
@@ -311,6 +312,35 @@ describe("CommandsPanel", () => {
 			} finally {
 				unbind();
 			}
+		});
+
+		it("reads the error catalogue's title for any other failure, never the error's own message (final review M3)", async () => {
+			const clock = new FakeClock();
+			renderPanel({
+				clock,
+				handlers: {
+					"commands.stop": () => {
+						throw new StudioFailure({
+							code: ERROR_CODES.internal,
+							message: "ECONNRESET: socket hang up",
+						});
+					},
+				},
+				launcherScript: () => ({ hang: true }),
+			});
+			await screen.findByText("No commands yet");
+			void start(clock, "serve");
+			await userEvent.click(
+				await screen.findByRole("option", { name: /serve/ }),
+			);
+			await userEvent.click(
+				await screen.findByRole("button", { name: "Stop" }),
+			);
+			const alert = await screen.findByRole("alert");
+			expect(alert.textContent).toContain(
+				errorPresentation(ERROR_CODES.internal).title,
+			);
+			expect(alert.textContent).not.toContain("ECONNRESET");
 		});
 	});
 
