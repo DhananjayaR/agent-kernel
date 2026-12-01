@@ -9,6 +9,7 @@ import {
 	contract,
 	type Job,
 	type JobId,
+	type KernelReading,
 	type OperationMap,
 	type StreamChunk,
 } from "@ak-studio/contract";
@@ -33,7 +34,11 @@ import { ProjectScopes } from "../scope";
 import { SecretMasker } from "../secrets";
 import { SessionService } from "../sessions";
 import { StreamHub } from "../streams";
-import { KernelService, recentVersionOf } from "./KernelService";
+import {
+	KernelService,
+	PROBE_TIMEOUT_MS,
+	recentVersionOf,
+} from "./KernelService";
 import { PROBE_SCRIPT } from "./probe";
 import { kernelStrings } from "./strings";
 
@@ -191,6 +196,7 @@ function serve(
 		runUntil,
 		stepOnce,
 		names,
+		masker,
 	};
 }
 
@@ -671,6 +677,55 @@ describe("KernelService", () => {
 				await s.kernel.resolve(PID);
 				expect(s.scope.readOnly).toBe(false);
 			});
+
+			// The installed package has not changed because the interpreter could not answer this time (final review M2).
+			it.each<[string, () => FakeLaunchScript, boolean]>([
+				["exits with an error", () => ({ ...ENV, exitCode: 1 }), false],
+				[
+					"prints something that is not JSON",
+					() => ({
+						output: [["stdout", "Traceback (most recent call last):\n"]],
+					}),
+					false,
+				],
+				["runs past 15 seconds", () => ({ hang: true }), true],
+			])(
+				"keeps it when the interpreter is there but %s, though the lock says 0.10.2",
+				async (_what, probe, hangs) => {
+					const s = await belowFloor({
+						"pyproject.toml": PYPROJECT(),
+						"uv.lock": LOCK("0.10.2"),
+					});
+					s.probeNext(probe);
+					// Twice: a second probe with no answer still remembers the installed 0.9.3 of the first.
+					for (let round = 0; round < 2; round += 1) {
+						const resolving = s.kernel.resolve(PID);
+						if (hangs) await s.stepOnce(PROBE_TIMEOUT_MS);
+						const reading = await resolving;
+						expect(reading.pythonEnvironment).toBe("unreadable");
+						expect(s.scope.readOnly).toBe(true);
+					}
+					// An interpreter that answers again decides it.
+					s.probeNext(() => ENV);
+					await s.kernel.resolve(PID);
+					expect(s.scope.readOnly).toBe(false);
+				},
+			);
+
+			it("lowers it on a supported lock when the interpreter that fails had answered with no OAK installed", async () => {
+				const s = await belowFloor({
+					"pyproject.toml": PYPROJECT(),
+					"uv.lock": LOCK("0.9.3"),
+				});
+				// The environment now has no agentkernel: the lock's 0.9.3 keeps it read-only.
+				s.probeNext(() => PROBE({ python: "3.12.8", frameworks: [] }));
+				await s.kernel.resolve(PID);
+				expect(s.scope.readOnly).toBe(true);
+				s.fs.setFile("uv.lock", LOCK("0.10.2"));
+				s.probeNext(() => ({ ...ENV, exitCode: 1 }));
+				await s.kernel.resolve(PID);
+				expect(s.scope.readOnly).toBe(false);
+			});
 		});
 
 		it("0.12.0 is newer, and gates as KNOWN_UP_TO while showing its own version", async () => {
@@ -731,6 +786,27 @@ describe("KernelService", () => {
 		// The interpreter was not asked again.
 		expect(probes).toBe(1);
 		expect(launcher.calls).toHaveLength(1);
+	});
+
+	it("masks the Python version the interpreter printed before it crosses the bridge (final review M4)", async () => {
+		const secret = "sk-live-0123456789";
+		const { open, registry, masker, runUntil } = serve({
+			probe: () =>
+				PROBE({
+					version: "0.10.2",
+					python: `3.12.8+${secret}`,
+					frameworks: [],
+				}),
+		});
+		masker.add(secret);
+		open({ "pyproject.toml": PYPROJECT() });
+		await registry.request("kernel.resolve", { projectId: PID });
+		await runUntil("succeeded");
+		const answer = await registry.request("kernel.version", { projectId: PID });
+		if (!answer.ok) throw new Error(answer.error.code);
+		const python = (answer.value as KernelReading).pythonVersion;
+		expect(python).toMatch(/^3\.12\.8\+/);
+		expect(python).not.toContain(secret);
 	});
 
 	describe("a probe with no useful answer falls back to the lock", () => {

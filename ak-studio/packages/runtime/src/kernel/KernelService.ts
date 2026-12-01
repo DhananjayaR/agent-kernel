@@ -12,17 +12,20 @@
 // (`.venv/bin/python -I -c PROBE_SCRIPT`, `.venv\Scripts\python.exe` on Windows; never `uv run`, `uv sync` or pip)
 // through CommandRunner, visibly, with a 15-second limit, and publishes again. The final precedence is the spec's:
 // the installed package, then `uv.lock`, then the constraint's lower bound. An interpreter that is not there, exits
-// with an error, is stopped, or prints nothing usable gives no answer, and the lock or constraint stands. A
-// `pyproject.toml` that cannot be read or parsed is `unknown` naming the file, the interpreter is not asked, and what
-// the environment said last is kept.
+// with an error, is stopped, or prints nothing usable gives no answer, and the lock or constraint stands (but see
+// `readOnly` below for one that answered before). A `pyproject.toml` that cannot be read or parsed is `unknown`
+// naming the file, the interpreter is not asked, and what the environment said last is kept.
 //
 // Each answer is published three ways: into the capability checker (gates compare `gateVersion`), into the scope's
-// `readOnly` flag (ruling 11), and as `domain.changed` for `kernel` with the project's id. Any answer below the floor
-// raises `readOnly`; only a final answer (the interpreter was asked and answered, or gave none and the lock or
-// constraint stands) lowers it. Resolves of one project run one at a time (P2 Task 10), whoever starts them, and a
-// listener (ProjectService) hears each reading. The fast answer, an `unknown` one and a resolve cancelled mid-probe never do, so an
-// installed version below the floor is never left writable by a lock that says otherwise. `kernel.version` answers the last one (`resolving` before the first). When the project's scope is
-// disposed its answer is forgotten and the checker cleared.
+// `readOnly` flag (ruling 11), and as `domain.changed` for `kernel` with the project's id. Any answer below the
+// floor raises `readOnly`; only a final answer (the interpreter was asked and answered, or there is none and the
+// lock or constraint stands) lowers it. An interpreter that is there but gives no answer, after one that answered
+// with an installed version, lowers nothing: the installed package has not changed because it could not be read
+// this time. Resolves of one project run one at a time (P2 Task 10), whoever starts them, and a listener
+// (ProjectService) hears each reading. The fast answer, an `unknown` one and a resolve cancelled mid-probe never
+// lower it either, so an installed version below the floor is never left writable by a lock that says otherwise.
+// `kernel.version` answers the last one (`resolving` before the first). When the project's scope is disposed its
+// answer is forgotten and the checker cleared.
 import type {
 	HandlerInputOf,
 	JobResultOf,
@@ -131,6 +134,13 @@ export class KernelService implements FeatureService {
 	readonly #readings = new Map<ProjectId, KernelReading>();
 	/** The projects whose last reading came from a resolve that ended (a final answer, or an unreadable file). */
 	readonly #settled = new Set<ProjectId>();
+	/**
+	 * The projects whose interpreter last answered with an installed version: a probe that then fails, times out or
+	 * prints nothing usable leaves `readOnly` as it was (the installed package has not changed), rather than letting
+	 * the lock lower it. Cleared by an answer with no installed version, by no interpreter, and when the scope is
+	 * disposed.
+	 */
+	readonly #installedSeen = new Set<ProjectId>();
 	/** The scopes whose disposal already forgets their reading. */
 	readonly #watched = new WeakSet<ProjectScope>();
 	/** Each project's resolves, one at a time: settles when the last one queued has ended. */
@@ -257,7 +267,18 @@ export class KernelService implements FeatureService {
 				? {}
 				: { pythonVersion: probe.answer.python }),
 		};
-		this.#publish(scope, reading, "final", true);
+		// Only an interpreter that answers, or none at all, decides `readOnly` from here; one that is there but gives no
+		// answer after an earlier answer may raise it but not lower it (final review M2).
+		const kept =
+			probe.environment === "unreadable" && this.#installedSeen.has(projectId);
+		if (probe.environment !== "unreadable") {
+			const installed =
+				reading.version.state === "resolved" &&
+				reading.version.source === "environment";
+			if (installed) this.#installedSeen.add(projectId);
+			else this.#installedSeen.delete(projectId);
+		}
+		this.#publish(scope, reading, kept ? "raiseOnly" : "final", true);
 		return copyOf(reading);
 	}
 
@@ -291,9 +312,13 @@ export class KernelService implements FeatureService {
 		if (result.stopped || result.exitCode !== 0)
 			return { environment: "unreadable" };
 		const answer = parseProbe(result.stdout);
-		return answer === undefined
-			? { environment: "unreadable" }
-			: { environment: "ready", answer };
+		if (answer === undefined) return { environment: "unreadable" };
+		// Text a process printed crosses the bridge only masked (ruling 8): the interpreter is the project's, so its
+		// `python` field can say anything. The version is parsed as a version, and frameworks are known names.
+		return {
+			environment: "ready",
+			answer: { ...answer, python: this.#deps.masker.mask(answer.python) },
+		};
 	}
 
 	/**
@@ -344,6 +369,7 @@ export class KernelService implements FeatureService {
 		scope.onDispose(() => {
 			this.#readings.delete(scope.projectId);
 			this.#settled.delete(scope.projectId);
+			this.#installedSeen.delete(scope.projectId);
 			this.#deps.capabilities.clear(scope.projectId);
 		});
 	}
