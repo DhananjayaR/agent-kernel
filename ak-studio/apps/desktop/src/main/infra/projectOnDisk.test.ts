@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { ERROR_CODES, type Job, StudioFailure } from "@ak-studio/contract";
 import { detectProject, projectIdOf } from "@ak-studio/runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerServices } from "../services/registerServices";
+import { registerServices, type Services } from "../services/registerServices";
 import { NodeProjectFs } from "./NodeProjectFs";
 import { RECENT_PROJECTS_FILE } from "./NodeRecentStore";
 
@@ -137,6 +137,26 @@ describe("detectProject on disk", () => {
 });
 
 describe("project.open and project.recent through registerServices", () => {
+	// Each test's services are closed after it, before its folders are deleted: a project left open keeps its
+	// watch, and deleting a watched folder starts a kernel.resolve job (job records written, a probe tried) that
+	// would run into the next test.
+	const served: Services[] = [];
+	afterEach(async () => {
+		for (const services of served.splice(0)) {
+			const current = await services.registry.request("project.current", {});
+			const open = current.ok
+				? (current.value as { project?: { id: string } }).project
+				: undefined;
+			if (open)
+				await services.registry.request("project.close", {
+					projectId: open.id,
+				});
+			await Promise.all(
+				services.jobs.list().map((job) => services.jobs.ended(job.id)),
+			);
+		}
+	});
+
 	function serve() {
 		const data = tempFolder();
 		const services = registerServices({
@@ -154,17 +174,18 @@ describe("project.open and project.recent through registerServices", () => {
 			log: vi.fn(),
 		});
 		services.registry.start();
+		served.push(services);
 		const open = async (path: string): Promise<Job> => {
 			const started = await services.registry.request("project.open", {
 				path,
 			});
 			if (!started.ok) throw new Error(started.error.code);
 			const { jobId } = started.value as { jobId: string };
-			let job: Job | undefined;
-			await vi.waitFor(() => {
-				job = services.jobs.list().find((j) => j.id === jobId);
-				expect(["succeeded", "failed", "cancelled"]).toContain(job?.state);
-			});
+			// Awaited to its end, not polled: the job does real disk work (its record and the recent list are
+			// flushed to disk, a probe is tried), which under load can outlast a polling wait's 1 s.
+			await services.jobs.ended(jobId);
+			const job = services.jobs.list().find((j) => j.id === jobId);
+			expect(job?.state).toMatch(/^(succeeded|failed|cancelled)$/);
 			return job as Job;
 		};
 		return { ...services, open, data };
