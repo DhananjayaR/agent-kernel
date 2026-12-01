@@ -355,10 +355,17 @@ stepped back under WSL2.
   computer", "Opening {name}") in the filter chip and the job card.
 - A skill run found that with 20 recent projects the gone folder's row can sit below the fold at 1440 and 1000
   px; the implementer accepted a vertical scroll inside the main area.
+- Closing a project while it is being reopened now ends the reopen as cancelled, with no message (final review
+  I1).
+- At the Windows re-entry point, `.cmd` tools need a shell (`cmd.exe /d /s /c`), an exception to "never a shell
+  string" (carried to P10).
 - Still open from earlier: the P1a sign-off of the shell layout and the minimum window width.
 
-**Final review.** Pending (Task 18 step 4). Items already routed to it: `CommandsPanel` shows the raw message for
-a failed stop other than not-found (use `presentError`); the job-title copy above.
+**Final review.** Done on `84815b7f..763eba93`: ready with fixes, no Critical, one Important, seven Minor. The
+Important finding (closing a project while it reopens left the window on a project with no scope, and
+`project.close` accepted a project still opening) and Minors 2 to 7 are fixed in `763eba93..72249a3d`, each with a
+test; a scoped re-review found them fixed. Minor 1 (the renderer cannot see the read-only flag, so the below-floor
+banner can go while main still refuses writes) is carried to P4, the first phase that writes.
 
 ## Risks
 
