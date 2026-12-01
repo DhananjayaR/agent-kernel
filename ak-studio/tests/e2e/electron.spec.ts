@@ -597,6 +597,24 @@ test("the bottom panel's open state and height persist across a restart", async 
 	});
 });
 
+// Mod+J through Electron's own key handling: Cmd on macOS (the CI runner), Ctrl elsewhere. The native menu has no
+// accelerator on it, so the press reaches the page's one shortcut listener (P1b Task 9 review, minor 10).
+test("Mod+J hides and shows the bottom panel, and the toggle names the platform's shortcut", async () => {
+	await withStudio(async ({ page }) => {
+		const panel = page.locator('[data-panel][id="bottom-panel"]');
+		await expect(panel).toHaveJSProperty("offsetHeight", 240);
+		await page.keyboard.press("ControlOrMeta+j");
+		await expect(panel).toHaveJSProperty("offsetHeight", 48);
+		const show = page.getByRole("button", { name: "Show the panel" });
+		await expect(show).toHaveAttribute(
+			"aria-keyshortcuts",
+			process.platform === "darwin" ? "Meta+J" : "Control+J",
+		);
+		await page.keyboard.press("ControlOrMeta+j");
+		await expect(panel).toHaveJSProperty("offsetHeight", 240);
+	});
+});
+
 test("holds at 1100 px: the top bar in one row (compact, with the window controls), no horizontal scroll", async () => {
 	await withStudio(async ({ app, page }) => {
 		await expect(appVersion(page)).not.toBeEmpty();

@@ -226,6 +226,10 @@ export type ShortcutEvent = Pick<
  * A key press named the way shortcuts resolve ("Control+J"), or undefined for a modifier alone or a key no
  * shortcut can name. The letter typed wins; the physical key (`code`) is read only when the press made no Latin
  * letter or digit (Option on macOS, a Cyrillic layout), so AZERTY's A stays A.
+ *
+ * A known limit: on Windows, AltGr arrives as Ctrl+Alt, so AltGr+A on a Polish layout (typing "ą") is named
+ * "Control+Alt+A" through the `code` fallback and would run a `Mod+Alt+A` shortcut outside a text field. No
+ * shortcut uses Mod+Alt yet; the first one should skip presses where `getModifierState("AltGraph")` is true.
  */
 export function eventShortcut(event: ShortcutEvent): string | undefined {
 	let key = keyName(event.key === " " ? "Space" : event.key);
